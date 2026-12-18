@@ -190,14 +190,14 @@ class GuideActivity : AppCompatActivity() {
         private fun keepFar(name: String, list: List<EpgEntry>, now: Long): List<EpgEntry> {
             val near = now + NEAR_MS
             if (list.none { it.startMs >= near }) return list
-            if (NFL_NAME.containsMatchIn(name) || CL_NAME.containsMatchIn(name)) return list
+            if (NFL_NAME.containsMatchIn(name) || clNamed(name)) return list
             if (list.any { it.startMs >= near && (isNfl(it) || isChampionsLeague(it)) }) return list
             return list.filter { it.startMs < near }
         }
 
         /** Sender, die schon dem Namen nach einen der Sports zeigen (NFL Network, „Champions League 1“ …) */
         private fun namedSport(variants: List<StreamItem>): Boolean =
-            variants.any { NFL_NAME.containsMatchIn(it.name) || CL_NAME.containsMatchIn(it.name) }
+            variants.any { NFL_NAME.containsMatchIn(it.name) || clNamed(it.name) }
 
         /** kommt im Programm CL oder NFL vor? (Textsuche über alle Sendungen – nicht im Hauptthread) */
         private suspend fun hasSport(list: List<EpgEntry>): Boolean =
@@ -371,14 +371,34 @@ class GuideActivity : AppCompatActivity() {
 
         // ------------------------------------------------ Reiter „Champions League“ (Fußball, Herren)
         private const val CL_TAB = "⚽ CL"
-        private val CL_NAME = Regex("(?i)CHAMPIONS\\s?LEAGUE|\\bUCL\\b")
+        private val CL_NAME = Regex("(?i)CHAMPIONS[\\s-]?LEAGUE|\\bUCL\\b")
         private val CL_BROADCASTER = Regex(
             "(?i)DAZN|PRIME|AMAZON|SKY\\s?SPORT|SPORT|CHAMPIONS|UEFA|\\bZDF\\b|PARAMOUNT|CANAL|BEIN|TNT",
         )
         /** in Deutschland: DAZN (fast alle Spiele) und Prime Video (Dienstags-Topspiel) */
         private val CL_MAIN = Regex("(?i)DAZN|PRIME|AMAZON|CHAMPIONS\\s?LEAGUE")
         private val CL_CATEGORY = Regex("(?i)SPORT|DAZN|CHAMPIONS|PPV|EVENT|FUSSBALL|FUßBALL|FOOTBALL|SOCCER|PRIME|AMAZON")
-        private val CL_CONTENT = Regex("(?i)CHAMPIONS\\s?LEAGUE|\\bUCL\\b|KÖNIGSKLASSE")
+        private val CL_CONTENT = Regex("(?i)CHAMPIONS[\\s-]?LEAGUE|\\bUCL\\b|KÖNIGSKLASSE")
+
+        /**
+         * Wort direkt vor „Champions League“, das einen anderen Wettbewerb meint: andere Kontinente (CAF = Afrika,
+         * AFC = Asien, CONCACAF, OFC), andere Sportarten (EHF = Handball, CEV = Volleyball, FIBA = Basketball),
+         * Frauen und Futsal. Gemeint ist nur die europäische Champions League der Männer (UEFA, Nutzerwunsch).
+         */
+        private val CL_OTHER = Regex(
+            "(?i)(\\bCAF|\\bAFC|CONCACAF|\\bOFC|\\bEHF|\\bCEV|\\bFIBA|AFRI[CK]A\\w*|ASIA\\w*|ASIEN|ARAB\\w*|AMERI[CK]A\\w*|" +
+                "OZEANI\\w*|OCEANIA\\w*|BASKETBALL|HANDBALL|VOLLEY\\w*|HOCKEY|FUTSAL|DARTS?|WOMEN'?S?|FRAUEN)\\W{0,3}$",
+        )
+
+        /**
+         * Nennt [text] die europäische Champions League? „UCL“ und „Königsklasse“ meinen immer sie; bei „Champions
+         * League“ zählt eine Stelle nur, wenn davor kein anderer Verband bzw. Sport steht („CAF Champions League“).
+         */
+        private fun mentionsUefaCl(text: String): Boolean =
+            CL_CONTENT.findAll(text).any { m ->
+                !m.value.startsWith("CHAMPIONS", ignoreCase = true) ||
+                    !CL_OTHER.containsMatchIn(text.substring(max(0, m.range.first - 30), m.range.first))
+            }
 
         /** gleiche Wettbewerbsnamen anderer Sportarten / Jugend / Frauen und Begleitsendungen */
         private val CL_NOT = Regex(
@@ -388,7 +408,10 @@ class GuideActivity : AppCompatActivity() {
         )
 
         private fun isChampionsLeague(e: EpgEntry): Boolean =
-            CL_CONTENT.containsMatchIn(e.title + " " + e.description) && !CL_NOT.containsMatchIn(e.title)
+            !CL_NOT.containsMatchIn(e.title) && mentionsUefaCl(e.title + " " + e.description)
+
+        /** Sender, der schon dem Namen nach die (europäische) Champions League zeigt */
+        private fun clNamed(name: String): Boolean = CL_NAME.containsMatchIn(name) && mentionsUefaCl(name)
 
         /**
          * Live-Spiel: mit Live-Kennzeichen – oder (DAZN schreibt kein „Live“ dazu) lang genug für ein Spiel
@@ -396,6 +419,15 @@ class GuideActivity : AppCompatActivity() {
          */
         private fun isLiveMatch(e: EpgEntry): Boolean =
             isLiveShow(e) || (e.endMs - e.startMs >= 100 * MIN_MS && !NOT_LIVE.containsMatchIn(e.title + " " + e.description))
+
+        /**
+         * Regionalfenster deutscher Sender (RTL Bayern, RTL Nord, SAT.1 NRW …): bis auf kurze Regionalsendungen das
+         * Programm des Hauptsenders. Österreich/Schweiz nicht – das sind eigene Programme.
+         */
+        private val REGION_WINDOW = Regex(
+            "(?i)\\b(BAYERN|NORD|HESSEN|NRW|NORDRHEIN|WESTFALEN|HAMBURG|NIEDERSACHSEN|BREMEN|SCHLESWIG|HOLSTEIN|HH|HB|NDS|" +
+                "SACHSEN|THÜRINGEN|BERLIN|BRANDENBURG|BADEN|WÜRTTEMBERG|RHEINLAND|PFALZ)\\b",
+        )
 
         /** Regionalfassungen (RTL Bayern, RTL Nord …) – der Hauptsender hat Vorrang */
         private val REGIONAL = Regex(
@@ -499,7 +531,7 @@ class GuideActivity : AppCompatActivity() {
         val label: String,
         val noun: String,
         /** Sender, die schon dem Namen nach diesen Sport zeigen (NFL Network, „Champions League 1“, Event-Sender) */
-        val nameRe: Regex,
+        val isNamed: (String) -> Boolean,
         /** mögliche Überträger – nur deren Programm wird durchsucht */
         val broadcasterRe: Regex,
         /** Hauptüberträger in Deutschland – werden zuerst durchsucht */
@@ -531,11 +563,11 @@ class GuideActivity : AppCompatActivity() {
 
     private val sportTabs = listOf(
         SportTab(
-            CL_TAB, "CL", CL_NAME, CL_BROADCASTER, CL_MAIN, CL_CATEGORY,
+            CL_TAB, "CL", { clNamed(it) }, CL_BROADCASTER, CL_MAIN, CL_CATEGORY,
             { isChampionsLeague(it) }, { isLiveMatch(it) }, null, 150 * MIN_MS,
         ),
         SportTab(
-            NFL_TAB, "NFL", NFL_NAME, NFL_BROADCASTER, NFL_MAIN, NFL_CATEGORY,
+            NFL_TAB, "NFL", { NFL_NAME.containsMatchIn(it) }, NFL_BROADCASTER, NFL_MAIN, NFL_CATEGORY,
             { isNfl(it) }, { isLiveShow(it) }, NFL_TEAMS, 4 * 60 * MIN_MS,
         ),
     )
@@ -853,12 +885,11 @@ class GuideActivity : AppCompatActivity() {
         @SuppressLint("NotifyDataSetChanged")
         adapter.notifyDataSetChanged()
         rv.scrollToPosition(0)
-        // aus einem Sport-Reiter (Auswahl Tage voraus) in eine Kategorie: wieder ab jetzt
-        if (sport == null && cursor > now + MAX_AHEAD_MS) {
-            cursor = now
-            windowStart = floorStep(now)
-            header.invalidate()
-        }
+        // jeder Reiterwechsel beginnt wieder bei der aktuellen Uhrzeit (Nutzerwunsch)
+        now = System.currentTimeMillis()
+        cursor = now
+        windowStart = floorStep(now)
+        header.invalidate()
         // oben: welche Kategorie gerade gezeigt wird
         infoTitle.text = categories[i].first
         infoTime.text = if (sport != null) status(sport) else "${rows.size} Sender  ·  ▼ zur Tabelle  ·  ◄ ► andere Kategorie"
@@ -915,6 +946,7 @@ class GuideActivity : AppCompatActivity() {
                 everywhere.getOrPut(channelKey(item.name).ifEmpty { item.id }) { ArrayList() }.add(item)
             }
             for (s in sportTabs) s.candidates = candidates(s, cats, shownCats, everywhere)
+            regionalOf = regionalSiblings(everywhere, shownCats.mapTo(HashSet()) { it.id })
             val out = ArrayList<Pair<String, List<Row.Channel>>>()
             for (c in shownCats) {
                 val list = byGroup[c.id] ?: continue
@@ -956,7 +988,7 @@ class GuideActivity : AppCompatActivity() {
             // nur Sender aus nicht versteckten Kategorien (Nutzerwunsch)
             val usable = list.filter { it.group in shown && !BrowseActivity.ADULT.containsMatchIn(catName[it.group] ?: "") }
             if (usable.isEmpty()) continue
-            val named = usable.any { s.nameRe.containsMatchIn(it.name) }
+            val named = usable.any { s.isNamed(it.name) }
             val likely = usable.any {
                 s.broadcasterRe.containsMatchIn(it.name) || s.categoryRe.containsMatchIn(catName[it.group] ?: "")
             }
@@ -966,7 +998,7 @@ class GuideActivity : AppCompatActivity() {
         // unter die Höchstzahl
         return out.sortedWith(
             compareBy { v ->
-                if (v.any { s.nameRe.containsMatchIn(it.name) }) 0 else if (v.any { s.mainRe.containsMatchIn(it.name) }) 1 else 2
+                if (v.any { s.isNamed(it.name) }) 0 else if (v.any { s.mainRe.containsMatchIn(it.name) }) 1 else 2
             },
         ).take(NFL_MAX)
     }
@@ -994,7 +1026,7 @@ class GuideActivity : AppCompatActivity() {
      * Anstosszeit im Namen.
      */
     private suspend fun check(s: SportTab, variants: List<StreamItem>): List<EpgEntry> {
-        val named = variants.any { s.nameRe.containsMatchIn(it.name) }
+        val named = variants.any { s.isNamed(it.name) }
         // nur Live-Übertragungen (keine Wiederholungen, Magazine, Zusammenfassungen) – bei mehreren Tagen Programm
         // sind das Hunderte Sendungen: nicht im Hauptthread prüfen
         suspend fun hits(list: List<EpgEntry>, now: Long) = withContext(Dispatchers.Default) {
@@ -1014,9 +1046,10 @@ class GuideActivity : AppCompatActivity() {
             }
         }
         for (v in variants.take(3)) {
-            val list = sportEpgOf(source, profile.hash, v, variants)
+            var list = sportEpgOf(source, profile.hash, v, variants)
             val now = System.currentTimeMillis()
             if (list.none { it.endMs > now }) continue
+            list = withRegional(list, variants)
             // gleich für die Tabelle merken, dann muss nicht noch einmal gefragt werden
             epg[variants.first().id] = list
             return hits(list, now)
@@ -1030,6 +1063,45 @@ class GuideActivity : AppCompatActivity() {
         }
         // ohne Programmdaten ist keine Live-Sendung erkennbar – nur echte Live-Übertragungen zeigen (Nutzerwunsch)
         return emptyList()
+    }
+
+    /** Regionalfassungen je Hauptsender ([regionalSiblings]) – für [withRegional] */
+    private var regionalOf: Map<String, List<List<StreamItem>>> = emptyMap()
+
+    /**
+     * Regionalfassungen je Hauptsender (Schlüssel wie [channelKey]): „RTL HD Bayern“, „RTL Nord“ → „RTL“. Nur Sender
+     * aus sichtbaren Kategorien, deren Hauptsender es dort ebenfalls gibt.
+     */
+    private fun regionalSiblings(
+        everywhere: Map<String, List<StreamItem>>,
+        shown: Set<String>,
+    ): Map<String, List<List<StreamItem>>> {
+        val out = HashMap<String, MutableList<List<StreamItem>>>()
+        for ((key, list) in everywhere) {
+            val usable = list.filter { it.group in shown }
+            val name = usable.firstOrNull()?.name ?: continue
+            if (!REGION_WINDOW.containsMatchIn(Titles.stripCountry(name))) continue
+            val main = channelKey(name.replace(REGION_WINDOW, " "))
+            if (main.isEmpty() || main == key || everywhere[main]?.any { it.group in shown } != true) continue
+            out.getOrPut(main) { ArrayList() }.add(usable.sortedBy { qualityRank(it.name) })
+        }
+        return out
+    }
+
+    /**
+     * Endet das Programm eines Hauptsenders früher als das seiner Regionalfassung (beim Anbieter ist z. B. das von
+     * RTL HD kürzer als das von RTL HD Bayern), geht es dahinter mit dem Programm der Regionalfassung weiter – bis
+     * auf kurze Regionalfenster ist es dasselbe. So stehen auch die Spiele späterer Tage beim Hauptsender.
+     */
+    private suspend fun withRegional(list: List<EpgEntry>, variants: List<StreamItem>): List<EpgEntry> {
+        val siblings = regionalOf[channelKey(variants.first().name)] ?: return list
+        var out = list
+        for (r in siblings) {
+            val end = out.maxOfOrNull { it.endMs } ?: return out
+            val more = sportEpgOf(source, profile.hash, r.first(), r).filter { it.startMs >= end }
+            if (more.isNotEmpty()) out = out + more
+        }
+        return out
     }
 
 
