@@ -563,14 +563,15 @@ class GuideActivity : AppCompatActivity() {
         var done = false
     }
 
+    // Reihenfolge = Reiter von links; der erste wird beim Öffnen gezeigt und zuerst durchsucht (NFL, Nutzerwunsch)
     private val sportTabs = listOf(
-        SportTab(
-            CL_TAB, "CL", { clNamed(it) }, CL_BROADCASTER, CL_MAIN, CL_CATEGORY,
-            { isChampionsLeague(it) }, { isLiveMatch(it) }, null, 150 * MIN_MS,
-        ),
         SportTab(
             NFL_TAB, "NFL", { NFL_NAME.containsMatchIn(it) }, NFL_BROADCASTER, NFL_MAIN, NFL_CATEGORY,
             { isNfl(it) }, { isLiveShow(it) }, NFL_TEAMS, 4 * 60 * MIN_MS,
+        ),
+        SportTab(
+            CL_TAB, "CL", { clNamed(it) }, CL_BROADCASTER, CL_MAIN, CL_CATEGORY,
+            { isChampionsLeague(it) }, { isLiveMatch(it) }, null, 150 * MIN_MS,
         ),
     )
 
@@ -851,7 +852,7 @@ class GuideActivity : AppCompatActivity() {
                 showEmpty("Keine Sender gefunden")
                 return@launch
             }
-            // ganz links die Sport-Reiter – die Seite öffnet mit dem Fokus auf dem ersten (CL)
+            // ganz links die Sport-Reiter – die Seite öffnet mit dem Fokus auf dem ersten (NFL)
             categories = sportTabs.map { it.label to emptyList<Row.Channel>() } + built
             buildTabs()
             updateTabDots()
@@ -1691,9 +1692,11 @@ class GuideActivity : AppCompatActivity() {
             val name = TextUtils.ellipsize(it.displayName, titlePaint, nameWidth - textX - 6 * density, TextUtils.TruncateAt.END)
             canvas.drawText(name, 0, name.length, textX, h / 2 + titlePaint.textSize / 3, titlePaint)
             titlePaint.typeface = Typeface.DEFAULT
-            // Sendername oben rechts: rot = wird aufgenommen, gelb = Aufnahme geplant
+            // Sendername oben rechts: rot = wird aufgenommen, gelb = Aufnahme geplant. Sport-Reiter: nur, wenn an
+            // diesem Tag eine der Übertragungen der Zeile aufgenommen wird bzw. geplant ist (Nutzerwunsch – sonst
+            // leuchtete RTL an jedem Tag, weil heute etwas geplant ist)
             val urls = urlsOf(variants.ifEmpty { listOf(it) })
-            val chState = RecDots.stateOf(context, urls)
+            val chState = if (hits.isNotEmpty()) hits.fold(0) { s, e -> s or showState(urls, e) } else RecDots.stateOf(context, urls)
             if (chState != 0) drawDots(canvas, fill, chState, nameWidth - 4.5f * density, top + 9 * density)
 
             // Sport-Reiter: rechts die Übertragungen dieses Tages als Liste statt des Zeitrasters (Nutzerwunsch)
