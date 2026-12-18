@@ -506,7 +506,7 @@ class GuideActivity : AppCompatActivity() {
     }
 
     /** Treffer eines Sport-Reiters: Übertragung ab [start] auf dem Sender mit den Fassungen [variants] */
-    private class Found(val start: Long, val variants: List<StreamItem>)
+    private class Found(val start: Long, val end: Long, val variants: List<StreamItem>)
 
     private lateinit var source: Source
     private lateinit var profile: Profile
@@ -946,7 +946,7 @@ class GuideActivity : AppCompatActivity() {
                 everywhere.getOrPut(channelKey(item.name).ifEmpty { item.id }) { ArrayList() }.add(item)
             }
             for (s in sportTabs) s.candidates = candidates(s, cats, shownCats, everywhere)
-            regionalOf = regionalSiblings(everywhere, shownCats.mapTo(HashSet()) { it.id })
+            regionalSiblings(everywhere, shownCats.mapTo(HashSet()) { it.id })
             val out = ArrayList<Pair<String, List<Row.Channel>>>()
             for (c in shownCats) {
                 val list = byGroup[c.id] ?: continue
@@ -1012,7 +1012,8 @@ class GuideActivity : AppCompatActivity() {
                 launch {
                     val hits = sem.withPermit { check(s, variants) }
                     s.checked++
-                    if (hits.isNotEmpty()) addHits(s, hits, variants) else updateStatus(s)
+                    // Regionalfassung (RTL HD Bayern): unter dem Hauptsender einsortieren
+                    if (hits.isNotEmpty()) addHits(s, hits, asMain(hits, variants)) else updateStatus(s)
                 }
             }.joinAll()
             s.done = true
@@ -1051,14 +1052,14 @@ class GuideActivity : AppCompatActivity() {
             if (list.none { it.endMs > now }) continue
             list = withRegional(list, variants)
             // gleich für die Tabelle merken, dann muss nicht noch einmal gefragt werden
-            epg[variants.first().id] = list
+            putEpg(variants.first().id, list)
             return hits(list, now)
         }
         // Anbieter liefert nichts (z. B. alle Sky-Sport-Sender): öffentliche Programmdaten
         val pub = sportPublicEpg(variants)
         val now = System.currentTimeMillis()
         if (pub.any { it.endMs > now }) {
-            epg[variants.first().id] = pub
+            putEpg(variants.first().id, pub)
             return hits(pub, now)
         }
         // ohne Programmdaten ist keine Live-Sendung erkennbar – nur echte Live-Übertragungen zeigen (Nutzerwunsch)
@@ -1068,24 +1069,70 @@ class GuideActivity : AppCompatActivity() {
     /** Regionalfassungen je Hauptsender ([regionalSiblings]) – für [withRegional] */
     private var regionalOf: Map<String, List<List<StreamItem>>> = emptyMap()
 
+    /** umgekehrt: Regionalfassung (Schlüssel wie [channelKey]) → Fassungen ihres Hauptsenders – für [asMain] */
+    private var mainOf: Map<String, List<StreamItem>> = emptyMap()
+
     /**
-     * Regionalfassungen je Hauptsender (Schlüssel wie [channelKey]): „RTL HD Bayern“, „RTL Nord“ → „RTL“. Nur Sender
-     * aus sichtbaren Kategorien, deren Hauptsender es dort ebenfalls gibt.
+     * Regionalfassungen je Hauptsender (Schlüssel wie [channelKey]): „RTL HD Bayern“, „RTL Nord“ → „RTL“ – füllt
+     * [regionalOf] und [mainOf]. Nur Sender aus sichtbaren Kategorien, deren Hauptsender es dort ebenfalls gibt.
      */
-    private fun regionalSiblings(
-        everywhere: Map<String, List<StreamItem>>,
-        shown: Set<String>,
-    ): Map<String, List<List<StreamItem>>> {
-        val out = HashMap<String, MutableList<List<StreamItem>>>()
+    private fun regionalSiblings(everywhere: Map<String, List<StreamItem>>, shown: Set<String>) {
+        val siblings = HashMap<String, MutableList<List<StreamItem>>>()
+        val mains = HashMap<String, List<StreamItem>>()
         for ((key, list) in everywhere) {
             val usable = list.filter { it.group in shown }
             val name = usable.firstOrNull()?.name ?: continue
             if (!REGION_WINDOW.containsMatchIn(Titles.stripCountry(name))) continue
             val main = channelKey(name.replace(REGION_WINDOW, " "))
-            if (main.isEmpty() || main == key || everywhere[main]?.any { it.group in shown } != true) continue
-            out.getOrPut(main) { ArrayList() }.add(usable.sortedBy { qualityRank(it.name) })
+            if (main.isEmpty() || main == key) continue
+            val mainVariants = everywhere[main]?.filter { it.group in shown }.orEmpty()
+            if (mainVariants.isEmpty()) continue
+            siblings.getOrPut(main) { ArrayList() }.add(usable.sortedBy { qualityRank(it.name) })
+            mains[key] = mainVariants.sortedBy { qualityRank(it.name) }
         }
-        return out
+        regionalOf = siblings
+        mainOf = mains
+    }
+
+    /**
+     * Treffer einer Regionalfassung (RTL HD Bayern) stehen beim Hauptsender (RTL), wenn es ihn in den sichtbaren
+     * Kategorien gibt – es ist dieselbe Übertragung (Nutzerwunsch 18.12.2026: in der Liste soll RTL stehen). Fehlen
+     * dem Hauptsender diese Sendungen im eigenen Programm, bekommt er die der Regionalfassung. Liefert die Fassungen,
+     * unter denen die Treffer einsortiert werden.
+     */
+    private fun asMain(hits: List<EpgEntry>, variants: List<StreamItem>): List<StreamItem> {
+        val main = mainOf[channelKey(variants.first().name)] ?: return variants
+        val id = main.first().id
+        if (epg[id] == null) {
+            epg[id] = hits.sortedBy { it.startMs }
+            // das eigene Programm des Hauptsenders nachladen (meist schon im Zwischenspeicher)
+            lifecycleScope.launch {
+                val own = sportEpgOf(source, profile.hash, main.first(), main)
+                if (own.isNotEmpty()) {
+                    putEpg(id, own)
+                    notifyRow(id)
+                }
+            }
+        } else {
+            putEpg(id, hits, keepOld = true)
+        }
+        return main
+    }
+
+    /**
+     * Programm [list] für den Sender [id] eintragen. Schon eingetragene Sendungen, deren Beginn [list] nicht abdeckt
+     * (Treffer einer Regionalfassung), bleiben erhalten. [keepOld]: umgekehrt – das Eingetragene hat Vorrang, aus
+     * [list] kommt nur dazu, was dort fehlt.
+     */
+    private fun putEpg(id: String, list: List<EpgEntry>, keepOld: Boolean = false) {
+        val old = epg[id]
+        if (old.isNullOrEmpty()) {
+            epg[id] = list
+            return
+        }
+        val (base, extra) = if (keepOld) old to list else list to old
+        val missing = extra.filter { e -> base.none { it.startMs <= e.startMs && it.endMs > e.startMs } }
+        epg[id] = if (missing.isEmpty()) base else (base + missing).sortedBy { it.startMs }
     }
 
     /**
@@ -1150,11 +1197,16 @@ class GuideActivity : AppCompatActivity() {
                 hit.title.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() } + "|" + start
             }
             val old = s.keys[key]
+            // ein Sender zeigt nicht zwei Sendungen gleichzeitig: überschneidet sich der Treffer mit einem anderen
+            // desselben Senders (z. B. eigenes Programm von RTL und das übernommene von RTL HD Bayern mit anderem
+            // Titel), steht er nur einmal da
+            val id = variants.first().id
+            if (s.found.any { it !== old && it.variants.first().id == id && it.start < hit.endMs && start < it.end }) continue
             if (old != null) {
                 if (showRank(name) >= showRank(old.variants.first().name)) continue
                 s.found.remove(old)
             }
-            val f = Found(start, variants)
+            val f = Found(start, hit.endMs, variants)
             s.keys[key] = f
             s.found += f
         }
@@ -1626,7 +1678,10 @@ class GuideActivity : AppCompatActivity() {
             // Sport-Reiter: liegt die gefundene Übertragung außerhalb des Zeitfensters (anderer Tag, andere Uhrzeit),
             // steht sie als eigenes Kästchen mit Tag und Uhrzeit da – sonst zeigte die Zeile irgendein anderes
             // Programm. Die gewählte Zeile bleibt im Raster (dort wandert man mit ◄ ►).
-            val match = start?.let { st -> list?.firstOrNull { e -> e.startMs == st } }
+            // genau diese Übertragung – oder (vom Hauptsender übernommen, dort anders geschnitten) die zu der Zeit laufende
+            val match = start?.let { st ->
+                list?.firstOrNull { e -> e.startMs == st } ?: list?.firstOrNull { e -> e.startMs <= st && e.endMs > st }
+            }
             if (match != null && !focused && (match.endMs <= windowStart || match.startMs >= windowEnd)) {
                 r.set(x0, top, w.toFloat(), bottom)
                 fill.color = if (now >= match.startMs && now < match.endMs) 0x662F80ED else 0x1FFFFFFF
