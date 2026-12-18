@@ -24,11 +24,12 @@ data class Weather(
     val windDirection: Double = 0.0,
 ) {
     /**
-     * Seitlicher Wind im Bild in km/h: positiv = nach rechts. Das Bild schaut nach Süden (links Osten,
-     * rechts Westen), Ostwind (aus 90°) treibt also nach rechts, Westwind nach links; Nord-/Südwind
-     * weht in die Bildtiefe und zählt nicht seitlich.
+     * Seitlicher Wind im Bild in km/h: positiv = nach rechts. Wolken und Niederschlag richten sich nach dem
+     * Sternhimmel, und der schaut nach Norden (links Westen, rechts Osten; Nutzerhinweis 18.12.2026 – vorher
+     * galt Blick nach Süden): Westwind (aus 270°) treibt nach rechts, Ostwind nach links; Nord-/Südwind weht
+     * in die Bildtiefe und zählt nicht seitlich. Sonne und Mond bleiben bei Blick nach Süden.
      */
-    val windScreenX: Double get() = Math.sin(Math.toRadians(windDirection)) * windSpeed
+    val windScreenX: Double get() = -Math.sin(Math.toRadians(windDirection)) * windSpeed
 
     val isRain: Boolean get() = code in 51..67 || code in 80..82 || code >= 95
     val isSnow: Boolean get() = code in 71..77 || code in 85..86

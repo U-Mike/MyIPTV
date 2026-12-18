@@ -1944,8 +1944,9 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             paint.shader = null
             paint.alpha = save
         }
-        // Zugrichtung und Tempo nach dem echten Wind (Bild schaut nach Süden: Ostwind → nach rechts,
-        // Westwind → nach links); 15 km/h seitlich = bisheriges Grundtempo, reiner Nord-/Südwind = kaum seitlich
+        // Zugrichtung und Tempo nach dem echten Wind, ausgerichtet wie der Sternhimmel (Blick nach Norden:
+        // Westwind → nach rechts, Ostwind → nach links); 15 km/h seitlich = bisheriges Grundtempo (ohne
+        // Wetterdaten wie üblicher Westwind), reiner Nord-/Südwind = kaum seitlich
         val windX = (wx?.windScreenX ?: 15.0).toFloat()
         // Fallwinkel von Regen und Schnee: seitliche Windstärke in km/h = Winkel in Grad (Nutzerwunsch,
         // 12 km/h → 12° schräg), höchstens 60°; als seitlicher Weg je Fallstrecke
