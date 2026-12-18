@@ -1,0 +1,6 @@
+{
+  "versionCode": 506584,
+  "versionName": "1.1.15",
+  "apk": "https://github.com/U-Mike/MyIPTV/releases/download/v1.1.15/MyIPTV.apk",
+  "notes": "Aufnahmen auf einem anderen Gerät planen: In der Programmübersicht (OK lang) gibt es jetzt „Auf „Fire TV Stick 4K“ aufnehmen“. Das Gerät übernimmt den Auftrag zu Hause gleich, sonst innerhalb von 15 Minuten, und meldet zurück. Geplante Aufnahmen anderer Geräte lassen sich löschen, laufende beenden, eigene Aufträge zurückziehen (Programmübersicht und Downloads). Einstellungen → Aufnahmen teilen: Aufträge annehmen an/aus."
+}
