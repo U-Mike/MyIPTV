@@ -35,7 +35,14 @@ object PublicEpg {
     @Volatile private var channels: Map<String, String>? = null
     private var failedAt = 0L
 
-    private class Cached(val at: Long, val list: List<EpgEntry>)
+    /** Vorgabe: bis übermorgen – reicht für Tabelle, Senderliste und Player */
+    private const val SHORT_DAYS = 2
+
+    /** so weit voraus fragen die Sport-Reiter (so viel hat die Quelle meist gar nicht – sie liefert, was sie hat) */
+    const val DEEP_DAYS = 14
+
+    /** [days]: so viele Tage voraus wurde gefragt (ein längerer Zeitraum reicht auch für jede kürzere Anfrage) */
+    private class Cached(val at: Long, val list: List<EpgEntry>, val days: Int)
     private val cache = ConcurrentHashMap<String, Cached>()
 
     /** Zusätze, die bei der Zuordnung nicht zählen: Paketnamen der Anbieter und „(SPIELZEIT)“ */
@@ -44,22 +51,33 @@ object PublicEpg {
     private fun norm(key: String) = key.replace(EXTRA, "")
 
     /**
-     * Programm des Senders [name] (von gestern Abend bis übermorgen), nach Beginn sortiert – leer, wenn
-     * es den Sender in der öffentlichen Quelle nicht gibt oder sie nicht erreichbar ist.
+     * Programm des Senders [name] (von gestern Abend bis [days] Tage voraus, Vorgabe übermorgen), nach Beginn
+     * sortiert – leer, wenn es den Sender in der öffentlichen Quelle nicht gibt oder sie nicht erreichbar ist.
+     * [trim] kürzt ein langes Programm vor dem Speichern (die Sport-Reiter behalten die fernen Tage nur, wenn
+     * darin Sport kommt – spart Speicher).
      */
-    suspend fun epg(name: String, keyOf: (String) -> String): List<EpgEntry> = withContext(Dispatchers.IO) {
+    suspend fun epg(
+        name: String,
+        days: Int = SHORT_DAYS,
+        trim: ((List<EpgEntry>) -> List<EpgEntry>)? = null,
+        keyOf: (String) -> String,
+    ): List<EpgEntry> = withContext(Dispatchers.IO) {
         val key = norm(keyOf(name))
         if (key.isEmpty()) return@withContext emptyList()
         val map = channelMap(keyOf) ?: return@withContext emptyList()
         val id = map[key] ?: return@withContext emptyList()
-        cache[id]?.let { if (System.currentTimeMillis() - it.at < CACHE_MS) return@withContext it.list }
-        val list = try {
-            playbill(id)
+        cache[id]?.let { if (System.currentTimeMillis() - it.at < CACHE_MS && it.days >= days) return@withContext it.list }
+        var got = days
+        val list: List<EpgEntry> = try {
+            playbill(id, days)
         } catch (_: Exception) {
-            emptyList()
+            // langer Zeitraum nicht möglich: wenigstens das Programm bis übermorgen
+            got = SHORT_DAYS
+            if (days > SHORT_DAYS) runCatching { playbill(id, SHORT_DAYS) }.getOrDefault(emptyList()) else emptyList()
         }
-        cache[id] = Cached(System.currentTimeMillis(), list)
-        list
+        val kept = if (got > SHORT_DAYS && trim != null) trim(list) else list
+        cache[id] = Cached(System.currentTimeMillis(), kept, got)
+        kept
     }
 
     private suspend fun channelMap(keyOf: (String) -> String): Map<String, String>? {
@@ -104,7 +122,7 @@ object PublicEpg {
         }
     }
 
-    private fun playbill(id: String): List<EpgEntry> {
+    private fun playbill(id: String, days: Int): List<EpgEntry> {
         val utc = TimeZone.getTimeZone("UTC")
         val req = SimpleDateFormat("yyyyMMddHHmmss", Locale.ROOT).apply { timeZone = utc }
         val now = System.currentTimeMillis()
@@ -116,7 +134,7 @@ object PublicEpg {
             .put("type", 2)
             .put("begintime", req.format(now - 12 * 3_600_000L))
             .put("channelid", id)
-            .put("endtime", req.format(now + 48 * 3_600_000L))
+            .put("endtime", req.format(now + days * 24 * 3_600_000L))
         val arr = JSONObject(call("PlayBillList", body)).optJSONArray("playbilllist") ?: return emptyList()
         // „2026-11-29 17:55:00 UTC+00:00“
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).apply { timeZone = utc }

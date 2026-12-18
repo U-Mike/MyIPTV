@@ -77,8 +77,20 @@ class GuideActivity : AppCompatActivity() {
         /** so viele Sendungen je Sender (reicht für einige Stunden) */
         private const val EPG_LIMIT = 40
 
-        /** höchstens so viel Zukunft */
+        /**
+         * Sport-Reiter: so viele Sendungen je Sender – praktisch alles, was der Anbieter an Programm hat (mehrere
+         * Tage). Nur für die Sender, auf denen der Sport zu erwarten ist ([sportEpgOf]).
+         */
+        private const val DEEP_LIMIT = 400
+
+        /** höchstens so viel Zukunft (Kategorie-Reiter) */
         private const val MAX_AHEAD_MS = 24L * 60 * MIN_MS
+
+        /** Sport-Reiter: so weit das Programm reicht */
+        private const val SPORT_AHEAD_MS = 16L * 24 * 60 * MIN_MS
+
+        /** so weit voraus braucht die Tabelle das Programm; was danach kommt, bleibt nur bei Sport ([keepFar]) */
+        private const val NEAR_MS = 48L * 60 * MIN_MS
 
         /** Auflösungs- und Technikzusätze, an denen sich Doppelte unterscheiden */
         private val QUALITY = Regex(
@@ -130,9 +142,94 @@ class GuideActivity : AppCompatActivity() {
         /** höchstens so viele Sender werden nach NFL-Sendungen durchsucht */
         private const val NFL_MAX = 400
 
+        /** Programm einer Fassung; [deep] = mit [DEEP_LIMIT] geholt (reicht dann auch für jede kürzere Anfrage) */
+        private class CachedEpg(val at: Long, val list: List<EpgEntry>, val deep: Boolean)
+
         /** Programmdaten für die Sport-Reiter, über mehrere Aufrufe der Seite (Schlüssel Profil|Sender) */
-        private val epgCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<EpgEntry>>>()
+        private val epgCache = java.util.concurrent.ConcurrentHashMap<String, CachedEpg>()
         private const val EPG_CACHE_MS = 20L * 60 * 1000
+
+        /**
+         * Programm einer Fassung, 20 Min. prozessweit gespeichert ([epgCache]) – Tabelle, Sport-Reiter und Vorladen
+         * nutzen es gemeinsam: wer die Übersicht erneut öffnet, muss nicht wieder Hunderte Sender abfragen.
+         * [deep]: so weit voraus, wie der Anbieter Daten hat ([DEEP_LIMIT]), sonst die nächsten [EPG_LIMIT] Sendungen.
+         */
+        private suspend fun epgOf(source: Source, profileHash: String, v: StreamItem, deep: Boolean): List<EpgEntry> {
+            val key = profileHash + "|" + v.id
+            val now = System.currentTimeMillis()
+            val cached = epgCache[key]?.takeIf { now - it.at < EPG_CACHE_MS }
+            if (cached != null && (cached.deep || !deep)) return cached.list
+            val list = try {
+                withContext(Dispatchers.Default) {
+                    var got: List<EpgEntry> = try {
+                        source.epg(v, if (deep) DEEP_LIMIT else EPG_LIMIT)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (!deep) throw e
+                        emptyList()
+                    }
+                    // manche Anbieter lehnen große Abfragen ab – dann wenigstens das kurze Programm
+                    if (deep && got.none { it.endMs > now }) got = source.epg(v, EPG_LIMIT)
+                    got = got.sortedBy { it.startMs }
+                    if (deep) keepFar(v.name, got, now) else got
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return cached?.list ?: emptyList()
+            }
+            epgCache[key] = CachedEpg(now, list, deep)
+            return list
+        }
+
+        /**
+         * Langes Programm kürzen (Speicher, v. a. 4K-Stick): was nach den nächsten zwei Tagen kommt, bleibt nur, wenn
+         * darin Sport der Reiter vorkommt oder der Sender schon dem Namen nach diesen Sport zeigt.
+         */
+        private fun keepFar(name: String, list: List<EpgEntry>, now: Long): List<EpgEntry> {
+            val near = now + NEAR_MS
+            if (list.none { it.startMs >= near }) return list
+            if (NFL_NAME.containsMatchIn(name) || CL_NAME.containsMatchIn(name)) return list
+            if (list.any { it.startMs >= near && (isNfl(it) || isChampionsLeague(it)) }) return list
+            return list.filter { it.startMs < near }
+        }
+
+        /** Sender, die schon dem Namen nach einen der Sports zeigen (NFL Network, „Champions League 1“ …) */
+        private fun namedSport(variants: List<StreamItem>): Boolean =
+            variants.any { NFL_NAME.containsMatchIn(it.name) || CL_NAME.containsMatchIn(it.name) }
+
+        /** kommt im Programm CL oder NFL vor? (Textsuche über alle Sendungen – nicht im Hauptthread) */
+        private suspend fun hasSport(list: List<EpgEntry>): Boolean =
+            withContext(Dispatchers.Default) { list.any { isNfl(it) || isChampionsLeague(it) } }
+
+        /**
+         * Programm einer Fassung für die Sport-Reiter: bei den Sendern des Sports und den Hauptüberträgern (DAZN,
+         * Prime, RTL, Nitro …) alle Tage, die der Anbieter hat; bei den übrigen erst, wenn im kurzen Programm schon
+         * Sport vorkommt – sonst reicht das kurze (Datenmenge).
+         */
+        private suspend fun sportEpgOf(
+            source: Source,
+            profileHash: String,
+            v: StreamItem,
+            variants: List<StreamItem>,
+        ): List<EpgEntry> {
+            val deep = namedSport(variants) ||
+                variants.any { NFL_MAIN.containsMatchIn(it.name) || CL_MAIN.containsMatchIn(it.name) }
+            val list = epgOf(source, profileHash, v, deep)
+            return if (deep || !hasSport(list)) list else epgOf(source, profileHash, v, true)
+        }
+
+        /**
+         * Öffentliches Programm für die Sport-Reiter (Sender, zu denen der Anbieter nichts liefert): alle Tage nur bei
+         * Sendern des Sports oder wenn bis übermorgen schon Sport kommt – Sky Sport zeigt hier weder CL noch NFL.
+         */
+        private suspend fun sportPublicEpg(variants: List<StreamItem>): List<EpgEntry> {
+            val name = variants.first().name
+            val deep = namedSport(variants)
+            val list = publicEpg(name, deep)
+            return if (deep || !hasSport(list)) list else publicEpg(name, true)
+        }
 
         private val preloadScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
         @Volatile private var preloadJob: Job? = null
@@ -186,19 +283,12 @@ class GuideActivity : AppCompatActivity() {
                                 if (eventStart(variants.first().name) != null) return@withPermit
                                 var any = false
                                 for (v in variants.take(3)) {
-                                    val key = profile.hash + "|" + v.id
-                                    val cached = epgCache[key]
-                                    val got = if (cached != null && System.currentTimeMillis() - cached.first < EPG_CACHE_MS) {
-                                        cached.second
-                                    } else {
-                                        runCatching { source.epg(v, EPG_LIMIT).sortedBy { it.startMs } }.getOrNull()
-                                            ?.also { epgCache[key] = System.currentTimeMillis() to it }
-                                            ?: emptyList()
-                                    }
+                                    // wie die Sport-Reiter: bei Sport-Sendern und Hauptüberträgern alle Tage
+                                    val got = sportEpgOf(source, profile.hash, v, variants)
                                     if (got.any { it.endMs > System.currentTimeMillis() }) { any = true; break }
                                 }
                                 // Anbieter ohne Programm (Sky Sport): öffentliche Daten vorladen (eigener Cache)
-                                if (!any) runCatching { publicEpg(variants.first().name) }
+                                if (!any) runCatching { sportPublicEpg(variants) }
                             }
                         }
                     }.joinAll()
@@ -349,20 +439,42 @@ class GuideActivity : AppCompatActivity() {
             return publicEpg(item.name).filter { it.endMs > now }
         }
 
-        /** öffentliche Programmdaten (MagentaTV) für Sender, zu denen der Anbieter nichts liefert, z. B. Sky Sport */
-        suspend fun publicEpg(name: String): List<EpgEntry> = de.myiptv.tv.data.PublicEpg.epg(name) { channelKey(it) }
+        /**
+         * öffentliche Programmdaten (MagentaTV) für Sender, zu denen der Anbieter nichts liefert, z. B. Sky Sport.
+         * [deep]: alle Tage, die die Quelle hat (Sport-Reiter), sonst bis übermorgen.
+         */
+        suspend fun publicEpg(name: String, deep: Boolean = false): List<EpgEntry> =
+            if (!deep) {
+                de.myiptv.tv.data.PublicEpg.epg(name) { channelKey(it) }
+            } else {
+                de.myiptv.tv.data.PublicEpg.epg(
+                    name,
+                    de.myiptv.tv.data.PublicEpg.DEEP_DAYS,
+                    { keepFar(name, it, System.currentTimeMillis()) },
+                ) { channelKey(it) }
+            }
     }
 
     /** Zeile der Tabelle (die Kategorie steht in den Reitern oben) */
     private sealed class Row {
-        /** [variants]: alle Fassungen des Senders (FHD, HD, …), die bevorzugte zuerst – für die Programmdaten */
+        /**
+         * [variants]: alle Fassungen des Senders (FHD, HD, …), die bevorzugte zuerst – für die Programmdaten.
+         * [start]: nur Sport-Reiter – Beginn der gefundenen Übertragung (ein Sender kann an mehreren Tagen vorkommen).
+         */
         class Channel(
             val item: StreamItem,
             val queue: List<StreamItem>,
             val queueIndex: Int,
             val variants: List<StreamItem>,
+            val start: Long? = null,
         ) : Row()
+
+        /** Sport-Reiter: Überschrift eines Tages über dessen Übertragungen */
+        class Day(val title: CharSequence) : Row()
     }
+
+    /** Treffer eines Sport-Reiters: Übertragung ab [start] auf dem Sender mit den Fassungen [variants] */
+    private class Found(val start: Long, val variants: List<StreamItem>)
 
     private lateinit var source: Source
     private lateinit var profile: Profile
@@ -379,8 +491,9 @@ class GuideActivity : AppCompatActivity() {
     private var catIndex = 0
 
     /**
-     * Sport-Reiter ganz links (NFL, Champions League): zeigen nur Live-Übertragungen, die heute laufen oder
-     * noch kommen, nach Startzeit sortiert. Je Reiter: Kandidaten (je Sender alle Fassungen), Treffer, Suchstand.
+     * Sport-Reiter ganz links (NFL, Champions League): zeigen alle Live-Übertragungen, die laufen oder noch kommen –
+     * so weit das Programm reicht –, nach Tagen gruppiert, darin nach Startzeit. Je Reiter: Kandidaten (je Sender
+     * alle Fassungen), Treffer, Suchstand.
      */
     private class SportTab(
         val label: String,
@@ -402,10 +515,15 @@ class GuideActivity : AppCompatActivity() {
         val eventMs: Long,
     ) {
         var candidates: List<List<StreamItem>> = emptyList()
-        val found = ArrayList<Pair<Long, List<StreamItem>>>()
-        val keys = HashMap<String, Pair<Long, List<StreamItem>>>()
-        val startOf = HashMap<String, Long>()
-        var rows: List<Row.Channel> = emptyList()
+        val found = ArrayList<Found>()
+        val keys = HashMap<String, Found>()
+
+        /** Zeilen der Tabelle: je Tag eine Überschrift ([Row.Day]), darunter seine Übertragungen */
+        var rows: List<Row> = emptyList()
+
+        /** Zahl der Übertragungen und der Tage, an denen sie laufen */
+        var count = 0
+        var days = 0
         var job: Job? = null
         var checked = 0
         var done = false
@@ -534,7 +652,8 @@ class GuideActivity : AppCompatActivity() {
                     // andere Sendung desselben Senders)
                     val sport = sportTabs[k]
                     for (row in sport.rows) {
-                        val start = sport.startOf[row.item.id] ?: continue
+                        if (row !is Row.Channel) continue
+                        val start = row.start ?: continue
                         val urls = urlsOf(row.variants)
                         if (urls.any { "$it|$start" in planKeys }) s = s or RecDots.PLAN
                         if (rec != null && rec.url in urls && rec.covers(start, start + 60_000L)) s = s or RecDots.REC
@@ -734,6 +853,12 @@ class GuideActivity : AppCompatActivity() {
         @SuppressLint("NotifyDataSetChanged")
         adapter.notifyDataSetChanged()
         rv.scrollToPosition(0)
+        // aus einem Sport-Reiter (Auswahl Tage voraus) in eine Kategorie: wieder ab jetzt
+        if (sport == null && cursor > now + MAX_AHEAD_MS) {
+            cursor = now
+            windowStart = floorStep(now)
+            header.invalidate()
+        }
         // oben: welche Kategorie gerade gezeigt wird
         infoTitle.text = categories[i].first
         infoTime.text = if (sport != null) status(sport) else "${rows.size} Sender  ·  ▼ zur Tabelle  ·  ◄ ► andere Kategorie"
@@ -846,37 +971,16 @@ class GuideActivity : AppCompatActivity() {
         ).take(NFL_MAX)
     }
 
-    /**
-     * Programm einer Fassung – beide Sport-Reiter nutzen es. Bleibt 20 Min. über den Seitenaufruf hinaus
-     * gespeichert ([epgCache]): wer die Übersicht erneut öffnet, muss nicht wieder Hunderte Sender abfragen.
-     */
-    private suspend fun rawEpgOf(v: StreamItem): List<EpgEntry> {
-        val key = profile.hash + "|" + v.id
-        val now = System.currentTimeMillis()
-        epgCache[key]?.let { (t, list) -> if (now - t < EPG_CACHE_MS) return list }
-        val list = try {
-            source.epg(v, EPG_LIMIT).sortedBy { it.startMs }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            return emptyList()
-        }
-        epgCache[key] = now to list
-        return list
-    }
-
     /** Durchsucht die Kandidaten (einmal pro Aufruf der Seite, erst wenn der Reiter gewählt wird). */
     private fun startScan(s: SportTab) {
         if (s.job != null) return
-        // „heute“ reicht bis 6 Uhr früh – die Nachtspiele (z. B. 02:15) gehören noch zum Abend
-        val dayEnd = floorDay(System.currentTimeMillis()) + 30 * 60 * MIN_MS
         s.job = lifecycleScope.launch {
             val sem = Semaphore(12)
             s.candidates.map { variants ->
                 launch {
-                    val hit = sem.withPermit { check(s, variants, dayEnd) }
+                    val hits = sem.withPermit { check(s, variants) }
                     s.checked++
-                    if (hit != null) addHit(s, hit, variants) else updateStatus(s)
+                    if (hits.isNotEmpty()) addHits(s, hits, variants) else updateStatus(s)
                 }
             }.joinAll()
             s.done = true
@@ -885,45 +989,47 @@ class GuideActivity : AppCompatActivity() {
     }
 
     /**
-     * Erste NFL-Live-Sendung, die heute noch läuft oder kommt – oder null. Bei NFL-Sendern zählt jede
-     * Live-Sendung; Event-Sender über die Anstosszeit im Namen.
+     * Alle Live-Übertragungen des Sports auf diesem Sender, die noch laufen oder kommen – an allen Tagen, für die
+     * es Programm gibt. Bei Sendern des Sports (NFL Network …) zählt jede Live-Sendung; Event-Sender über die
+     * Anstosszeit im Namen.
      */
-    private suspend fun check(s: SportTab, variants: List<StreamItem>, dayEnd: Long): EpgEntry? {
+    private suspend fun check(s: SportTab, variants: List<StreamItem>): List<EpgEntry> {
         val named = variants.any { s.nameRe.containsMatchIn(it.name) }
-        fun pick(list: List<EpgEntry>) = list.firstOrNull { (named || s.isContent(it)) && s.isLive(it) }
+        // nur Live-Übertragungen (keine Wiederholungen, Magazine, Zusammenfassungen) – bei mehreren Tagen Programm
+        // sind das Hunderte Sendungen: nicht im Hauptthread prüfen
+        suspend fun hits(list: List<EpgEntry>, now: Long) = withContext(Dispatchers.Default) {
+            list.filter { it.endMs > now && (named || s.isContent(it)) && s.isLive(it) }
+        }
         // Event-Sender: Spiel und Anstoss stehen im Namen („NFL GAME PASS - BEARS @ LIONS (26.11 18:57)“)
         if (named) {
             val first = variants.first()
             val start = eventStart(first.name)
             if (start != null) {
                 val now = System.currentTimeMillis()
-                if (start + s.eventMs <= now || start >= dayEnd) return null
+                if (start + s.eventMs <= now) return emptyList()
                 val title = eventTitle(first.name)
                 val entry = EpgEntry(title, "Live-Übertragung (Zeit laut Sendername)", start, start + s.eventMs)
                 epg[first.id] = listOf(entry)
-                return entry
+                return listOf(entry)
             }
         }
         for (v in variants.take(3)) {
-            val list = rawEpgOf(v)
+            val list = sportEpgOf(source, profile.hash, v, variants)
             val now = System.currentTimeMillis()
-            val today = list.filter { it.endMs > now && it.startMs < dayEnd }
-            if (today.isEmpty()) continue
+            if (list.none { it.endMs > now }) continue
             // gleich für die Tabelle merken, dann muss nicht noch einmal gefragt werden
             epg[variants.first().id] = list
-            // nur Live-Übertragungen (keine Wiederholungen, Magazine, Zusammenfassungen)
-            return pick(today)
+            return hits(list, now)
         }
         // Anbieter liefert nichts (z. B. alle Sky-Sport-Sender): öffentliche Programmdaten
-        val pub = publicEpg(variants.first().name)
+        val pub = sportPublicEpg(variants)
         val now = System.currentTimeMillis()
-        val pubToday = pub.filter { it.endMs > now && it.startMs < dayEnd }
-        if (pubToday.isNotEmpty()) {
+        if (pub.any { it.endMs > now }) {
             epg[variants.first().id] = pub
-            pick(pubToday)?.let { return it }
+            return hits(pub, now)
         }
         // ohne Programmdaten ist keine Live-Sendung erkennbar – nur echte Live-Übertragungen zeigen (Nutzerwunsch)
-        return null
+        return emptyList()
     }
 
 
@@ -947,49 +1053,86 @@ class GuideActivity : AppCompatActivity() {
         Titles.stripCountry(name).replace(EVENT_TIME, "").replace(EVENT_TIME_ISO, "").trim()
 
     /**
-     * Treffer einsortieren (nach Startzeit – laufende damit oben); dieselbe Übertragung nur einmal.
-     * Der Fokus bleibt auf seinem Sender.
+     * Treffer eines Senders einsortieren: nach Tagen, darin nach Startzeit (laufende damit oben); dieselbe
+     * Übertragung nur einmal. Der Fokus bleibt auf seiner Zeile.
      */
-    private fun addHit(s: SportTab, hit: EpgEntry, variants: List<StreamItem>) {
-        val start = hit.startMs
+    private fun addHits(s: SportTab, hits: List<EpgEntry>, variants: List<StreamItem>) {
         val name = variants.first().name
-        val key = if (eventStart(name) != null) {
+        // Event-Sender: dasselbe Spiel steht oft auf mehreren Sendern (Sprachen, Kameras) – über die Mannschaften
+        val match = if (eventStart(name) != null) {
             val teams = s.teamsRe?.findAll(name)?.map { it.value.uppercase(Locale.ROOT) }?.toList().orEmpty()
-            val match = if (teams.size >= 2) {
+            if (teams.size >= 2) {
                 teams.joinToString("-")
             } else {
                 // ohne Teamliste: Name ohne Zusätze in Klammern (Sprache, Kamera …)
                 eventTitle(name).replace(Regex("\\([^)]*\\)"), "").uppercase(Locale.ROOT).filter { it.isLetterOrDigit() }
             }
-            match + "|" + floorDay(start)
         } else {
-            hit.title.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() } + "|" + start
+            null
         }
-        val old = s.keys[key]
-        if (old != null) {
-            if (showRank(name) >= showRank(old.second.first().name)) return
-            s.found.remove(old)
+        for (hit in hits) {
+            val start = hit.startMs
+            val key = if (match != null) {
+                match + "|" + floorDay(start)
+            } else {
+                hit.title.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() } + "|" + start
+            }
+            val old = s.keys[key]
+            if (old != null) {
+                if (showRank(name) >= showRank(old.variants.first().name)) continue
+                s.found.remove(old)
+            }
+            val f = Found(start, variants)
+            s.keys[key] = f
+            s.found += f
         }
-        s.keys[key] = start to variants
-        s.startOf[variants.first().id] = start
-        s.found += start to variants
-        s.found.sortWith(compareBy({ it.first }, { hiddenRank(it.second) }))
-        val queue = s.found.map { it.second.first() }
-        s.rows = s.found.mapIndexed { i, (_, v) -> Row.Channel(v.first(), queue, i, v) }
+        s.found.sortWith(compareBy({ it.start }, { hiddenRank(it.variants) }))
+        rebuildRows(s)
         updateTabDots()
         if (currentSport !== s) return
-        val focusedId = (rows.getOrNull(focusedPosition()) as? Row.Channel)?.item?.id
+        val focusedPos = focusedPosition()
+        val focused = rows.getOrNull(focusedPos) as? Row.Channel
         rows = s.rows
         @SuppressLint("NotifyDataSetChanged")
         adapter.notifyDataSetChanged()
-        if (focusedId != null) focusRow(s.rows.indexOfFirst { it.item.id == focusedId }.coerceAtLeast(0))
+        if (focused != null && s.rows.isNotEmpty()) {
+            val i = s.rows.indexOfFirst { it is Row.Channel && it.item.id == focused.item.id && it.start == focused.start }
+            focusRow(if (i >= 0) i else focusedPos.coerceIn(0, s.rows.lastIndex))
+        }
         updateStatus(s)
     }
 
-    private fun status(s: SportTab): String = when {
-        !s.done -> "${s.rows.size} Live-Übertragungen heute  ·  Suche läuft … (${s.checked} von ${s.candidates.size})"
-        s.rows.isEmpty() -> "Heute keine ${s.noun}-Live-Übertragungen gefunden"
-        else -> "${s.rows.size} Live-Übertragungen heute  ·  ▼ zur Tabelle"
+    /**
+     * Zeilen eines Sport-Reiters: je Tag eine Überschrift, darunter seine Übertragungen nach Beginn. Was gerade
+     * läuft, zählt zu heute.
+     */
+    private fun rebuildRows(s: SportTab) {
+        // Player: Sender ▲▼ wechselt durch die gefundenen Sender, jeden nur einmal
+        val queue = s.found.map { it.variants.first() }.distinctBy { it.id }
+        val t = System.currentTimeMillis()
+        val byDay = s.found.groupBy { sportDay(max(it.start, t)) }
+        val out = ArrayList<Row>(s.found.size + byDay.size)
+        for ((day, list) in byDay) {
+            out += Row.Day(dayTitle(day, list.size))
+            for (f in list) {
+                val item = f.variants.first()
+                out += Row.Channel(item, queue, queue.indexOfFirst { it.id == item.id }, f.variants, f.start)
+            }
+        }
+        s.rows = out
+        s.count = s.found.size
+        s.days = byDay.size
+    }
+
+    private fun liveCount(n: Int): String = if (n == 1) "1 Live-Übertragung" else "$n Live-Übertragungen"
+
+    private fun status(s: SportTab): String {
+        val found = liveCount(s.count) + if (s.days > 1) " an ${s.days} Tagen" else ""
+        return when {
+            !s.done -> "$found  ·  Suche läuft … (${s.checked} von ${s.candidates.size})"
+            s.count == 0 -> "Keine ${s.noun}-Live-Übertragungen im Programm gefunden"
+            else -> "$found  ·  ▼ zur Tabelle"
+        }
     }
 
     /** Suchstand oben anzeigen – nur solange man auf den Reitern steht (sonst steht dort die gewählte Sendung) */
@@ -1012,7 +1155,7 @@ class GuideActivity : AppCompatActivity() {
             // höchstens 10 Fassungen probieren, damit ein Sender ohne Daten nicht ewig Anfragen verursacht
             for (v in row.variants.take(10)) {
                 // über den gemeinsamen Zwischenspeicher: schon vorgeladene/früher geholte Programme sofort da
-                val got = gate.withPermit { rawEpgOf(v) }
+                val got = gate.withPermit { epgOf(source, profile.hash, v, false) }
                 if (got.any { it.endMs > System.currentTimeMillis() }) {
                     list = got
                     break
@@ -1022,25 +1165,32 @@ class GuideActivity : AppCompatActivity() {
                 val pub = publicEpg(item.name)
                 if (pub.any { it.endMs > System.currentTimeMillis() }) list = pub
             }
-            // leere Antworten nicht dauerhaft merken – der Anbieter antwortet nicht immer auf jede Anfrage
-            if (list.isEmpty()) emptyAt[item.id] = System.currentTimeMillis() else epg[item.id] = list
+            // leere Antworten nicht dauerhaft merken – der Anbieter antwortet nicht immer auf jede Anfrage.
+            // Hat die Suche eines Sport-Reiters inzwischen das (längere) Programm eingetragen, bleibt es.
+            if (list.isEmpty()) {
+                emptyAt[item.id] = System.currentTimeMillis()
+            } else if (!epg.containsKey(item.id)) {
+                epg[item.id] = list
+            }
             loading.remove(item.id)
             notifyRow(item.id)
         }
     }
 
     /**
-     * Zeile des Senders [itemId] neu zeichnen – über seine Position in den *aktuellen* Zeilen (nach einem
-     * Reiterwechsel stimmt die alte Position nicht mehr). Liegen die Daten schon im Zwischenspeicher, kommt
-     * das Ergebnis noch während die Liste aufgebaut wird (aus onBindViewHolder); ein notify dort lässt die
-     * App abstürzen – dann erst nach dem Aufbau.
+     * Zeilen des Senders [itemId] neu zeichnen – über ihre Position in den *aktuellen* Zeilen (nach einem
+     * Reiterwechsel stimmt die alte Position nicht mehr; in den Sport-Reitern kann ein Sender an mehreren Tagen
+     * stehen). Liegen die Daten schon im Zwischenspeicher, kommt das Ergebnis noch während die Liste aufgebaut
+     * wird (aus onBindViewHolder); ein notify dort lässt die App abstürzen – dann erst nach dem Aufbau.
      */
     private fun notifyRow(itemId: String) {
         val update = Runnable {
-            val pos = rows.indexOfFirst { (it as? Row.Channel)?.item?.id == itemId }
-            if (pos < 0) return@Runnable
-            adapter.notifyItemChanged(pos)
-            if (pos == focusedPosition()) updateInfo()
+            val focused = focusedPosition()
+            for (pos in rows.indices) {
+                if ((rows[pos] as? Row.Channel)?.item?.id != itemId) continue
+                adapter.notifyItemChanged(pos)
+                if (pos == focused) updateInfo()
+            }
         }
         if (rv.isComputingLayout) rv.post(update) else update.run()
     }
@@ -1066,13 +1216,26 @@ class GuideActivity : AppCompatActivity() {
         return rv.getChildAdapterPosition(f)
     }
 
-    private fun focusRow(pos: Int) {
+    private fun focusRow(target: Int) {
+        // Tages-Überschrift (Sport-Reiter): die erste Zeile darunter
+        var pos = target
+        while (pos in rows.indices && rows[pos] !is Row.Channel) pos++
         if (pos !in rows.indices) return
-        // Sport-Reiter: Auswahl gleich auf das Spiel dieses Senders setzen
-        currentSport?.let { s ->
-            (rows[pos] as? Row.Channel)?.let { r -> s.startOf[r.item.id]?.let { setCursor(max(it, now)) } }
-        }
+        // Sport-Reiter: Auswahl gleich auf die Übertragung dieser Zeile setzen
+        if (currentSport != null) (rows[pos] as? Row.Channel)?.start?.let { setCursor(max(it, now)) }
         val lm = rv.layoutManager as LinearLayoutManager
+        // Tages-Überschrift darüber, die oben aus dem Bild ragt (beim Hochgehen): mit ins Bild holen, damit man
+        // sieht, zu welchem Tag die Zeile gehört
+        if (rows.getOrNull(pos - 1) is Row.Day) {
+            val title = lm.findViewByPosition(pos - 1)
+            val first = lm.findFirstVisibleItemPosition()
+            val above = if (title != null) title.top < 0 else first != RecyclerView.NO_POSITION && first >= pos
+            if (above) {
+                lm.scrollToPositionWithOffset(pos - 1, 0)
+                rv.doOnNextLayout { lm.findViewByPosition(pos)?.requestFocus() }
+                return
+            }
+        }
         val v = lm.findViewByPosition(pos)
         if (v != null) {
             v.requestFocus()
@@ -1131,12 +1294,16 @@ class GuideActivity : AppCompatActivity() {
             .smoothScrollTo(max(0, t.left - (40 * density).toInt()), 0)
     }
 
-    /** Auswahl auf Zeitpunkt [t] setzen und das Zeitfenster mitführen */
+    /** so weit darf die Auswahl in die Zukunft: Kategorien bis morgen, Sport-Reiter so weit das Programm reicht */
+    private fun aheadLimit(): Long = now + if (currentSport != null) SPORT_AHEAD_MS else MAX_AHEAD_MS
+
+    /**
+     * Auswahl auf die Übertragung ab [t] setzen (Sport-Reiter). Das Zeitfenster beginnt eine halbe Stunde davor,
+     * damit sie ganz zu sehen ist – auch wenn sie Tage voraus liegt.
+     */
     private fun setCursor(t: Long) {
-        cursor = t.coerceIn(now, now + MAX_AHEAD_MS)
-        while (cursor < windowStart) windowStart -= STEP_MS
-        while (cursor >= windowEnd - STEP_MS / 2) windowStart += STEP_MS
-        windowStart = max(windowStart, floorStep(now))
+        cursor = t.coerceIn(now, aheadLimit())
+        windowStart = max(floorStep(now), floorStep(cursor) - STEP_MS)
         refreshAll()
     }
 
@@ -1151,7 +1318,7 @@ class GuideActivity : AppCompatActivity() {
                 ?: if (current == null) cursor - STEP_MS else cursor
         }
         // vorbei ist vorbei: links endet die Auswahl bei der laufenden Sendung
-        cursor = cursor.coerceIn(now, now + MAX_AHEAD_MS)
+        cursor = cursor.coerceIn(now, aheadLimit())
         // Zeitfenster mitführen
         while (cursor < windowStart) windowStart -= STEP_MS
         while (cursor >= windowEnd - STEP_MS / 2) windowStart += STEP_MS
@@ -1201,19 +1368,52 @@ class GuideActivity : AppCompatActivity() {
         val today = floorDay(now)
         return when (floorDay(t)) {
             today -> "heute"
-            today + 24 * 60 * MIN_MS -> "morgen"
+            dayStart(today, 1) -> "morgen"
             else -> dayFmt.format(Date(t))
         }
     }
 
-    private fun floorDay(t: Long): Long {
+    private fun floorDay(t: Long): Long = dayStart(t)
+
+    /** 0 Uhr des Tages von [t], um [days] Tage verschoben (über den Kalender – stimmt auch bei der Zeitumstellung) */
+    private fun dayStart(t: Long, days: Int = 0): Long {
         val c = java.util.Calendar.getInstance()
         c.timeInMillis = t
         c.set(java.util.Calendar.HOUR_OF_DAY, 0)
         c.set(java.util.Calendar.MINUTE, 0)
         c.set(java.util.Calendar.SECOND, 0)
         c.set(java.util.Calendar.MILLISECOND, 0)
+        if (days != 0) c.add(java.util.Calendar.DAY_OF_MONTH, days)
         return c.timeInMillis
+    }
+
+    /**
+     * Tag einer Übertragung in den Sport-Reitern: bis 6 Uhr früh zählt noch zum Vortag – Nachtspiele (z. B. NFL
+     * 02:15) gehören zum Abend davor.
+     */
+    private fun sportDay(t: Long): Long = dayStart(t - 6 * 60 * MIN_MS)
+
+    private val weekdayFmt = SimpleDateFormat("EEEE, dd.MM.", Locale.GERMANY)
+
+    /** Tages-Überschrift im Sport-Reiter: „Heute · Donnerstag, 18.12.   3 Live-Übertragungen“ */
+    private fun dayTitle(day: Long, count: Int): CharSequence {
+        val today = sportDay(System.currentTimeMillis())
+        val rel = when (day) {
+            today -> "Heute  ·  "
+            dayStart(today, 1) -> "Morgen  ·  "
+            else -> ""
+        }
+        val head = rel + weekdayFmt.format(Date(day))
+        val text = android.text.SpannableString(head + "    " + liveCount(count))
+        text.setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, head.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        text.setSpan(
+            android.text.style.ForegroundColorSpan(0xFFB8C2D0.toInt()),
+            head.length,
+            text.length,
+            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+        )
+        text.setSpan(android.text.style.RelativeSizeSpan(0.85f), head.length, text.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return text
     }
 
     private fun play(pos: Int) {
@@ -1236,19 +1436,36 @@ class GuideActivity : AppCompatActivity() {
 
     private val adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         override fun getItemCount() = rows.size
+        override fun getItemViewType(position: Int): Int = if (rows[position] is Row.Day) 1 else 0
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-            val v = RowView(parent.context).apply {
-                layoutParams = RecyclerView.LayoutParams(-1, (68 * density).toInt())
+            val v: View = if (viewType == 1) {
+                // Tages-Überschrift (Sport-Reiter) – nicht wählbar, ▲ ▼ springen darüber hinweg
+                TextView(parent.context).apply {
+                    layoutParams = RecyclerView.LayoutParams(-1, (40 * density).toInt())
+                    gravity = android.view.Gravity.BOTTOM or android.view.Gravity.START
+                    setPadding((10 * density).toInt(), 0, (10 * density).toInt(), (6 * density).toInt())
+                    setTextColor(0xFF8FB8FF.toInt())
+                    textSize = 17f
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    isFocusable = false
+                }
+            } else {
+                RowView(parent.context).apply {
+                    layoutParams = RecyclerView.LayoutParams(-1, (68 * density).toInt())
+                }
             }
             return object : RecyclerView.ViewHolder(v) {}
         }
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             when (val row = rows[position]) {
+                is Row.Day -> (holder.itemView as TextView).text = row.title
                 is Row.Channel -> {
                     val v = holder.itemView as RowView
                     v.item = row.item
                     v.variants = row.variants
+                    v.start = row.start
                     v.setOnClickListener { play(holder.bindingAdapterPosition) }
                     // OK lang: Sendung aufnehmen / Aufnahme planen
                     v.setOnLongClickListener {
@@ -1268,6 +1485,9 @@ class GuideActivity : AppCompatActivity() {
         var item: StreamItem? = null
         /** alle Fassungen des Senders (für die Aufnahme-Punkte) */
         var variants: List<StreamItem> = emptyList()
+
+        /** Sport-Reiter: Beginn der gefundenen Übertragung dieser Zeile (sonst null) */
+        var start: Long? = null
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -1331,6 +1551,23 @@ class GuideActivity : AppCompatActivity() {
             // Sendungen
             val list = epg[it.id]
             val x0 = nameWidth + gap
+            // Sport-Reiter: liegt die gefundene Übertragung außerhalb des Zeitfensters (anderer Tag, andere Uhrzeit),
+            // steht sie als eigenes Kästchen mit Tag und Uhrzeit da – sonst zeigte die Zeile irgendein anderes
+            // Programm. Die gewählte Zeile bleibt im Raster (dort wandert man mit ◄ ►).
+            val match = start?.let { st -> list?.firstOrNull { e -> e.startMs == st } }
+            if (match != null && !focused && (match.endMs <= windowStart || match.startMs >= windowEnd)) {
+                r.set(x0, top, w.toFloat(), bottom)
+                fill.color = if (now >= match.startMs && now < match.endMs) 0x662F80ED else 0x1FFFFFFF
+                canvas.drawRoundRect(r, radius, radius, fill)
+                val state = showState(urls, match)
+                if (state != 0) drawDots(canvas, fill, state, w - 4.5f * density, top + 9 * density)
+                val pad = 10 * density
+                val title = TextUtils.ellipsize(match.title, titlePaint, w - x0 - 2 * pad, TextUtils.TruncateAt.END)
+                canvas.drawText(title, 0, title.length, x0 + pad, top + 26 * density, titlePaint)
+                val time = dayLabel(match.startMs) + ", " + clock(match.startMs) + " – " + clock(match.endMs)
+                canvas.drawText(time, x0 + pad, bottom - 8 * density, smallPaint)
+                return
+            }
             if (list.isNullOrEmpty() || list.none { e -> e.endMs > windowStart && e.startMs < windowEnd }) {
                 r.set(x0, top, w.toFloat(), bottom)
                 fill.color = if (focused) 0x40FFFFFF else 0x1AFFFFFF
@@ -1404,8 +1641,11 @@ class GuideActivity : AppCompatActivity() {
             val h = height.toFloat()
             paint.typeface = Typeface.DEFAULT_BOLD
             tmpDate.time = windowStart
-            canvas.drawText(dayLabel(windowStart).replaceFirstChar { it.uppercase() } + ", " + dayFmt.format(tmpDate),
-                10 * density, h - 9 * density, paint)
+            // „Heute, Do 18.12.“ / „Morgen, Fr 19.12.“ / weiter voraus (Sport-Reiter) nur „Sa 20.12.“
+            val date = dayFmt.format(tmpDate)
+            val rel = dayLabel(windowStart)
+            val day = if (rel == "heute" || rel == "morgen") rel.replaceFirstChar { it.uppercase() } + ", " + date else date
+            canvas.drawText(day, 10 * density, h - 9 * density, paint)
             paint.typeface = Typeface.DEFAULT
             var t = windowStart
             while (t < windowEnd) {
