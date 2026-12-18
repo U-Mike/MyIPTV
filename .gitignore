@@ -3,3 +3,8 @@
 build/
 local.properties
 *.iml
+.kotlin/
+*.apk
+# Schlüssel nur verschlüsselt (*.enc) ins Repository
+signing/*.keystore
+signing/*.jks

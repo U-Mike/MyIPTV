@@ -1,0 +1,104 @@
+# Baut bei jeder Änderung auf "main" eine signierte APK und veröffentlicht sie als neuestes Release.
+# MyIPTV fragt beim Start version.json aus diesem Release ab und bietet das Update direkt auf dem Gerät an.
+# Signiert wird mit dem Debug-Schlüssel des PCs (signing/pc-debug.keystore.enc, entschlüsselt mit dem Secret
+# SIGNING_PASSWORD) – so installiert sich jede neue Version als Update über die vorhandene.
+name: Build & Release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        # ausdrücklich bash = mit pipefail: ein Fehler von gradlew bleibt trotz "| tee" ein Fehler
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versionsnummer setzen
+        run: |
+          # Minuten seit 1.1.2026 – gleiche Rechnung wie app/build.gradle.kts, steigt mit jedem Build
+          echo "VERSION_CODE=$(( ( $(date +%s) - 1767225600 ) / 60 ))" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=1.1.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Signaturschlüssel entschlüsseln
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_PASSWORD" ]; then
+            echo "Secret SIGNING_PASSWORD fehlt (Repo → Settings → Secrets and variables → Actions)." | tee build.log
+            exit 1
+          fi
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+            -in signing/pc-debug.keystore.enc -out "$RUNNER_TEMP/pc-debug.keystore" -pass env:SIGNING_PASSWORD \
+            || { echo "Schlüssel ließ sich nicht entschlüsseln – stimmt das Secret SIGNING_PASSWORD?" | tee build.log; exit 1; }
+
+      - name: APK bauen
+        env:
+          SIGNING_STORE_FILE: ${{ runner.temp }}/pc-debug.keystore
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --console=plain assembleRelease 2>&1 | tee build.log
+
+      - name: Release-Dateien vorbereiten
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+          cp "$APK" MyIPTV.apk
+          NOTES=$(git log -1 --pretty=%B)
+          jq -n \
+            --argjson code "$VERSION_CODE" \
+            --arg name "$VERSION_NAME" \
+            --arg apk "https://github.com/${{ github.repository }}/releases/download/v${VERSION_NAME}/MyIPTV.apk" \
+            --arg notes "$NOTES" \
+            '{versionCode: $code, versionName: $name, apk: $apk, notes: $notes}' > version.json
+          cat version.json
+
+      - name: Release veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${VERSION_NAME}" MyIPTV.apk version.json \
+            --title "MyIPTV ${VERSION_NAME}" \
+            --notes "$(git log -1 --pretty=%B)" \
+            --latest
+          # nur die letzten 5 Releases behalten
+          gh release list --limit 100 --json tagName,createdAt \
+            --jq 'sort_by(.createdAt) | reverse | .[5:][].tagName' \
+            | xargs -r -n1 gh release delete --cleanup-tag -y
+
+      # Protokoll in den Branch "ci-log" – so lässt es sich auch ohne Zugriff auf die Actions-Seite lesen
+      - name: Protokoll sichern
+        if: always()
+        env:
+          STATUS: ${{ job.status }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          LOG="$RUNNER_TEMP/ci-log"
+          mkdir -p "$LOG"
+          cp build.log "$LOG/" 2>/dev/null || echo "kein Protokoll" > "$LOG/build.log"
+          cp version.json "$LOG/" 2>/dev/null || true
+          echo "$STATUS · Lauf ${GITHUB_RUN_NUMBER} · ${GITHUB_SHA}" > "$LOG/status.txt"
+          cd "$LOG"
+          git init -q -b ci-log
+          git add -A
+          git -c user.name="ci" -c user.email="ci@users.noreply.github.com" commit -q -m "Lauf ${GITHUB_RUN_NUMBER}: $STATUS"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-log

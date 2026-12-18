@@ -52,18 +52,22 @@ Unter „Downloads“ erscheinen alle Videodateien der Zielordner, auch solche, 
 - AC3/E-AC3-Ton funktioniert nur, wenn das Gerät (oder der angeschlossene Empfänger) das Format
   dekodieren kann – ein eigener Software-Decoder ist nicht enthalten.
 
-## Bauen
+## Bauen und Updates
 
-1. Android Studio installieren: https://developer.android.com/studio
-2. ZIP im Windows-Explorer entpacken („Alle extrahieren“), in Android Studio **File → Open** und den
-   Ordner `MyIPTV` wählen, in dem `settings.gradle.kts` liegt.
-3. „Gradle Sync“ abwarten.
-4. **Build → Build App Bundle(s) / APK(s) → Build APK(s)** →
-   `app/build/outputs/apk/debug/app-debug.apk`
-5. Die APK über die alte Version installieren (Einstellungen und Favoriten bleiben erhalten, wenn
-   mit demselben PC gebaut wurde).
+Jede Änderung auf `main` baut GitHub automatisch (`.github/workflows/build.yml`) und veröffentlicht die
+signierte APK als neuestes Release. MyIPTV fragt beim Öffnen der Startseite (höchstens alle 6 Stunden) und über
+Einstellungen → „Nach Updates suchen“ nach einer neuen Version und installiert sie nach einer Bestätigung.
 
-Von der Kommandozeile geht auch `gradlew assembleDebug`; `gradlew test` führt die Parser-Tests aus.
+Neueste Version direkt laden (z. B. mit der App „Downloader“):
+https://github.com/U-Mike/MyIPTV/releases/latest/download/MyIPTV.apk
+
+Signiert wird mit dem Debug-Schlüssel des bisherigen Build-PCs (verschlüsselt in `signing/`, Passwort im
+Secret `SIGNING_PASSWORD`). Deshalb installiert sich jede Version als Update über die vorhandene –
+Einstellungen, Favoriten und per adb gesetzte Rechte bleiben erhalten. Das Protokoll des letzten Builds liegt
+im Branch `ci-log`.
+
+Am PC geht es weiterhin mit Android Studio (**Build → Build App Bundle(s) / APK(s) → Build APK(s)**) oder
+`gradlew assembleDebug`; `gradlew test` führt die Parser-Tests aus.
 
 ## Projektaufbau
 

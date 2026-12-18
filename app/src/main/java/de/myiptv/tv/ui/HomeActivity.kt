@@ -79,6 +79,7 @@ class HomeActivity : AppCompatActivity() {
         private const val MENU_LOUDNESS = 7
         private const val MENU_PLAYER_CLOCK = 8
         private const val MENU_IDLE = 9
+        private const val MENU_UPDATE = 10
 
         /** Pakete der beiden App-Kacheln: TV-Fassung für Google TV zuerst, dann die Fire-TV-Fassung */
         private val PKG_YOUTUBE = listOf("com.google.android.youtube.tv", "com.amazon.firetv.youtube")
@@ -260,6 +261,15 @@ class HomeActivity : AppCompatActivity() {
             if (t != null && System.currentTimeMillis() - t > AUTO_SYNC_MS) syncLibrary()
         }
         armIdle()
+        // zurück aus „Unbekannte Apps installieren“: das angefangene Update fortsetzen, sonst nach Updates fragen
+        val pending = pendingUpdate
+        if (pending != null) {
+            pendingUpdate = null
+            if (AppUpdate.canInstall(this)) startUpdate(pending)
+            else Toast.makeText(this, "MyIPTV darf keine Apps installieren – Update abgebrochen", Toast.LENGTH_LONG).show()
+        } else {
+            autoCheckUpdate()
+        }
     }
 
     override fun onPause() {
@@ -729,6 +739,7 @@ class HomeActivity : AppCompatActivity() {
         items += MENU_PLAYER_CLOCK to ("🕒  Uhrzeit bei Wiedergabe: " + if (Store.playerClock(this)) "an" else "aus")
         // 3D für die Videobrille nur am Pocket TV (Fire TV: keine Brille)
         if (!fireTv) items += MENU_3D to ("🕶  3D-Ansicht (Brille): " + if (Store.stereo3d(this)) "an" else "aus")
+        items += MENU_UPDATE to ("⬆  Nach Updates suchen · Version " + AppUpdate.installedName(this))
         items += MENU_ANDROID to last
         val dialog = AlertDialog.Builder(this)
             .setTitle("Einstellungen")
@@ -754,6 +765,7 @@ class HomeActivity : AppCompatActivity() {
                         applyStereo()
                         showSettings(MENU_3D)
                     }
+                    MENU_UPDATE -> checkUpdateNow()
                     else -> if (fireTv) LauncherService.openSystemHome(this) else androidMenu()
                 }
             }
@@ -1122,6 +1134,148 @@ class HomeActivity : AppCompatActivity() {
 
     /** Zurück in einem Untermenü: einen Schritt zurück ins Hauptmenü der Einstellungen, Fokus auf dem Eintrag */
     private fun AlertDialog.Builder.backToSettings(entry: Int): AlertDialog.Builder = setOnCancelListener { showSettings(entry) }
+
+    // ---- Updates von GitHub (AppUpdate, seit 18.12.2026) ----
+
+    private var updateJob: Job? = null
+    /** Update, das nach dem Erlauben von „Unbekannte Apps installieren“ weiterlaufen soll */
+    private var pendingUpdate: AppUpdate.Info? = null
+
+    /** beim Öffnen der Startseite: höchstens alle 6 h nach einer neuen Version fragen und sie anbieten */
+    private fun autoCheckUpdate() {
+        if (updateJob?.isActive == true || !AppUpdate.checkDue(this)) return
+        updateJob = lifecycleScope.launch {
+            val info = AppUpdate.fetch(this@HomeActivity) ?: return@launch
+            if (info.code <= AppUpdate.installedCode(this@HomeActivity)) return@launch
+            // nicht über ein offenes Menü oder die Ruheansicht legen – dann beim nächsten Öffnen
+            if (openDialog?.isShowing == true || idle || !hasWindowFocus()) {
+                AppUpdate.recheckSoon(this@HomeActivity)
+                return@launch
+            }
+            offerUpdate(info, fromSettings = false)
+        }
+    }
+
+    /** Einstellungen → „Nach Updates suchen“: sofort prüfen; Zurück führt ins Einstellungsmenü */
+    private fun checkUpdateNow() {
+        val wait = AlertDialog.Builder(this)
+            .setTitle("Update")
+            .setMessage("Suche nach einer neuen Version …")
+            .backToSettings(MENU_UPDATE)
+            .create()
+        openDialog = wait
+        wait.show3d()
+        updateJob?.cancel()
+        updateJob = lifecycleScope.launch {
+            val info = AppUpdate.fetch(this@HomeActivity)
+            if (!wait.isShowing) return@launch // mit Zurück verlassen
+            wait.dismiss()
+            when {
+                info == null -> showUpdateNote(
+                    "Keine Verbindung zu GitHub oder noch keine Version veröffentlicht. Bitte später noch einmal versuchen.",
+                )
+                info.code <= AppUpdate.installedCode(this@HomeActivity) ->
+                    showUpdateNote("MyIPTV ist aktuell (Version " + AppUpdate.installedName(this@HomeActivity) + ").")
+                else -> offerUpdate(info, fromSettings = true)
+            }
+        }
+    }
+
+    /** kurze Meldung zum Update; OK und Zurück führen ins Einstellungsmenü */
+    private fun showUpdateNote(text: String) {
+        openDialog = AlertDialog.Builder(this)
+            .setTitle("Update")
+            .setMessage(text)
+            .setPositiveButton("OK") { _, _ -> showSettings(MENU_UPDATE) }
+            .backToSettings(MENU_UPDATE)
+            .showFocused()
+    }
+
+    /** Angebot „Update verfügbar“ mit den Änderungen; „Installieren“ lädt und installiert sofort */
+    private fun offerUpdate(info: AppUpdate.Info, fromSettings: Boolean) {
+        val text = buildString {
+            append("Version ").append(info.name)
+            append(" (installiert: ").append(AppUpdate.installedName(this@HomeActivity)).append(")")
+            if (info.notes.isNotEmpty()) append("\n\n").append(info.notes.take(600))
+        }
+        val builder = AlertDialog.Builder(this)
+            .setTitle("⬆  Update verfügbar")
+            .setMessage(text)
+            .setPositiveButton("Installieren") { _, _ -> startUpdate(info, fromSettings) }
+            .setNegativeButton("Später") { _, _ -> if (fromSettings) showSettings(MENU_UPDATE) }
+        if (fromSettings) builder.backToSettings(MENU_UPDATE)
+        openDialog = builder.showFocused()
+    }
+
+    /**
+     * APK laden und dem System-Installer geben; vorher einmal „Unbekannte Apps installieren“ erlauben lassen.
+     * Abbrechen/Zurück führt – wenn aus den Einstellungen gestartet – einen Schritt zurück ins Einstellungsmenü.
+     */
+    private fun startUpdate(info: AppUpdate.Info, fromSettings: Boolean = false) {
+        if (!AppUpdate.canInstall(this)) {
+            val builder = AlertDialog.Builder(this)
+                .setTitle("Installieren erlauben")
+                .setMessage(
+                    "MyIPTV darf noch keine Updates installieren. Gleich öffnet sich die Einstellung " +
+                        "„Unbekannte Apps installieren“: dort MyIPTV erlauben und mit Zurück hierher kommen – " +
+                        "das Update startet dann von selbst.",
+                )
+                .setPositiveButton("Weiter") { _, _ ->
+                    pendingUpdate = info
+                    if (!AppUpdate.openInstallPermission(this)) {
+                        pendingUpdate = null
+                        Toast.makeText(
+                            this,
+                            "Einstellung nicht gefunden: Einstellungen → Apps → Unbekannte Apps installieren → MyIPTV",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
+                .setNegativeButton("Abbrechen") { _, _ -> if (fromSettings) showSettings(MENU_UPDATE) }
+            if (fromSettings) builder.backToSettings(MENU_UPDATE)
+            openDialog = builder.showFocused()
+            return
+        }
+        var finished = false
+        val progress = AlertDialog.Builder(this)
+            .setTitle("Update " + info.name)
+            .setMessage("Wird geladen …")
+            .setNegativeButton("Abbrechen", null)
+            .create()
+        openDialog = progress
+        progress.show3d()
+        updateJob?.cancel()
+        val job = lifecycleScope.launch {
+            try {
+                val apk = AppUpdate.download(this@HomeActivity, info) { pct ->
+                    progress.setMessage("Wird geladen … $pct %")
+                }
+                progress.setMessage("Wird installiert …")
+                withContext(Dispatchers.IO) { AppUpdate.install(this@HomeActivity, apk) }
+                // Android zeigt jetzt seine Bestätigung; danach wird MyIPTV ersetzt und neu geöffnet
+                finished = true
+                progress.dismiss()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                finished = true
+                progress.dismiss()
+                Toast.makeText(
+                    this@HomeActivity,
+                    "Update fehlgeschlagen: " + (e.message ?: e.javaClass.simpleName),
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+        updateJob = job
+        // „Abbrechen“ oder Zurück während des Ladens: Download stoppen (aus den Einstellungen: dorthin zurück)
+        progress.setOnDismissListener {
+            if (!finished) {
+                job.cancel()
+                if (fromSettings) showSettings(MENU_UPDATE)
+            }
+        }
+    }
 
     /** Tageszeit-Himmel hinter allem (der einzige Hintergrund des Startbildschirms) */
     private fun setupSky() {
