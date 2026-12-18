@@ -213,6 +213,60 @@ object RecDots {
     const val YELLOW = 0xFFFDD835.toInt()
 }
 
+/**
+ * Unten rechts auf der Live-TV-Kachel (als foreground): Punkte für eigene Aufnahmen (rot läuft, gelb geplant) wie
+ * bisher, dazu Ringe für Aufnahmen anderer Geräte ([RecDots.F_REC], [RecDots.F_PLAN]) – Reihenfolge von rechts
+ * wie in der Programmübersicht, halb durchsichtig.
+ */
+class RecCornerMarks(c: Context, private val state: Int) : android.graphics.drawable.Drawable() {
+    private val density = c.resources.displayMetrics.density
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private var alphaFactor = 255
+
+    override fun draw(canvas: android.graphics.Canvas) {
+        val b = bounds
+        val r = 4f * density // 8 dp wie die bisherigen Punkte
+        var cx = b.right - 12f * density - r
+        val cy = b.bottom - 12f * density - r
+        fun mark(color: Int, ring: Boolean) {
+            paint.color = color
+            paint.alpha = paint.alpha * alphaFactor / 255
+            if (ring) {
+                paint.style = android.graphics.Paint.Style.STROKE
+                paint.strokeWidth = 1.6f * density
+                canvas.drawCircle(cx, cy, r - paint.strokeWidth / 2, paint)
+            } else {
+                paint.style = android.graphics.Paint.Style.FILL
+                canvas.drawCircle(cx, cy, r, paint)
+            }
+            cx -= 12f * density
+        }
+        if (state and RecDots.REC != 0) mark(DOT_RED, false)
+        if (state and RecDots.PLAN != 0) mark(DOT_YELLOW, false)
+        // Ringe etwas kräftiger, sonst verschwinden die dünnen Linien
+        if (state and RecDots.F_REC != 0) mark(RING_RED, true)
+        if (state and RecDots.F_PLAN != 0) mark(RING_YELLOW, true)
+    }
+
+    override fun setAlpha(alpha: Int) {
+        alphaFactor = alpha
+    }
+
+    override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+        paint.colorFilter = colorFilter
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+
+    private companion object {
+        const val DOT_RED = 0x99E53935.toInt()
+        const val DOT_YELLOW = 0x99FDD835.toInt()
+        const val RING_RED = 0xCCE53935.toInt()
+        const val RING_YELLOW = 0xCCFDD835.toInt()
+    }
+}
+
 /** Nach dem Neustart des Geräts sind alle Wecker weg – geplante Aufnahmen neu stellen. */
 class RecordingBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {

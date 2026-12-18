@@ -228,11 +228,13 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    /** unten rechts auf der Live-TV-Kachel: roter Punkt = Aufnahme läuft, gelber = Aufnahme geplant */
+    /**
+     * unten rechts auf der Live-TV-Kachel: roter Punkt = Aufnahme läuft, gelber = Aufnahme geplant; Ringe = dasselbe
+     * auf einem anderen Gerät (geteilte Liste, Nutzerwunsch 18.12.2026)
+     */
     private val recChanged = Runnable {
-        val res = RecDots.cornerDrawable(RecDots.anyState(this))
-        findViewById<View>(R.id.btnLive)?.foreground =
-            if (res != 0) androidx.core.content.ContextCompat.getDrawable(this, res) else null
+        val state = RecDots.anyState(this) or RecShare.anyForeignState()
+        findViewById<View>(R.id.btnLive)?.foreground = if (state != 0) RecCornerMarks(this, state) else null
         updateDownloadsBadge()
     }
 

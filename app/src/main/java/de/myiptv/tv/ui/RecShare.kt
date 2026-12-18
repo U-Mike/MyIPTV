@@ -265,6 +265,13 @@ object RecShare {
 
     fun deviceCount(): Int = others.size
 
+    /** gibt es Aufnahmen anderer Geräte: [RecDots.F_REC] = läuft, [RecDots.F_PLAN] = geplant (Live-TV-Kachel) */
+    fun anyForeignState(): Int {
+        var s = 0
+        for (e in foreign()) s = s or (if (e.running) RecDots.F_REC else RecDots.F_PLAN)
+        return s
+    }
+
     private fun myAnswers(c: Context): List<Answer> {
         val raw = prefs(c).getString("answers", null) ?: return emptyList()
         return try {
