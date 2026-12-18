@@ -74,7 +74,7 @@ class DownloadsActivity : AppCompatActivity() {
         val cat: String = CAT_MOVIE,
         /** Sendungen: Sendezeit (chronologisch sortiert) */
         val time: Long = 0L,
-        /** Aufnahme eines ANDEREN Geräts (geteilte Liste, [RecShare]) – nur zur Info */
+        /** Aufnahme eines ANDEREN Geräts bzw. eigener Auftrag dorthin (geteilte Liste, [RecShare]) */
         val foreign: RecShare.Entry? = null,
     ) {
         /** Aufnahme: schon gesehener Anteil 0..1 (Balken wie bei Filmen), null = keiner */
@@ -425,11 +425,13 @@ class DownloadsActivity : AppCompatActivity() {
             val badge = "🕒 " + day.format(java.util.Date(p.showStart)) + " " + LiveRecorder.timeText(p.showStart)
             list.add(Row(p.title, badge, p.icon, null, null, p, CAT_REC, p.showStart))
         }
-        // geplante und laufende Aufnahmen der anderen Geräte, mit Gerätename
+        // geplante und laufende Aufnahmen der anderen Geräte (und eigene Aufträge dorthin), mit Gerätename
         for (f in RecShare.foreign()) {
-            val badge = (if (f.running) "⏺ bis " + LiveRecorder.timeText(f.end)
-                else "🕒 " + day.format(java.util.Date(f.showStart)) + " " + LiveRecorder.timeText(f.showStart)) +
-                " · " + f.deviceName
+            val badge = when {
+                f.running -> "⏺ bis " + LiveRecorder.timeText(f.end)
+                else -> (if (f.pending) "⏳ " else "🕒 ") + day.format(java.util.Date(f.showStart)) + " " +
+                    LiveRecorder.timeText(f.showStart)
+            } + " · " + f.deviceName
             list.add(Row(f.title, badge, f.icon, null, null, null, CAT_REC, f.showStart, foreign = f))
         }
         for (file in Downloads.files(this)) {
@@ -459,21 +461,55 @@ class DownloadsActivity : AppCompatActivity() {
         }.getOrNull() ?: fallback
     }
 
+    /** Aufnahme eines anderen Geräts: Info, dazu je nach Stand zurückziehen, beenden oder löschen lassen */
+    private fun foreignClick(row: Row, f: RecShare.Entry, pos: Int) {
+        val name = f.deviceName
+        val time = java.text.SimpleDateFormat("EEEE, dd.MM., HH:mm", java.util.Locale.GERMANY).format(java.util.Date(f.showStart))
+        val b = AlertDialog.Builder(this).setTitle(row.title).setPositiveButton("OK", null)
+        when {
+            f.pending -> b.setMessage(
+                "Auftrag an „$name“: $time.\n\nNoch nicht angenommen – zu Hause holt „$name“ ihn gleich ab, " +
+                    "sonst innerhalb von 15 Minuten.",
+            ).setNegativeButton("Zurückziehen") { _, _ ->
+                RecShare.withdraw(this, f)
+                Toast.makeText(this, "Auftrag an „$name“ zurückgezogen", Toast.LENGTH_SHORT).show()
+                refreshKeepFocus(pos)
+            }
+            f.running -> b.setMessage("Wird gerade auf „$name“ aufgenommen (bis ${LiveRecorder.timeText(f.end)}).")
+                .setNegativeButton("Aufnahme beenden") { _, _ -> stopForeign(f) }
+            RecShare.accepts(f.device) -> b.setMessage("Auf „$name“ geplant: $time.")
+                .setNegativeButton("Löschen") { _, _ ->
+                    RecShare.orderDelete(this, f)
+                    Toast.makeText(this, "🗑 Geplante Aufnahme auf „$name“ gelöscht", Toast.LENGTH_SHORT).show()
+                    refreshKeepFocus(pos)
+                }
+            else -> b.setMessage("Auf „$name“ geplant: $time.\n\nÄndern oder löschen geht nur auf „$name“.")
+        }
+        b.showFocused()
+    }
+
+    /** laufende Aufnahme eines anderen Geräts beenden lassen (es sieht alle 30 s nach) */
+    private fun stopForeign(f: RecShare.Entry) {
+        Toast.makeText(this, "„${f.deviceName}“ wird gebeten, die Aufnahme zu beenden …", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { RecShare.answer(applicationContext, f, RecShare.STOP) }.getOrDefault(false)
+            }
+            Toast.makeText(
+                this@DownloadsActivity,
+                if (ok) "⏹ „${f.deviceName}“ beendet die Aufnahme in der nächsten halben Minute"
+                else "GitHub ist nicht erreichbar – „${f.deviceName}“ erfährt es nur über das Heimnetz",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
     private fun onClick(row: Row) {
         val file = row.file
         val task = row.task
         val pos = rows.indexOf(row)
         row.foreign?.let { f ->
-            val time = java.text.SimpleDateFormat("EEEE, dd.MM., HH:mm", java.util.Locale.GERMANY).format(java.util.Date(f.showStart))
-            AlertDialog.Builder(this)
-                .setTitle(row.title)
-                .setMessage(
-                    (if (f.running) "Wird gerade auf „${f.deviceName}“ aufgenommen (bis ${LiveRecorder.timeText(f.end)})."
-                    else "Auf „${f.deviceName}“ geplant: $time.") +
-                        "\n\nÄndern oder löschen geht nur auf „${f.deviceName}“.",
-                )
-                .setPositiveButton("OK", null)
-                .showFocused()
+            foreignClick(row, f, pos)
             return
         }
         row.plan?.let { plan ->

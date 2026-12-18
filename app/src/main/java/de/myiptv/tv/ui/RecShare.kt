@@ -1,9 +1,15 @@
 package de.myiptv.tv.ui
 
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Base64
@@ -12,6 +18,11 @@ import androidx.core.content.edit
 import de.myiptv.tv.data.Crypto
 import de.myiptv.tv.data.Downloads
 import de.myiptv.tv.data.Http
+import de.myiptv.tv.data.Kind
+import de.myiptv.tv.data.ProfileType
+import de.myiptv.tv.data.Store
+import de.myiptv.tv.data.StreamItem
+import de.myiptv.tv.data.XtreamSource
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -29,13 +40,18 @@ import java.util.concurrent.Executors
  * einem Gerät, während ein anderes aufnimmt, stört man die Aufnahme. Deshalb legt jedes MyIPTV-Gerät seine
  * geplanten und laufenden Aufnahmen als eigene Datei im privaten GitHub-Repo [REPO] ab (`geraete/<Kennung>.json`,
  * auch unterwegs erreichbar) und liest die Dateien der anderen:
- * - Programmübersicht und Downloads zeigen die Aufnahmen der anderen Geräte (Ringe statt Punkte).
+ * - Programmübersicht, Live-TV-Kachel und Downloads zeigen die Aufnahmen der anderen Geräte (Ringe statt Punkte).
  * - Vor dem Abspielen bzw. kurz vor Beginn einer fremden Aufnahme fragt der Player; ohne Antwort hat die Aufnahme
  *   Vorrang. Die Antwort („auslassen“/„beenden“) steht in der Datei des fragenden Geräts – das aufnehmende liest sie
  *   beim Start der Aufnahme und währenddessen alle 30 s ([RecordingService]).
+ * - Aufträge (Nutzerwunsch 18.12.2026): auf einem Gerät eine Aufnahme für ein anderes planen bzw. dort löschen.
+ *   Der Auftrag steht in der Datei des Auftraggebers; das Zielgerät holt ihn ab – im Heimnetz sofort über den
+ *   Abgleich ([lanFile]/[mergeLan]), sonst über GitHub, im Standby alle [POLL_MS] ([RecSharePollReceiver]) –,
+ *   führt ihn aus und meldet das Ergebnis in seiner Datei.
  * - Downloads halten vor einer Aufnahme (auch einer eigenen) an und laufen danach weiter ([guard]).
  * Jedes Gerät schreibt nur seine eigene Datei (keine Schreibkonflikte). In den Dateien stehen KEINE Zugangsdaten:
- * Sender als Stream-Nummer, Zugang als Prüfsumme aus Server und Benutzer ([keyOf]).
+ * Sender als Stream-Nummer, Zugang als Prüfsumme aus Server und Benutzer ([keyOf]); das Zielgerät baut die
+ * Stream-Adresse aus seinen eigenen Profilen ([urlFor]).
  * Ohne Schlüssel ([token]) oder ohne Netz läuft alles wie bisher.
  */
 object RecShare {
@@ -49,8 +65,19 @@ object RecShare {
     const val SKIP = "skip"
     const val STOP = "stop"
 
-    /** eigene Antworten so lange in der Datei behalten */
+    /** Auftrag an ein anderes Gerät: Aufnahme planen bzw. geplante löschen */
+    private const val ADD = "add"
+    private const val DEL = "del"
+
+    /** so oft holt ein Gerät, das Aufträge annimmt, sie im Standby ab */
+    const val POLL_MS = 15L * 60 * 1000
+    private const val POLL_REQUEST = 0x5EC0
+
+    /** eigene Antworten/Ergebnisse so lange in der Datei behalten */
     private const val ANSWER_KEEP_MS = 24L * 60 * 60 * 1000
+
+    /** ausgeführte Aufträge so lange merken (nie doppelt ausführen) */
+    private const val DONE_KEEP_MS = 7L * 24 * 60 * 60 * 1000
 
     /** geplante Aufnahme ohne Lebenszeichen des Geräts gilt so lange nach ihrem Beginn als laufend */
     private const val START_GRACE_MS = 3L * 60 * 1000
@@ -59,7 +86,7 @@ object RecShare {
     private const val PUB_RETRY = 1
     private const val PUB_FATAL = 2
 
-    /** geplante oder laufende Aufnahme eines anderen Geräts */
+    /** geplante oder laufende Aufnahme eines anderen Geräts (oder eigener, noch nicht angenommener Auftrag) */
     class Entry(
         val device: String,
         val deviceName: String,
@@ -81,14 +108,48 @@ object RecShare {
         /** Kennung der laufenden Aufnahme, leer = noch nicht begonnen */
         val rk: String,
         val running: Boolean,
+        /** eigener Auftrag an [device], noch nicht angenommen */
+        val pending: Boolean = false,
+        /** Kennung dieses Auftrags (nur [pending]) */
+        val oid: String = "",
     ) {
-        /** eindeutig je Gerät und Plan bzw. Aufnahme */
-        val key: String get() = device + "|" + (if (rk.isNotEmpty()) "r:$rk" else "p:$pid")
+        /** eindeutig je Gerät und Plan bzw. Aufnahme bzw. Auftrag */
+        val key: String
+            get() = device + "|" + when {
+                rk.isNotEmpty() -> "r:$rk"
+                pending -> "o:$oid"
+                else -> "p:$pid"
+            }
+
+        /** gleich für Auftrag, Plan und laufende Aufnahme derselben Sendung auf demselben Gerät */
+        val showKey: String get() = "$device|$acct|$sid|$showStart"
     }
 
     private class Answer(val dev: String, val pid: Long, val rk: String, val action: String, val t: Long)
 
-    private class Device(val id: String, val name: String, val t: Long, val entries: List<Entry>, val answers: List<Answer>)
+    /**
+     * Auftrag an ein anderes Gerät ([ADD]: Sendung aufnehmen, [DEL]: Plan [pid] bzw. den Plan dieser Sendung
+     * löschen). [ref] = zurückgezogener [ADD]-Auftrag: nie mehr ausführen, falls schon geschehen, Plan löschen.
+     */
+    private class Order(
+        val oid: String, val dev: String, val devName: String, val action: String, val t: Long,
+        val acct: String, val sid: String, val ch: String, val title: String, val icon: String,
+        val show: Long, val showEnd: Long, val showTitle: String, val desc: String, val pid: Long,
+        val ref: String = "",
+    )
+
+    /** Ergebnis eines ausgeführten Auftrags (in der Datei des Zielgeräts) */
+    private class Outcome(val oid: String, val ok: Boolean, val why: String, val pid: Long, val t: Long)
+
+    private class Device(
+        val id: String, val name: String, val t: Long, val entries: List<Entry>, val answers: List<Answer>,
+        /** nimmt Aufträge an */
+        val accepts: Boolean,
+        /** Zugänge, die dort eingerichtet sind (Prüfsummen) */
+        val accts: Set<String>,
+        val orders: List<Order>,
+        val results: List<Outcome>,
+    )
 
     @android.annotation.SuppressLint("StaticFieldLeak") // nur der Application-Context
     @Volatile private var app: Context? = null
@@ -96,15 +157,25 @@ object RecShare {
     private val io = Executors.newSingleThreadExecutor()
     private val fetchLock = Any()
     private val publishLock = Any()
+    private val ownLock = Any()
+    private val processLock = Any()
 
-    /** Stand der anderen Geräte (Kennung → Datei) */
+    /** eigene Aufträge/Antworten: Lesen-Ändern-Schreiben aus mehreren Threads (Oberfläche, Lesen im Hintergrund) */
+    private val ordersLock = Any()
+
+    /** Stand der anderen Geräte (Kennung → Datei): das Neuere aus GitHub und Heimnetz */
     @Volatile private var others: Map<String, Device> = emptyMap()
     private val files = HashMap<String, Pair<String, Device>>()
+    private val lan = HashMap<String, Device>()
     private var dirEtag: String? = null
     @Volatile private var ownSha: String? = null
     @Volatile private var lastPublished: String? = null
     @Volatile private var tokenCache: String? = null
     @Volatile private var tokenLoaded = false
+
+    /** eigener Inhalt (ohne Zeitstempel) und seit wann er so ist – gleicher Stempel auf GitHub und im Heimnetz */
+    private var ownText: String? = null
+    private var ownT = 0L
 
     /** wann zuletzt erfolgreich gelesen (System.currentTimeMillis), 0 = noch nie */
     @Volatile var lastFetch = 0L
@@ -120,7 +191,7 @@ object RecShare {
 
     private val changeListener = Runnable { publishSoon() }
 
-    /** einmal je Prozess: Änderungen an eigenen Aufnahmen (geplant/läuft) hochladen */
+    /** einmal je Prozess: Änderungen an eigenen Aufnahmen (geplant/läuft) hochladen, Abholen der Aufträge stellen */
     fun start(c: Context) {
         if (app != null) return
         synchronized(this) {
@@ -128,6 +199,7 @@ object RecShare {
             app = c.applicationContext
         }
         LiveRecorder.addListener(changeListener)
+        schedulePoll(c, keep = true)
         publishSoon()
     }
 
@@ -167,12 +239,14 @@ object RecShare {
         lastError = null
         synchronized(fetchLock) {
             files.clear()
+            lan.clear()
             dirEtag = null
         }
         others = emptyMap()
         ownSha = null
         lastPublished = null
         lastFetch = 0L
+        schedulePoll(c)
     }
 
     /** vom Heimnetz-Abgleich: der zuletzt gesetzte Schlüssel gilt überall */
@@ -218,6 +292,23 @@ object RecShare {
         }
     }
 
+    @Volatile private var acceptsDefault: Boolean? = null
+
+    /**
+     * Nimmt dieses Gerät Aufträge anderer an (holt sie dann auch im Standby alle 15 Min. ab)? Vorgabe: ja – außer
+     * auf dem Pocket TV (Akku, oft unterwegs).
+     */
+    fun acceptsOrders(c: Context): Boolean {
+        val def = acceptsDefault ?: (!TvCast.available(c)).also { acceptsDefault = it }
+        return prefs(c).getBoolean("accepts", def)
+    }
+
+    fun setAcceptsOrders(c: Context, on: Boolean) {
+        prefs(c).edit { putBoolean("accepts", on) }
+        schedulePoll(c)
+        publishSoon()
+    }
+
     // ---------------------------------------------------------------- Sender und Zugang ohne Zugangsdaten
 
     private val keyCache = ConcurrentHashMap<String, String>()
@@ -255,12 +346,153 @@ object RecShare {
     /** Kennung einer laufenden Aufnahme (Sender + Beginn) */
     fun rkOf(r: LiveRecorder.Rec): String = sidOf(r.url) + "@" + r.coreStart
 
+    /** Live-Adresse eines Xtream-Profils für Stream [sid] (Zugangsdaten nur hier im Gerät) */
+    private fun liveUrl(p: de.myiptv.tv.data.Profile, sid: String): String =
+        XtreamSource(p).streamUrl(StreamItem(Kind.LIVE, sid, ""))
+
+    /** Zugänge dieses Geräts (Prüfsummen) – damit andere sehen, für welche Sender es aufnehmen kann */
+    private fun ownAccts(c: Context): List<String> =
+        Store.profiles(c).filter { it.type == ProfileType.XTREAM }.map { acctOf(liveUrl(it, "0")) }.distinct()
+
+    /** Stream-Adresse für einen Auftrag: aus dem Profil mit diesem Zugang; null = hier nicht eingerichtet */
+    private fun urlFor(c: Context, acct: String, sid: String): String? {
+        for (p in Store.profiles(c)) {
+            if (p.type != ProfileType.XTREAM) continue
+            val url = liveUrl(p, sid)
+            if (acctOf(url) == acct) return url
+        }
+        return null
+    }
+
+    // ---------------------------------------------------------------- eigene Listen (Prefs, zwischengespeichert)
+
+    @Volatile private var answersCache: List<Answer>? = null
+    @Volatile private var ordersCache: List<Order>? = null
+    @Volatile private var resultsCache: List<Outcome>? = null
+
+    private fun loadArray(c: Context, key: String): List<JSONObject> {
+        val raw = prefs(c).getString(key, null) ?: return emptyList()
+        return try {
+            val a = JSONArray(raw)
+            (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun saveArray(c: Context, key: String, items: List<JSONObject>) {
+        val a = JSONArray()
+        items.forEach { a.put(it) }
+        prefs(c).edit { putString(key, a.toString()) }
+    }
+
+    private fun answerOf(o: JSONObject) =
+        Answer(o.optString("dev"), o.optLong("pid"), o.optString("rk"), o.optString("do"), o.optLong("t"))
+
+    private fun Answer.json(): JSONObject =
+        JSONObject().put("dev", dev).put("pid", pid).put("rk", rk).put("do", action).put("t", t)
+
+    private fun orderOf(o: JSONObject) = Order(
+        o.optString("oid"), o.optString("dev"), o.optString("name"), o.optString("do"), o.optLong("t"),
+        o.optString("acct"), o.optString("sid"), o.optString("ch"), o.optString("title"), o.optString("icon"),
+        o.optLong("show"), o.optLong("showEnd"), o.optString("st"), o.optString("desc"), o.optLong("pid"),
+        o.optString("ref"),
+    )
+
+    private fun Order.json(): JSONObject = JSONObject().put("oid", oid).put("dev", dev).put("name", devName)
+        .put("do", action).put("t", t).put("acct", acct).put("sid", sid).put("ch", ch).put("title", title)
+        .put("icon", icon).put("show", show).put("showEnd", showEnd).put("st", showTitle).put("desc", desc)
+        .put("pid", pid).put("ref", ref)
+
+    private fun resultOf(o: JSONObject) =
+        Outcome(o.optString("oid"), o.optBoolean("ok"), o.optString("why"), o.optLong("pid"), o.optLong("t"))
+
+    private fun Outcome.json(): JSONObject =
+        JSONObject().put("oid", oid).put("ok", ok).put("why", why).put("pid", pid).put("t", t)
+
+    private fun myAnswers(c: Context): List<Answer> =
+        answersCache ?: loadArray(c, "answers").map { answerOf(it) }.also { answersCache = it }
+
+    private fun saveAnswers(c: Context, list: List<Answer>) {
+        answersCache = list
+        saveArray(c, "answers", list.map { it.json() })
+    }
+
+    /** eigene, noch offene Aufträge an andere Geräte */
+    private fun myOrders(c: Context): List<Order> =
+        ordersCache ?: loadArray(c, "orders").map { orderOf(it) }.also { ordersCache = it }
+
+    private fun saveOrders(c: Context, list: List<Order>) {
+        ordersCache = list
+        saveArray(c, "orders", list.map { it.json() })
+    }
+
+    /** eigene Aufträge ändern, ohne gleichzeitige Änderungen anderer Threads zu verlieren */
+    private inline fun editOrders(c: Context, change: (List<Order>) -> List<Order>) {
+        synchronized(ordersLock) { saveOrders(c, change(myOrders(c))) }
+    }
+
+    /** Ergebnisse der Aufträge, die dieses Gerät ausgeführt hat */
+    private fun myResults(c: Context): List<Outcome> =
+        resultsCache ?: loadArray(c, "results").map { resultOf(it) }.also { resultsCache = it }
+
+    private fun saveResults(c: Context, list: List<Outcome>) {
+        resultsCache = list
+        saveArray(c, "results", list.map { it.json() })
+    }
+
+    /** schon ausgeführte Aufträge (Kennung → Zeit) */
+    private fun doneOrders(c: Context): MutableMap<String, Long> {
+        val out = HashMap<String, Long>()
+        val raw = prefs(c).getString("done", null) ?: return out
+        runCatching {
+            val o = JSONObject(raw)
+            for (k in o.keys()) out[k] = o.optLong(k)
+        }
+        return out
+    }
+
+    private fun saveDone(c: Context, done: Map<String, Long>) {
+        val o = JSONObject()
+        for ((k, v) in done) o.put(k, v)
+        prefs(c).edit { putString("done", o.toString()) }
+    }
+
     // ---------------------------------------------------------------- Abfragen (aus dem Zwischenstand, ohne Netz)
 
-    /** Aufnahmen der anderen Geräte, die noch nicht vorbei sind */
+    /** dieses Gerät lässt den Plan [e] auf dessen Gerät gerade löschen (Auftrag unterwegs) */
+    private fun deleting(c: Context?, e: Entry): Boolean = c != null && !e.running && myOrders(c).any {
+        it.action == DEL && it.dev == e.device &&
+            ((it.pid != 0L && it.pid == e.pid) || (it.acct == e.acct && it.sid == e.sid && it.show == e.showStart))
+    }
+
+    /**
+     * Aufnahmen der anderen Geräte, die noch nicht vorbei sind – dazu eigene, noch nicht angenommene Aufträge
+     * ([Entry.pending]); Pläne, deren Löschung unterwegs ist, fehlen schon.
+     */
     fun foreign(): List<Entry> {
         val now = System.currentTimeMillis()
-        return others.values.flatMap { it.entries }.filter { it.end > now }
+        val c = app
+        val list = ArrayList<Entry>()
+        for (d in others.values) {
+            for (e in d.entries) {
+                if (e.end <= now) continue
+                if (deleting(c, e)) continue
+                list += e
+            }
+        }
+        if (c != null) {
+            for (o in myOrders(c)) {
+                if (o.action != ADD) continue
+                val e = Entry(
+                    o.dev, others[o.dev]?.name ?: o.devName, o.acct, o.sid, o.ch, o.title, o.icon,
+                    o.show - LiveRecorder.PRE_PAD_MS, o.showEnd + LiveRecorder.POST_PAD_MS, o.show, o.showEnd,
+                    0L, "", running = false, pending = true, oid = o.oid,
+                )
+                if (e.end > now) list += e
+            }
+        }
+        return list
     }
 
     fun deviceCount(): Int = others.size
@@ -272,26 +504,16 @@ object RecShare {
         return s
     }
 
-    private fun myAnswers(c: Context): List<Answer> {
-        val raw = prefs(c).getString("answers", null) ?: return emptyList()
-        return try {
-            val a = JSONArray(raw)
-            (0 until a.length()).mapNotNull { i ->
-                a.optJSONObject(i)?.let {
-                    Answer(it.optString("dev"), it.optLong("pid"), it.optString("rk"), it.optString("do"), it.optLong("t"))
-                }
-            }
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
+    /** nimmt das Gerät [dev] Aufträge an (Löschen/Planen von hier aus möglich)? */
+    fun accepts(dev: String): Boolean = others[dev]?.accepts == true
 
-    private fun saveAnswers(c: Context, list: List<Answer>) {
-        val a = JSONArray()
-        for (x in list) {
-            a.put(JSONObject().put("dev", x.dev).put("pid", x.pid).put("rk", x.rk).put("do", x.action).put("t", x.t))
+    /** Geräte, die für den Zugang von [url] Aufträge annehmen: Kennung → Name (gleiche Namen mit Kennung unterschieden) */
+    fun targetsFor(url: String): List<Pair<String, String>> {
+        val acct = acctOf(url)
+        val list = others.values.filter { it.accepts && acct in it.accts }.sortedBy { it.name.lowercase() }
+        return list.map { d ->
+            d.id to if (list.count { it.name == d.name } > 1) "${d.name} (${d.id.take(4)})" else d.name
         }
-        prefs(c).edit { putString("answers", a.toString()) }
     }
 
     /** hat dieses Gerät [e] schon auslassen bzw. beenden lassen? */
@@ -310,7 +532,7 @@ object RecShare {
             for (e in d.entries) {
                 if (e.acct != acct || now >= e.end) continue
                 if (!e.running) {
-                    if (now < e.start) continue
+                    if (now < e.start || deleting(c, e)) continue
                     // Beginn längst vorbei, aber das Gerät hat sich seitdem nicht gemeldet: wohl aus
                     if (now - e.start > START_GRACE_MS && d.t < e.start) continue
                 }
@@ -318,15 +540,17 @@ object RecShare {
                 return e
             }
         }
-        return null
+        // eigener Auftrag, dessen Sendung schon läuft: das Ziel beginnt, sobald es ihn abholt
+        return foreign().firstOrNull { it.pending && it.acct == acct && now >= it.start && now < it.end }
     }
 
     /** nächste geplante Aufnahme eines anderen Geräts über den Zugang von [url], die bis [until] beginnt */
     fun upcomingFor(c: Context, url: String, until: Long): Entry? {
         val acct = acctOf(url)
         val now = System.currentTimeMillis()
-        return foreign().filter { !it.running && it.acct == acct && it.start > now && it.start <= until && !answered(c, it) }
-            .minByOrNull { it.start }
+        return foreign().filter {
+            !it.running && it.acct == acct && it.start > now && it.start <= until && !answered(c, it)
+        }.minByOrNull { it.start }
     }
 
     /** nimmt das andere Gerät [f] noch auf bzw. hat es sie noch vor? */
@@ -339,8 +563,8 @@ object RecShare {
     }
 
     /**
-     * Aufnahme eines anderen Geräts über den Zugang von [url], die sich mit [start]..[end] überschneidet – samt
-     * Vor- und Nachlauf: zwei Geräte können sich den Nachlauf nicht wie ein Gerät teilen.
+     * Aufnahme eines anderen Geräts (auch ein eigener Auftrag dorthin) über den Zugang von [url], die sich mit
+     * [start]..[end] überschneidet – samt Vor- und Nachlauf: zwei Geräte können sich den Nachlauf nicht teilen.
      */
     fun overlapping(url: String, start: Long, end: Long): Entry? {
         val acct = acctOf(url)
@@ -352,6 +576,11 @@ object RecShare {
 
     // ---------------------------------------------------------------- Aufnehmendes Gerät
 
+    private fun skipFor(c: Context, p: RecordingPlans.Plan): String? {
+        val me = deviceId(c)
+        return others.values.firstOrNull { d -> d.answers.any { it.dev == me && it.pid == p.id } }?.name
+    }
+
     /**
      * Vor dem Start einer geplanten Aufnahme (Dienst, blockierend, bis ~20 s): hat ein anderes Gerät sie auslassen
      * lassen? Name des Geräts, sonst null – auch wenn GitHub nicht erreichbar ist (dann wird wie geplant aufgenommen).
@@ -359,18 +588,19 @@ object RecShare {
     fun skippedBy(c: Context, p: RecordingPlans.Plan): String? {
         if (!enabled(c)) return null
         val until = SystemClock.elapsedRealtime() + 20_000L
-        // nach dem Aufwachen ist das WLAN oft noch nicht da
-        while (!refresh(c, 0L, 6_000)) {
-            if (SystemClock.elapsedRealtime() > until || tokenProblem != null) return null
+        // nach dem Aufwachen ist das WLAN oft noch nicht da; über den Heimnetz-Abgleich kann es schon da sein
+        while (true) {
+            val ok = refresh(c, 0L, 6_000)
+            skipFor(c, p)?.let { return it }
+            if (ok || SystemClock.elapsedRealtime() > until || tokenProblem != null) return null
             Thread.sleep(3_000L)
         }
-        val me = deviceId(c)
-        return others.values.firstOrNull { d -> d.answers.any { it.dev == me && it.pid == p.id } }?.name
     }
 
     /** Während der Aufnahme (alle 30 s, blockierend): soll sie auf Wunsch eines anderen Geräts enden? */
     fun stopRequestedBy(c: Context, r: LiveRecorder.Rec): String? {
-        if (!enabled(c) || !refresh(c, 0L)) return null
+        if (!enabled(c)) return null
+        refresh(c, 0L)
         val me = deviceId(c)
         val rk = rkOf(r)
         return others.values.firstOrNull { d ->
@@ -380,19 +610,245 @@ object RecShare {
         }?.name
     }
 
-    // ---------------------------------------------------------------- Antworten
+    // ---------------------------------------------------------------- Antworten und Aufträge (dieses Gerät fragt)
 
     /** Antwort an das Gerät von [e] speichern und gleich hochladen (blockierend). true = angekommen */
     fun answer(c: Context, e: Entry, action: String): Boolean {
         val now = System.currentTimeMillis()
-        val list = myAnswers(c).filter { now - it.t < ANSWER_KEEP_MS }.toMutableList()
-        list += Answer(e.device, e.pid, e.rk, action, now)
-        saveAnswers(c, list)
+        synchronized(ordersLock) {
+            saveAnswers(c, myAnswers(c).filter { now - it.t < ANSWER_KEEP_MS } + Answer(e.device, e.pid, e.rk, action, now))
+        }
+        de.myiptv.tv.data.Sync.changed()
         repeat(3) {
             if (publish(c) == PUB_OK) return true
             Thread.sleep(2_000L)
         }
         return false
+    }
+
+    /**
+     * Auftrag: Gerät [dev] soll die Sendung aufnehmen (Main-Thread). null = unterwegs, sonst der Grund, warum nicht
+     * (Überschneidung – nur ein Stream je Zugang, über alle Geräte).
+     */
+    fun orderAdd(
+        c: Context, dev: String, devName: String, url: String, channel: String, title: String, icon: String,
+        showStart: Long, showEnd: Long, showTitle: String, desc: String,
+    ): String? {
+        val start = showStart - LiveRecorder.PRE_PAD_MS
+        val end = showEnd + LiveRecorder.POST_PAD_MS
+        val acct = acctOf(url)
+        if (end <= System.currentTimeMillis()) return "Die Sendung ist schon vorbei."
+        RecordingPlans.plans(c).firstOrNull { acctOf(it.url) == acct && it.start < end && it.end > start }?.let {
+            return "Überschneidet sich mit der Aufnahme „${it.title}“ auf diesem Gerät.\n\n" +
+                "Dein Zugang erlaubt nur einen Sender gleichzeitig."
+        }
+        LiveRecorder.active?.let { r ->
+            if (acctOf(r.url) == acct && r.endWall > start) {
+                return "Auf diesem Gerät läuft bis ${LiveRecorder.timeText(r.endWall)} die Aufnahme „${r.title}“.\n\n" +
+                    "Dein Zugang erlaubt nur einen Sender gleichzeitig."
+            }
+        }
+        overlapping(url, start, end)?.let { f ->
+            return if (sameShow(f, url, showStart)) "„${f.title}“ wird schon auf „${f.deviceName}“ aufgenommen."
+            else "Überschneidet sich mit der Aufnahme „${f.title}“ auf „${f.deviceName}“ " +
+                "(${LiveRecorder.timeText(f.start)}–${LiveRecorder.timeText(f.end)} mit Vor- und Nachlauf).\n\n" +
+                "Dein Zugang erlaubt nur einen Sender gleichzeitig."
+        }
+        val now = System.currentTimeMillis()
+        val o = Order(
+            deviceId(c) + "-" + now, dev, devName, ADD, now, acct, sidOf(url), channel, title, icon,
+            showStart, showEnd, showTitle, desc, 0L,
+        )
+        editOrders(c) { it + o }
+        sendOrders()
+        return null
+    }
+
+    /** Auftrag: das Gerät von [e] soll den geplanten [e] löschen */
+    fun orderDelete(c: Context, e: Entry) {
+        if (e.running || e.pid == 0L) return
+        val now = System.currentTimeMillis()
+        val o = Order(
+            deviceId(c) + "-" + now, e.device, e.deviceName, DEL, now, e.acct, e.sid, e.channel, e.title, e.icon,
+            e.showStart, e.showEnd, "", "", e.pid,
+        )
+        editOrders(c) { it + o }
+        sendOrders()
+    }
+
+    /**
+     * Eigenen, noch nicht angenommenen Auftrag zurückziehen. Das Ziel kann ihn gerade eben angenommen haben – daher
+     * statt seiner ein Löschauftrag für dieselbe Sendung, der den alten auch nie mehr ausführen lässt.
+     */
+    fun withdraw(c: Context, e: Entry) {
+        if (!e.pending) return
+        val me = deviceId(c)
+        var found = false
+        editOrders(c) { list ->
+            val o = list.firstOrNull { it.oid == e.oid } ?: return@editOrders list
+            found = true
+            val now = System.currentTimeMillis()
+            list.filter { it.oid != o.oid } + Order(
+                "$me-$now", o.dev, o.devName, DEL, now, o.acct, o.sid, o.ch, o.title, o.icon,
+                o.show, o.showEnd, "", "", 0L, ref = o.oid,
+            )
+        }
+        if (found) sendOrders()
+    }
+
+    /** Aufträge gleich verschicken: Heimnetz (sofort, wenn das Ziel wach ist) und GitHub; Anzeige auffrischen */
+    private fun sendOrders() {
+        de.myiptv.tv.data.Sync.changed()
+        publishSoon(0L)
+        main.post { LiveRecorder.notifyChanged() }
+    }
+
+    // ---------------------------------------------------------------- Aufträge ausführen / Ergebnisse auswerten
+
+    /**
+     * Nach jedem Lesen: Aufträge an dieses Gerät ausführen (jeden nur einmal) und Ergebnisse der eigenen Aufträge
+     * auswerten (angenommen → steht jetzt in der Liste des Ziels; abgelehnt → Meldung).
+     */
+    private fun processIncoming(c: Context) {
+        var changed = false
+        synchronized(processLock) {
+            val me = deviceId(c)
+            val now = System.currentTimeMillis()
+            val accepting = acceptsOrders(c)
+            var done: MutableMap<String, Long>? = null
+            var results: MutableList<Outcome>? = null
+            for (d in others.values) {
+                for (o in d.orders) {
+                    if (o.dev != me) continue
+                    val doneMap = done ?: doneOrders(c).also { done = it }
+                    if (o.oid in doneMap) continue
+                    // zurückgezogen: den alten Auftrag nie mehr ausführen (falls noch nicht geschehen)
+                    if (o.ref.isNotEmpty() && o.ref !in doneMap) doneMap[o.ref] = now
+                    // Löschen geht immer (eigene, früher angenommene Aufträge), Planen nur, wenn eingeschaltet
+                    val r = if (accepting || o.action == DEL) execute(c, o)
+                    else Outcome(o.oid, false, "Annehmen ist dort ausgeschaltet (Einstellungen → Aufnahmen teilen)", 0L, now)
+                    Log.i(TAG, "Auftrag von „${d.name}“ (${o.action} „${o.title}“): " + if (r.ok) "ausgeführt" else "abgelehnt – ${r.why}")
+                    if (r.ok && o.action == ADD) {
+                        notifyUser("⏺ „${d.name}“ hat hier eine Aufnahme geplant: „${cleanTitle(o.title)}“")
+                    }
+                    doneMap[o.oid] = now
+                    val list = results ?: myResults(c).filter { now - it.t < ANSWER_KEEP_MS }.toMutableList().also { results = it }
+                    list += r
+                }
+            }
+            done?.let { m -> saveDone(c, m.filterValues { now - it < DONE_KEEP_MS }) }
+            results?.let {
+                saveResults(c, it)
+                changed = true
+            }
+            // eigene Aufträge: Ergebnis da (oder steht die Sendung schon in der Liste des Ziels)? sonst nach Ablauf verwerfen
+            val finished = HashSet<String>()
+            for (o in myOrders(c)) {
+                val target = others[o.dev]
+                val name = target?.name ?: o.devName
+                val r = target?.results?.firstOrNull { it.oid == o.oid }
+                val planned = o.action == ADD &&
+                    target?.entries?.any { it.acct == o.acct && it.sid == o.sid && it.showStart == o.show } == true
+                when {
+                    r != null && !r.ok -> notifyUser(
+                        "„$name“ hat " + (if (o.action == ADD) "die Aufnahme „${cleanTitle(o.title)}“ nicht angenommen"
+                        else "„${cleanTitle(o.title)}“ nicht gelöscht") + ": " + r.why.trimEnd('.'),
+                    )
+                    r != null || planned -> {
+                        if (o.action == ADD) notifyUser("✔ „$name“ hat die Aufnahme „${cleanTitle(o.title)}“ übernommen")
+                    }
+                    else -> {
+                        val expired = if (o.action == ADD) o.showEnd + LiveRecorder.POST_PAD_MS <= now
+                        else now - o.t > ANSWER_KEEP_MS
+                        if (!expired) continue
+                    }
+                }
+                finished += o.oid
+            }
+            if (finished.isNotEmpty()) {
+                editOrders(c) { list -> list.filter { it.oid !in finished } }
+                changed = true
+            }
+        }
+        if (changed) {
+            de.myiptv.tv.data.Sync.changed()
+            publishSoon(0L)
+            main.post { LiveRecorder.notifyChanged() }
+        }
+    }
+
+    private fun cleanTitle(t: String) = de.myiptv.tv.data.Titles.clean(t)
+
+    /** einen Auftrag hier ausführen */
+    private fun execute(c: Context, o: Order): Outcome {
+        val now = System.currentTimeMillis()
+        fun fail(why: String) = Outcome(o.oid, false, why, 0L, now)
+        return when (o.action) {
+            ADD -> {
+                if (o.showEnd + LiveRecorder.POST_PAD_MS <= now) return fail("Die Sendung ist schon vorbei")
+                val url = urlFor(c, o.acct, o.sid) ?: return fail("Dieser Zugang ist dort nicht eingerichtet")
+                val error = RecordingPlans.add(c, o.ch, o.title, o.icon, url, o.show, o.showEnd)
+                if (error != null) return fail(error.substringBefore("\n\n"))
+                // Sendung laut Programm merken – „Details“ in Downloads zeigt sie
+                if (o.showTitle.isNotEmpty()) Store.setRecordingInfo(c, o.title, o.showTitle, o.desc, o.show, o.showEnd)
+                Outcome(o.oid, true, "", RecordingPlans.find(c, url, o.show)?.id ?: 0L, now)
+            }
+            DEL -> {
+                val url = urlFor(c, o.acct, o.sid)
+                val p = (if (o.pid != 0L) RecordingPlans.peek(c, o.pid) else null)
+                    ?: url?.let { RecordingPlans.find(c, it, o.show) }
+                if (p != null) {
+                    RecordingPlans.remove(c, p.id)
+                    return Outcome(o.oid, true, "", p.id, now)
+                }
+                // schon begonnen: dann ist es kein Plan mehr – beenden geht über „Aufnahme beenden“
+                val r = LiveRecorder.active
+                if (r != null && url != null && r.url == url && r.coreStart == o.show) {
+                    return fail("Die Aufnahme läuft schon")
+                }
+                Outcome(o.oid, true, "", 0L, now) // nicht (mehr) geplant: auch gut
+            }
+            else -> fail("Unbekannter Auftrag")
+        }
+    }
+
+    /** Meldung im Vordergrund (Glas-Look) */
+    private fun notifyUser(text: String) {
+        val c = app ?: return
+        Log.i(TAG, text)
+        main.post { runCatching { GlassToast.makeText(c, text, GlassToast.LENGTH_LONG).show() } }
+    }
+
+    // ---------------------------------------------------------------- Heimnetz (über den Abgleich, data/Sync)
+
+    /** eigene Datei für den Heimnetz-Abgleich (null = Teilen aus) */
+    fun lanFile(c: Context): JSONObject? = if (enabled(c)) ownFile(c) else null
+
+    /** Datei eines anderen Geräts aus dem Heimnetz-Abgleich übernehmen, wenn sie neuer ist als die von GitHub */
+    fun mergeLan(c: Context, o: JSONObject) {
+        if (!enabled(c)) return
+        val id = o.optString("id")
+        if (id.isEmpty() || id == deviceId(c)) return
+        val dev = runCatching { parseDevice(id, o) }.getOrNull() ?: return
+        synchronized(fetchLock) {
+            val cur = others[id]
+            if (cur != null && cur.t >= dev.t) return
+            lan[id] = dev
+            rebuildOthers()
+        }
+        processIncoming(c)
+        main.post { LiveRecorder.notifyChanged() }
+    }
+
+    /** others = je Gerät die neuere Datei aus GitHub und Heimnetz (unter [fetchLock]) */
+    private fun rebuildOthers() {
+        val m = HashMap<String, Device>()
+        for ((id, v) in files) m[id] = v.second
+        for ((id, d) in lan) {
+            val g = m[id]
+            if (g == null || d.t > g.t) m[id] = d
+        }
+        others = m
     }
 
     // ---------------------------------------------------------------- Lesen
@@ -419,61 +875,68 @@ object RecShare {
     fun refresh(c: Context, maxAgeMs: Long = 0L, timeoutMs: Int = 8_000): Boolean {
         val token = token(c) ?: return false
         if (System.currentTimeMillis() - lastFetch < maxAgeMs) return true
-        synchronized(fetchLock) {
+        val changed = synchronized(fetchLock) {
             if (System.currentTimeMillis() - lastFetch < maxAgeMs) return true
-            val me = deviceId(c)
-            val list = request("GET", API + DIR, token, etag = dirEtag, timeoutMs = timeoutMs)
-            if (!checkAuth(list.code)) return false
-            val arr: JSONArray? = when (list.code) {
-                304 -> null // nichts geändert
-                200 -> runCatching { JSONArray(list.text) }.getOrNull() ?: return fail("Antwort von GitHub unlesbar")
-                404 -> {
-                    // Ordner fehlt (noch kein Gerät hat geschrieben) – oder das Repo ist nicht erreichbar
-                    if (!repoReachable(token, timeoutMs)) return false
-                    JSONArray()
-                }
-                -1 -> return fail("keine Verbindung zu GitHub")
-                else -> return fail("GitHub antwortet mit ${list.code}")
-            }
-            var changed = false
-            if (arr != null) {
-                val seen = HashSet<String>()
-                for (i in 0 until arr.length()) {
-                    val f = arr.optJSONObject(i) ?: continue
-                    val name = f.optString("name")
-                    if (f.optString("type") != "file" || !name.endsWith(".json")) continue
-                    val id = name.removeSuffix(".json")
-                    val sha = f.optString("sha")
-                    if (id == me) {
-                        ownSha = sha
-                        continue
-                    }
-                    seen += id
-                    if (files[id]?.first == sha) continue
-                    val r = request("GET", API + "$DIR/$name", token, raw = true, timeoutMs = timeoutMs)
-                    if (r.code != 200) return fail("Datei $name: ${if (r.code < 0) "keine Verbindung" else "HTTP ${r.code}"}")
-                    val dev = runCatching { parseDevice(id, JSONObject(r.text)) }.getOrNull() ?: continue
-                    files[id] = sha to dev
-                    changed = true
-                }
-                if (files.keys.retainAll(seen)) changed = true
-                // erst nach allen Dateien merken – fehlt eine, wird beim nächsten Mal alles neu verglichen
-                dirEtag = list.etag
-                if (changed) others = files.mapValues { it.value.second }
-            }
-            lastFetch = System.currentTimeMillis()
-            tokenProblem = null
-            lastError = null
-            // Programmübersicht, Downloads usw. neu zeichnen (wie bei eigenen Aufnahmen)
-            if (changed) main.post { LiveRecorder.notifyChanged() }
-            return true
+            fetchLocked(c, token, timeoutMs) ?: return false
         }
+        processIncoming(c)
+        // Programmübersicht, Downloads usw. neu zeichnen (wie bei eigenen Aufnahmen)
+        if (changed) main.post { LiveRecorder.notifyChanged() }
+        return true
     }
 
-    private fun fail(why: String): Boolean {
+    /** Ordnerliste und geänderte Dateien holen (unter [fetchLock]). null = fehlgeschlagen, sonst „etwas geändert“ */
+    private fun fetchLocked(c: Context, token: String, timeoutMs: Int): Boolean? {
+        val me = deviceId(c)
+        val list = request("GET", API + DIR, token, etag = dirEtag, timeoutMs = timeoutMs)
+        if (!checkAuth(list.code)) return null
+        val arr: JSONArray? = when (list.code) {
+            304 -> null // nichts geändert
+            200 -> runCatching { JSONArray(list.text) }.getOrNull() ?: return failNull("Antwort von GitHub unlesbar")
+            404 -> {
+                // Ordner fehlt (noch kein Gerät hat geschrieben) – oder das Repo ist nicht erreichbar
+                if (!repoReachable(token, timeoutMs)) return null
+                JSONArray()
+            }
+            -1 -> return failNull("keine Verbindung zu GitHub")
+            else -> return failNull("GitHub antwortet mit ${list.code}")
+        }
+        var changed = false
+        if (arr != null) {
+            val seen = HashSet<String>()
+            for (i in 0 until arr.length()) {
+                val f = arr.optJSONObject(i) ?: continue
+                val name = f.optString("name")
+                if (f.optString("type") != "file" || !name.endsWith(".json")) continue
+                val id = name.removeSuffix(".json")
+                val sha = f.optString("sha")
+                if (id == me) {
+                    ownSha = sha
+                    continue
+                }
+                seen += id
+                if (files[id]?.first == sha) continue
+                val r = request("GET", API + "$DIR/$name", token, raw = true, timeoutMs = timeoutMs)
+                if (r.code != 200) return failNull("Datei $name: ${if (r.code < 0) "keine Verbindung" else "HTTP ${r.code}"}")
+                val dev = runCatching { parseDevice(id, JSONObject(r.text)) }.getOrNull() ?: continue
+                files[id] = sha to dev
+                changed = true
+            }
+            if (files.keys.retainAll(seen)) changed = true
+            // erst nach allen Dateien merken – fehlt eine, wird beim nächsten Mal alles neu verglichen
+            dirEtag = list.etag
+            if (changed) rebuildOthers()
+        }
+        lastFetch = System.currentTimeMillis()
+        tokenProblem = null
+        lastError = null
+        return changed
+    }
+
+    private fun failNull(why: String): Boolean? {
         lastError = why
         Log.i(TAG, why)
-        return false
+        return null
     }
 
     /** 401/403: Schlüssel ungültig, abgelaufen oder ohne Rechte – false = abbrechen */
@@ -510,13 +973,16 @@ object RecShare {
             for (i in 0 until a.length()) a.optJSONObject(i)?.let { list += entryOf(id, name, it, running = false) }
         }
         o.optJSONObject("rec")?.let { list += entryOf(id, name, it, running = true) }
-        val answers = ArrayList<Answer>()
-        o.optJSONArray("answers")?.let { a ->
-            for (i in 0 until a.length()) a.optJSONObject(i)?.let {
-                answers += Answer(it.optString("dev"), it.optLong("pid"), it.optString("rk"), it.optString("do"), it.optLong("t"))
-            }
+        fun <T : Any> array(key: String, parse: (JSONObject) -> T): List<T> {
+            val a = o.optJSONArray(key) ?: return emptyList()
+            return (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(parse) }
         }
-        return Device(id, name, o.optLong("t"), list, answers)
+        val accts = HashSet<String>()
+        o.optJSONArray("accts")?.let { a -> for (i in 0 until a.length()) accts += a.optString(i) }
+        return Device(
+            id, name, o.optLong("t"), list, array("answers") { answerOf(it) },
+            o.optBoolean("accepts"), accts, array("orders") { orderOf(it) }, array("results") { resultOf(it) },
+        )
     }
 
     private fun entryOf(dev: String, devName: String, o: JSONObject, running: Boolean) = Entry(
@@ -554,7 +1020,7 @@ object RecShare {
             .put("start", start).put("end", end).put("show", show).put("showEnd", showEnd)
     }
 
-    /** Inhalt der eigenen Datei (ohne Zeitstempel – zum Vergleich mit dem zuletzt geschriebenen) */
+    /** Inhalt der eigenen Datei ohne Zeitstempel */
     private fun ownJson(c: Context): JSONObject {
         val now = System.currentTimeMillis()
         val plans = JSONArray()
@@ -565,33 +1031,41 @@ object RecShare {
                     .put("pid", p.id),
             )
         }
-        val o = JSONObject().put("app", "MyIPTV").put("v", 1).put("id", deviceId(c)).put("name", deviceName(c))
+        val o = JSONObject().put("app", "MyIPTV").put("v", 2).put("id", deviceId(c)).put("name", deviceName(c))
+            .put("accepts", acceptsOrders(c)).put("accts", JSONArray(ownAccts(c)))
             .put("plans", plans)
         LiveRecorder.active?.let { r ->
             o.put(
                 "rec",
-                entryJson(r.url, r.channel, r.title, de.myiptv.tv.data.Store.downloadIcon(c, r.title), r.coreStart,
+                entryJson(r.url, r.channel, r.title, Store.downloadIcon(c, r.title), r.coreStart,
                     r.endWall, r.coreStart, r.coreEnd)
                     .put("pid", r.planId).put("rk", rkOf(r)),
             )
         }
-        val answers = JSONArray()
-        for (a in myAnswers(c)) {
-            if (now - a.t >= ANSWER_KEEP_MS) continue
-            answers.put(JSONObject().put("dev", a.dev).put("pid", a.pid).put("rk", a.rk).put("do", a.action).put("t", a.t))
-        }
-        o.put("answers", answers)
+        o.put("answers", JSONArray().also { a -> myAnswers(c).filter { now - it.t < ANSWER_KEEP_MS }.forEach { a.put(it.json()) } })
+        o.put("orders", JSONArray().also { a -> myOrders(c).forEach { a.put(it.json()) } })
+        o.put("results", JSONArray().also { a -> myResults(c).filter { now - it.t < ANSWER_KEEP_MS }.forEach { a.put(it.json()) } })
         return o
+    }
+
+    /** eigene Datei mit dem Zeitpunkt der letzten inhaltlichen Änderung (gleich auf GitHub und im Heimnetz) */
+    private fun ownFile(c: Context): JSONObject = synchronized(ownLock) {
+        val body = ownJson(c)
+        val text = body.toString()
+        if (text != ownText) {
+            ownText = text
+            ownT = System.currentTimeMillis()
+        }
+        body.put("t", ownT)
     }
 
     /** eigene Datei schreiben, falls sich etwas geändert hat (blockierend) */
     private fun publish(c: Context): Int {
         synchronized(publishLock) {
             val token = token(c) ?: return PUB_FATAL
-            val body = ownJson(c)
+            val body = ownFile(c)
             val text = body.toString()
             if (text == lastPublished) return PUB_OK
-            body.put("t", System.currentTimeMillis())
             val content = Base64.encodeToString(body.toString(1).toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
             val path = "$DIR/${deviceId(c)}.json"
             for (attempt in 0..1) {
@@ -652,6 +1126,51 @@ object RecShare {
         // vorigen Stand wiederherstellen (auch dessen Zeitstempel – sonst gewänne er beim Abgleich)
         setToken(c, old, oldStamp)
         return why
+    }
+
+    // ---------------------------------------------------------------- Aufträge im Standby abholen
+
+    /**
+     * Wecker fürs Abholen stellen (bzw. löschen, wenn dieses Gerät keine Aufträge annimmt). [keep]: einen schon
+     * gestellten Zeitpunkt beibehalten (App-Start, Neustart) – sonst schöbe jeder Start das Abholen hinaus.
+     */
+    fun schedulePoll(c: Context, keep: Boolean = false) {
+        val a = c.applicationContext
+        val am = a.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pi = PendingIntent.getBroadcast(
+            a, POLL_REQUEST, Intent(a, RecSharePollReceiver::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        if (!enabled(a) || !acceptsOrders(a)) {
+            am.cancel(pi)
+            return
+        }
+        val now = System.currentTimeMillis()
+        val prev = prefs(a).getLong("poll_at", 0L)
+        val at = if (keep && prev > now && prev <= now + POLL_MS) prev else now + POLL_MS
+        prefs(a).edit { putLong("poll_at", at) }
+        try {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        } catch (_: Exception) {
+            am.set(AlarmManager.RTC_WAKEUP, at, pi)
+        }
+    }
+
+    /**
+     * Vom Wecker (blockierend, höchstens ~45 s – ein Broadcast darf nicht länger als 60 s dauern): lesen, Aufträge
+     * ausführen, Ergebnis gleich schreiben.
+     */
+    fun pollNow(c: Context) {
+        if (!enabled(c) || !acceptsOrders(c)) return
+        start(c)
+        val deadline = SystemClock.elapsedRealtime() + 45_000L
+        // nach dem Aufwachen ist das WLAN oft noch nicht da
+        while (!refresh(c, 0L, 6_000)) {
+            if (SystemClock.elapsedRealtime() > deadline - 20_000L || tokenProblem != null) return
+            Thread.sleep(3_000L)
+        }
+        // neue Pläne und Ergebnisse jetzt schreiben – danach schläft das Gerät wieder
+        while (publish(c) == PUB_RETRY && SystemClock.elapsedRealtime() < deadline - 13_000L) Thread.sleep(3_000L)
     }
 
     // ---------------------------------------------------------------- HTTP
@@ -782,5 +1301,36 @@ object RecShare {
                 synchronized(held) { guardOn = false }
             }
         }, "Aufnahme-Wächter").start()
+    }
+}
+
+/**
+ * Wecker alle [RecShare.POLL_MS] (nur auf Geräten, die Aufträge annehmen): Gerät kurz wach halten, Aufträge anderer
+ * Geräte abholen und ausführen, Ergebnis schreiben, nächsten Wecker stellen.
+ */
+class RecSharePollReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext
+        val pending = goAsync()
+        val wake = (app.getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MyIPTV:Auftraege")
+        wake.acquire(55_000L)
+        @Suppress("DEPRECATION")
+        val wifi = runCatching {
+            (app.getSystemService(Context.WIFI_SERVICE) as WifiManager)
+                .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "MyIPTV:Auftraege").apply { acquire() }
+        }.getOrNull()
+        Thread({
+            try {
+                RecShare.pollNow(app)
+            } catch (e: Exception) {
+                Log.w("MyIPTV-Share", "Abholen: $e")
+            } finally {
+                runCatching { if (wifi?.isHeld == true) wifi.release() }
+                runCatching { if (wake.isHeld) wake.release() }
+                runCatching { RecShare.schedulePoll(app) }
+                pending.finish()
+            }
+        }, "Aufträge abholen").start()
     }
 }

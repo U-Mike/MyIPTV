@@ -1172,6 +1172,8 @@ class HomeActivity : AppCompatActivity() {
         })
         items += 1 to ("📛  Name dieses Geräts: " + RecShare.deviceName(this))
         if (on) {
+            // Aufnahmen, die andere Geräte hier planen lassen (z. B. vom Pocket TV aus für den 4K-Stick)
+            items += 4 to ("📥  Aufnahme-Aufträge anderer Geräte annehmen: " + if (RecShare.acceptsOrders(this)) "an" else "aus")
             items += 2 to ("🔄  " + shareStatusLine() + " – jetzt abgleichen")
             items += 3 to "🗑  Schlüssel entfernen (auf allen Geräten)"
         }
@@ -1183,6 +1185,17 @@ class HomeActivity : AppCompatActivity() {
                     1 -> shareNameForm()
                     2 -> shareRefreshNow()
                     3 -> confirmShareRemove()
+                    4 -> {
+                        val accept = !RecShare.acceptsOrders(this)
+                        RecShare.setAcceptsOrders(this, accept)
+                        Toast.makeText(
+                            this,
+                            if (accept) "📥 Andere Geräte können hier Aufnahmen planen – im Standby sieht dieses Gerät alle 15 Minuten nach"
+                            else "Andere Geräte können hier keine Aufnahmen mehr planen",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                        shareMenu(4)
+                    }
                 }
             }
             .backToSettings(MENU_SHARE)

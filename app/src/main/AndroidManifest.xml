@@ -138,6 +138,10 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+        <!-- Aufnahmen teilen (RecShare): Aufträge anderer Geräte im Standby abholen -->
+        <receiver
+            android:name=".ui.RecSharePollReceiver"
+            android:exported="false" />
 
         <!-- Updates (AppUpdate): Antwort des System-Installers und Neustart nach dem Ersetzen -->
         <receiver

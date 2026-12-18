@@ -235,6 +235,10 @@ object Sync {
                 JSONObject().put("k", de.myiptv.tv.ui.RecShare.token(app) ?: "")
                     .put("t", de.myiptv.tv.ui.RecShare.tokenStamp(app)),
             )
+            .also { o ->
+                // dazu die eigene Aufnahmeliste samt Aufträgen/Antworten: im Heimnetz sofort statt erst über GitHub
+                runCatching { de.myiptv.tv.ui.RecShare.lanFile(app) }.getOrNull()?.let { o.put("shareFile", it) }
+            }
     }
 
     /**
@@ -340,6 +344,7 @@ object Sync {
         remote.optJSONObject("share")?.let {
             de.myiptv.tv.ui.RecShare.applySyncedToken(app, it.optString("k").ifEmpty { null }, it.optLong("t"))
         }
+        remote.optJSONObject("shareFile")?.let { runCatching { de.myiptv.tv.ui.RecShare.mergeLan(app, it) } }
         val profiles = remote.optJSONObject("profiles") ?: return
         var changed = false
         for (p in Store.profiles(app)) {

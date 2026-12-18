@@ -827,7 +827,7 @@ class GuideActivity : AppCompatActivity() {
         val urls = urlsOf(row.variants)
         val plan = urls.firstNotNullOfOrNull { RecordingPlans.find(this, it, e.startMs) }
         val active = LiveRecorder.active?.takeIf { it.url in urls && it.covers(e.startMs, e.endMs) && e.endMs > now }
-        // auf einem anderen Gerät geplant/aufgenommen (Ring): nur Hinweis – ändern geht dort
+        // auf einem anderen Gerät geplant/aufgenommen bzw. dorthin beauftragt (Ring)
         val foreign = foreignOf(urls, e)
         val options = ArrayList<Pair<String, () -> Unit>>()
         when {
@@ -841,14 +841,28 @@ class GuideActivity : AppCompatActivity() {
                 Toast.makeText(this, "⏹ Aufnahme beendet – gespeichert in „Downloads“", Toast.LENGTH_LONG).show()
                 reloadPlans()
             }
-            foreign != null -> options += (
-                if (foreign.running) "⏺  Wird auf „${foreign.deviceName}“ aufgenommen (bis ${clock(foreign.end)})"
-                else "🕒  Aufnahme auf „${foreign.deviceName}“ geplant"
-                ) to {
-                Toast.makeText(this, "Ändern oder löschen geht nur auf „${foreign.deviceName}“", Toast.LENGTH_LONG).show()
-            }
-            else -> options += (if (running) "⏺  Jetzt aufnehmen (bis ${clock(e.endMs)})" else "⏺  Aufnahme planen") to {
-                planRecording(row.item, channel, url, e, running)
+            foreign != null -> foreignOptions(foreign, options)
+            else -> {
+                // andere Geräte, die für diesen Zugang Aufträge annehmen (z. B. der Fire TV Stick 4K)
+                val targets = RecShare.targetsFor(url)
+                val local: Pair<String, () -> Unit> = when {
+                    targets.isEmpty() -> if (running) "⏺  Jetzt aufnehmen (bis ${clock(e.endMs)})" else "⏺  Aufnahme planen"
+                    running -> "⏺  Jetzt auf diesem Gerät aufnehmen (bis ${clock(e.endMs)})"
+                    else -> "⏺  Auf diesem Gerät aufnehmen"
+                } to { planRecording(row.item, channel, url, e, running) }
+                val remote = targets.map { (id, name) ->
+                    (if (running) "⏺  Jetzt auf „$name“ aufnehmen (bis ${clock(e.endMs)})" else "⏺  Auf „$name“ aufnehmen") to {
+                        orderRecording(id, name, row.item, channel, url, e, running)
+                    }
+                }
+                // nimmt dieses Gerät selbst keine Aufträge an (Pocket TV), nimmt meist ein anderes auf: das zuerst
+                if (RecShare.acceptsOrders(this)) {
+                    options += local
+                    options += remote
+                } else {
+                    options += remote
+                    options += local
+                }
             }
         }
         options += "▶  $channel ansehen" to { play(pos) }
@@ -857,6 +871,65 @@ class GuideActivity : AppCompatActivity() {
             .setTitle(e.title + "  ·  " + time)
             .setItems(options.map { it.first }.toTypedArray()) { _, which -> options[which].second() }
             .show3d()
+    }
+
+    /** Menü zu einer Aufnahme eines anderen Geräts bzw. einem eigenen Auftrag dorthin */
+    private fun foreignOptions(f: RecShare.Entry, options: MutableList<Pair<String, () -> Unit>>) {
+        val name = f.deviceName
+        when {
+            f.pending -> options += "↩  Auftrag an „$name“ zurückziehen (noch nicht angenommen)" to {
+                RecShare.withdraw(this, f)
+                Toast.makeText(this, "Auftrag an „$name“ zurückgezogen", Toast.LENGTH_SHORT).show()
+                reloadPlans()
+            }
+            f.running -> options += "⏹  Aufnahme auf „$name“ beenden (läuft bis ${clock(f.end)})" to { stopForeign(f) }
+            RecShare.accepts(f.device) -> options += "🗑  Geplante Aufnahme auf „$name“ löschen" to {
+                RecShare.orderDelete(this, f)
+                Toast.makeText(this, "🗑 Geplante Aufnahme auf „$name“ gelöscht", Toast.LENGTH_SHORT).show()
+                reloadPlans()
+            }
+            else -> options += "🕒  Aufnahme auf „$name“ geplant" to {
+                Toast.makeText(this, "Ändern oder löschen geht nur auf „$name“", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /** laufende Aufnahme eines anderen Geräts beenden lassen (es sieht alle 30 s nach) */
+    private fun stopForeign(f: RecShare.Entry) {
+        Toast.makeText(this, "„${f.deviceName}“ wird gebeten, die Aufnahme zu beenden …", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { RecShare.answer(applicationContext, f, RecShare.STOP) }.getOrDefault(false)
+            }
+            Toast.makeText(
+                this@GuideActivity,
+                if (ok) "⏹ „${f.deviceName}“ beendet die Aufnahme in der nächsten halben Minute"
+                else "GitHub ist nicht erreichbar – „${f.deviceName}“ erfährt es nur über das Heimnetz",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
+    /** Aufnahme auf einem anderen Gerät planen lassen (Auftrag über die geteilte Liste) */
+    private fun orderRecording(dev: String, name: String, item: StreamItem, channel: String, url: String, e: EpgEntry, running: Boolean) {
+        val stamp = java.text.SimpleDateFormat("dd.MM.yyyy, HH.mm", java.util.Locale.GERMANY).format(Date(e.startMs))
+        val recTitle = "$channel – ${e.title} ($stamp)"
+        val error = RecShare.orderAdd(this, dev, name, url, channel, recTitle, item.icon, e.startMs, e.endMs, e.title, e.description)
+        if (error != null) {
+            AlertDialog.Builder(this)
+                .setTitle("Aufnahme nicht möglich")
+                .setMessage(error)
+                .setPositiveButton("OK", null)
+                .showFocused()
+            return
+        }
+        val what = if (running) "„${e.title}“ jetzt aufnehmen" else "„${e.title}“, ${dayLabel(e.startMs)} ${clock(e.startMs)}"
+        Toast.makeText(
+            this,
+            "⏺ Auftrag an „$name“: $what – zu Hause gleich, sonst holt „$name“ ihn innerhalb von 15 Minuten ab",
+            Toast.LENGTH_LONG,
+        ).show()
+        reloadPlans()
     }
 
     private fun planRecording(item: StreamItem, channel: String, url: String, e: EpgEntry, running: Boolean) {
@@ -897,6 +970,8 @@ class GuideActivity : AppCompatActivity() {
     private fun tick() {
         val old = now
         now = System.currentTimeMillis()
+        // Aufnahmen der anderen Geräte nebenbei auffrischen (höchstens alle 2 Min., meist „nichts geändert“)
+        RecShare.refreshAsync(this, 2 * 60_000L)
         // läuft die Zeit über den gewählten Zeitpunkt hinaus, wandert er mit
         if (cursor < now && cursor >= old - MIN_MS) cursor = now
         if (windowStart < floorStep(now) && cursor >= floorStep(now)) windowStart = floorStep(now)

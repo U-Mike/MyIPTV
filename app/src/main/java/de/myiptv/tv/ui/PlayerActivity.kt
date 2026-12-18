@@ -643,7 +643,7 @@ class PlayerActivity : AppCompatActivity() {
         val target = urlOf(items[i])
         if (RecShare.isProviderUrl(target)) {
             val f = RecShare.runningFor(this, target)
-            if (f != null && f.key !in shareAllowed) {
+            if (f != null && f.showKey !in shareAllowed) {
                 askForeignRunning(f) { play(i) }
                 return
             }
@@ -1348,10 +1348,13 @@ class PlayerActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- Aufnahmen anderer Geräte (RecShare)
 
-    /** laufende Aufnahmen anderer Geräte, bei denen trotzdem abgespielt wird (Nutzer hat entschieden) */
+    /** laufende Aufnahmen anderer Geräte, bei denen trotzdem abgespielt wird (Nutzer hat entschieden; [RecShare.Entry.showKey]) */
     private val shareAllowed = HashSet<String>()
 
-    /** kommende Aufnahmen anderer Geräte, zu denen schon gefragt wurde → Antwort ([SHARE_WATCH]/[SHARE_RECORD], null = keine) */
+    /**
+     * kommende Aufnahmen anderer Geräte, zu denen schon gefragt wurde → Antwort ([SHARE_WATCH]/[SHARE_RECORD], null =
+     * keine). Schlüssel [RecShare.Entry.showKey]: gleich, ob die Aufnahme noch Auftrag, schon Plan oder schon laufend ist.
+     */
     private val shareAsked = HashMap<String, String?>()
     private var shareDialog: AlertDialog? = null
     private var shareStop: Runnable? = null
@@ -1421,11 +1424,17 @@ class PlayerActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("⏺ Aufnahme auf „${f.deviceName}“")
             .setMessage(
-                "Dort wird gerade „${Titles.clean(f.title)}“ aufgenommen (bis ${LiveRecorder.timeText(f.end)}).\n\n" +
-                    "Dein Zugang erlaubt nur einen Stream – Abspielen würde die Aufnahme stören.",
+                (if (f.pending) {
+                    "Dieses Gerät hat „${f.deviceName}“ beauftragt, „${Titles.clean(f.title)}“ aufzunehmen " +
+                        "(bis ${LiveRecorder.timeText(f.end)}). Sobald es den Auftrag abholt, beginnt die Aufnahme.\n\n"
+                } else {
+                    "Dort wird gerade „${Titles.clean(f.title)}“ aufgenommen (bis ${LiveRecorder.timeText(f.end)}).\n\n"
+                }) + "Dein Zugang erlaubt nur einen Stream – Abspielen würde die Aufnahme stören.",
             )
             .setPositiveButton("Abbrechen") { _, _ -> if (player?.currentMediaItem == null) finish() }
-            .setNegativeButton("Aufnahme beenden und schauen") { _, _ -> stopForeignThen(f, then) }
+            .setNegativeButton(if (f.pending) "Auftrag zurückziehen und schauen" else "Aufnahme beenden und schauen") { _, _ ->
+                stopForeignThen(f, then)
+            }
             .setOnCancelListener { if (player?.currentMediaItem == null) finish() }
             .showFocused()
     }
@@ -1435,6 +1444,14 @@ class PlayerActivity : AppCompatActivity() {
      * (es schaut alle 30 s nach; höchstens [SHARE_STOP_WAIT_MS]), dann abspielen.
      */
     private fun stopForeignThen(f: RecShare.Entry, then: () -> Unit) {
+        if (f.pending) {
+            // noch nicht angenommen: hier zurückziehen genügt (ein schon angenommener Plan wird dort gelöscht)
+            RecShare.withdraw(this, f)
+            shareAllowed += f.showKey
+            Toast.makeCentered(this, "Auftrag an „${f.deviceName}“ zurückgezogen", Toast.LENGTH_LONG).show()
+            then()
+            return
+        }
         progress.visibility = View.VISIBLE
         Toast.makeCentered(this, "„${f.deviceName}“ wird gebeten, die Aufnahme zu beenden …", Toast.LENGTH_LONG).show()
         lifecycleScope.launch {
@@ -1449,7 +1466,7 @@ class PlayerActivity : AppCompatActivity() {
                     .setMessage("GitHub ist nicht erreichbar – „${f.deviceName}“ nimmt weiter auf.")
                     .setPositiveButton("Abbrechen") { _, _ -> if (player?.currentMediaItem == null) finish() }
                     .setNegativeButton("Trotzdem abspielen") { _, _ ->
-                        shareAllowed += f.key
+                        shareAllowed += f.showKey
                         then()
                     }
                     .setOnCancelListener { if (player?.currentMediaItem == null) finish() }
@@ -1467,7 +1484,7 @@ class PlayerActivity : AppCompatActivity() {
                     break
                 }
             }
-            shareAllowed += f.key
+            shareAllowed += f.showKey
             Toast.makeCentered(
                 this@PlayerActivity,
                 if (stopped) "⏹ Aufnahme auf „${f.deviceName}“ beendet" else "„${f.deviceName}“ hat nicht geantwortet – spiele trotzdem ab",
@@ -1488,8 +1505,8 @@ class PlayerActivity : AppCompatActivity() {
         // höchstens alle 2 Minuten übers Netz nachsehen
         RecShare.refreshAsync(this, SHARE_REFRESH_MS)
         val e = RecShare.upcomingFor(this, url, System.currentTimeMillis() + SHARE_WARN_MS) ?: return
-        if (e.key in shareAsked) return
-        shareAsked[e.key] = null
+        if (e.showKey in shareAsked) return
+        shareAsked[e.showKey] = null
         askForeignUpcoming(e)
         scheduleForeignStop(e)
     }
@@ -1501,11 +1518,12 @@ class PlayerActivity : AppCompatActivity() {
             .setTitle("⏺ Gleich beginnt eine Aufnahme")
             .setMessage(
                 "Um ${LiveRecorder.timeText(e.start)} beginnt auf „${e.deviceName}“ die Aufnahme " +
-                    "„${Titles.clean(e.title)}“.\n\nDein Zugang erlaubt nur einen Stream. Ohne Antwort endet die " +
+                    "„${Titles.clean(e.title)}“" + (if (e.pending) " (Auftrag von diesem Gerät)" else "") +
+                    ".\n\nDein Zugang erlaubt nur einen Stream. Ohne Antwort endet die " +
                     "Wiedergabe kurz vorher, und die Aufnahme beginnt.",
             )
             .setPositiveButton("Aufnehmen lassen") { _, _ ->
-                shareAsked[e.key] = SHARE_RECORD
+                shareAsked[e.showKey] = SHARE_RECORD
                 Toast.makeCentered(
                     this, "Die Wiedergabe endet um ${LiveRecorder.timeText(e.start - SHARE_STOP_BEFORE_MS)}", Toast.LENGTH_LONG,
                 ).show()
@@ -1519,7 +1537,13 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Aufnahme auf dem anderen Gerät auslassen lassen und weiterschauen */
     private fun keepWatching(e: RecShare.Entry) {
-        shareAsked[e.key] = SHARE_WATCH
+        shareAsked[e.showKey] = SHARE_WATCH
+        if (e.pending) {
+            // eigener Auftrag, noch nicht angenommen: zurückziehen (ein schon angenommener Plan wird dort gelöscht)
+            RecShare.withdraw(this, e)
+            Toast.makeText(this, "Auftrag an „${e.deviceName}“ zurückgezogen – keine Aufnahme", Toast.LENGTH_LONG).show()
+            return
+        }
         lifecycleScope.launch {
             val ok = withContext(Dispatchers.IO) {
                 runCatching { RecShare.answer(applicationContext, e, RecShare.SKIP) }.getOrDefault(false)
@@ -1529,7 +1553,7 @@ class PlayerActivity : AppCompatActivity() {
                 Toast.makeText(this@PlayerActivity, "„${e.deviceName}“ lässt die Aufnahme aus", Toast.LENGTH_LONG).show()
             } else {
                 // kam nicht an: das andere Gerät nimmt wie geplant auf – dann hat die Aufnahme Vorrang
-                shareAsked[e.key] = SHARE_RECORD
+                shareAsked[e.showKey] = SHARE_RECORD
                 Toast.makeText(
                     this@PlayerActivity,
                     "Antwort kam nicht an (GitHub nicht erreichbar) – die Aufnahme beginnt wie geplant, " +
@@ -1545,7 +1569,7 @@ class PlayerActivity : AppCompatActivity() {
         shareStop?.let { handler.removeCallbacks(it) }
         val r = Runnable {
             shareStop = null
-            if (shareAsked[e.key] == SHARE_WATCH) return@Runnable
+            if (shareAsked[e.showKey] == SHARE_WATCH) return@Runnable
             if (items.isEmpty() || !RecShare.isProviderUrl(urlOf(current)) || !isStreaming()) return@Runnable
             shareDialog?.dismiss()
             Toast.makeText(

@@ -80,6 +80,8 @@ object RecordingPlans {
     /**
      * Aufnahme planen. Rückgabe: null = geplant, sonst der Grund, warum nicht (Überschneidung mit anderem Sender).
      */
+    // synchronisiert: Aufträge anderer Geräte (RecShare) planen aus einem Hintergrund-Thread
+    @Synchronized
     fun add(c: Context, channel: String, title: String, icon: String, url: String, showStart: Long, showEnd: Long): String? {
         val start = showStart - LiveRecorder.PRE_PAD_MS
         val end = showEnd + LiveRecorder.POST_PAD_MS
@@ -114,6 +116,7 @@ object RecordingPlans {
         return null
     }
 
+    @Synchronized
     fun remove(c: Context, id: Long) {
         val list = plans(c)
         val p = list.firstOrNull { it.id == id } ?: return
@@ -125,6 +128,7 @@ object RecordingPlans {
     fun peek(c: Context, id: Long): Plan? = plans(c).firstOrNull { it.id == id }
 
     /** zur Startzeit vom Dienst aufgerufen: Plan aus der Liste nehmen und zurückgeben */
+    @Synchronized
     fun take(c: Context, id: Long): Plan? {
         val list = plans(c)
         val p = list.firstOrNull { it.id == id } ?: return null
@@ -270,6 +274,10 @@ class RecCornerMarks(c: Context, private val state: Int) : android.graphics.draw
 /** Nach dem Neustart des Geräts sind alle Wecker weg – geplante Aufnahmen neu stellen. */
 class RecordingBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) RecordingPlans.rearmAll(context)
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+            RecordingPlans.rearmAll(context)
+            // Aufträge anderer Geräte wieder regelmäßig abholen
+            runCatching { RecShare.schedulePoll(context, keep = true) }
+        }
     }
 }
