@@ -12,13 +12,16 @@ object Http {
     private const val MAX_REDIRECTS = 5
     private val REDIRECT_CODES = 300..399
 
-    /** Öffnet eine GET-Verbindung und folgt Weiterleitungen (auch http <-> https). */
-    fun open(start: String, headers: Map<String, String> = emptyMap()): HttpURLConnection {
+    /**
+     * Öffnet eine GET-Verbindung und folgt Weiterleitungen (auch http <-> https).
+     * [timeoutMs] > 0: kurze Frist für Verbindung und Lesen (statt 15 s / 60 s).
+     */
+    fun open(start: String, headers: Map<String, String> = emptyMap(), timeoutMs: Int = 0): HttpURLConnection {
         var url = start
         repeat(MAX_REDIRECTS + 1) {
             val c = URL(url).openConnection() as HttpURLConnection
-            c.connectTimeout = 15000
-            c.readTimeout = 60000
+            c.connectTimeout = if (timeoutMs > 0) timeoutMs else 15000
+            c.readTimeout = if (timeoutMs > 0) timeoutMs else 60000
             c.instanceFollowRedirects = false
             c.setRequestProperty("User-Agent", UA)
             for ((k, v) in headers) c.setRequestProperty(k, v)
@@ -39,8 +42,8 @@ object Http {
         throw IOException("Zu viele Weiterleitungen")
     }
 
-    fun getString(url: String): String {
-        val c = open(url)
+    fun getString(url: String, timeoutMs: Int = 0): String {
+        val c = open(url, timeoutMs = timeoutMs)
         return try {
             c.inputStream.bufferedReader().use { it.readText() }
         } finally {

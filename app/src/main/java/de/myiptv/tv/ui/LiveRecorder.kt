@@ -60,6 +60,9 @@ object LiveRecorder {
         var thread: Thread? = null
         val endWall: Long get() = task.recordUntil
 
+        /** aus diesem Plan gestartet (0 = von Hand) – andere Geräte können sie darüber beenden lassen ([RecShare]) */
+        @Volatile var planId = 0L
+
         /** eigentlich aufgenommener Zeitraum ohne Vor-/Nachlauf (Sendungsbeginn bzw. Start „ab hier“) */
         var coreStart = System.currentTimeMillis()
         /** Ende enthält den Nachlauf [POST_PAD_MS] (Sendung aufgenommen) */
@@ -157,6 +160,7 @@ object LiveRecorder {
             if (r.url == p.url) {
                 // läuft schon (z. B. von Hand gestartet): nur verlängern
                 if (p.end > r.task.recordUntil) r.task.recordUntil = p.end
+                r.planId = p.id
                 changed()
                 return true
             }
@@ -197,9 +201,19 @@ object LiveRecorder {
             failed(p, "Aufnahme konnte nicht gestartet werden")
             return false
         }
-        active?.let { r -> h?.afterTakeover(r) }
+        active?.let { r ->
+            r.planId = p.id
+            changed() // Plan-Kennung steht jetzt fest → auch in der geteilten Liste
+            h?.afterTakeover(r)
+        }
         return true
     }
+
+    /** Geplante Aufnahme auf Wunsch eines anderen Geräts ausgelassen ([RecShare]): in „Downloads“ vermerken */
+    fun skipped(p: RecordingPlans.Plan, by: String) = failed(p, "$SKIPPED – auf „$by“ wurde weitergeschaut")
+
+    /** Anfang der Meldung einer ausgelassenen Aufnahme (Downloads zeigt dann „Ausgelassen“ statt „Fehler“) */
+    const val SKIPPED = "Ausgelassen"
 
     /** Download-Ordner ohne Nachfrage (geplante Aufnahme, niemand da zum Auswählen) */
     private fun targetDir(c: Context): File? {
@@ -431,7 +445,8 @@ class RecordingService : Service() {
         override fun run() {
             val r = LiveRecorder.active
             if (r == null) {
-                stopSelf()
+                // eine geplante Aufnahme wird gerade noch mit den anderen Geräten abgestimmt
+                if (checking == 0) stopSelf() else handler.postDelayed(this, 15_000L)
                 return
             }
             notifyNow(text(r))
@@ -439,23 +454,90 @@ class RecordingService : Service() {
         }
     }
 
+    /** so viele geplante Aufnahmen warten gerade auf die Rückfrage bei den anderen Geräten ([RecShare]) */
+    private var checking = 0
+
+    /**
+     * Während der Aufnahme alle 30 s: hat ein anderes Gerät gebeten, sie zu beenden (dort wurde „Aufnahme beenden
+     * und schauen“ gewählt)? Dann beenden – das bisher Aufgenommene bleibt.
+     */
+    private val remoteCheck = object : Runnable {
+        override fun run() {
+            val r = LiveRecorder.active ?: return
+            val app = applicationContext
+            Thread({
+                val by = runCatching { RecShare.stopRequestedBy(app, r) }.getOrNull()
+                handler.post {
+                    if (by != null && LiveRecorder.active === r) {
+                        Log.i("MyIPTV-Share", "Aufnahme „${r.title}“ auf Wunsch von „$by“ beendet")
+                        LiveRecorder.stop()
+                    } else if (LiveRecorder.active != null) {
+                        handler.postDelayed(this, REMOTE_CHECK_MS)
+                    }
+                }
+            }, "Aufnahme-Rückfrage").start()
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
-    @SuppressLint("WakelockTimeout") // wird beim Ende der Aufnahme freigegeben
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
         ServiceCompat.startForeground(
             this, NOTIFICATION_ID, notification(LiveRecorder.active?.let { text(it) } ?: "Aufnahme beginnt …"), type,
         )
+        // geteilte Aufnahmeliste: Start/Ende dieser Aufnahme auch für die anderen Geräte
+        RecShare.start(this)
         // Wecker einer geplanten Aufnahme
         if (intent?.action == ACTION_PLAN) {
-            RecordingPlans.take(this, intent.getLongExtra(EXTRA_ID, 0L))?.let { LiveRecorder.startPlanned(this, it) }
+            val id = intent.getLongExtra(EXTRA_ID, 0L)
+            val plan = RecordingPlans.peek(this, id)
+            if (plan != null && RecShare.enabled(this)) {
+                // erst nachsehen, ob ein anderes Gerät sie auslassen ließ (dort wird weitergeschaut) – übers Netz,
+                // daher im Hintergrund; so lange wach bleiben. Ohne Antwort/ohne Netz: wie geplant aufnehmen.
+                // Der Plan bleibt so lange in der Liste (für die anderen Geräte sichtbar).
+                holdLocks()
+                checking++
+                val app = applicationContext
+                Thread({
+                    val by = runCatching { RecShare.skippedBy(app, plan) }.getOrNull()
+                    handler.post {
+                        checking--
+                        // (null: schon von einem zweiten Wecker übernommen)
+                        RecordingPlans.take(this, id)?.let { p ->
+                            if (by != null) {
+                                Log.i("MyIPTV-Share", "Aufnahme „${p.title}“ ausgelassen – auf „$by“ wird weitergeschaut")
+                                LiveRecorder.skipped(p, by)
+                            } else {
+                                LiveRecorder.startPlanned(this, p)
+                            }
+                        }
+                        afterStart()
+                    }
+                }, "Aufnahme-Start").start()
+                return START_NOT_STICKY
+            }
+            RecordingPlans.take(this, id)?.let { LiveRecorder.startPlanned(this, it) }
         }
-        val r = LiveRecorder.active
-        if (r == null) {
-            stopSelf()
-            return START_NOT_STICKY
+        afterStart()
+        return START_NOT_STICKY
+    }
+
+    /** Läuft (noch) eine Aufnahme: wach halten und Benachrichtigung auffrischen, sonst Dienst beenden */
+    private fun afterStart() {
+        if (LiveRecorder.active == null) {
+            if (checking == 0) stopSelf()
+            return
         }
+        holdLocks()
+        handler.removeCallbacks(updater)
+        handler.post(updater)
+        handler.removeCallbacks(remoteCheck)
+        if (RecShare.enabled(this)) handler.postDelayed(remoteCheck, REMOTE_CHECK_MS)
+    }
+
+    @SuppressLint("WakelockTimeout") // wird beim Ende der Aufnahme freigegeben
+    private fun holdLocks() {
         if (wake == null) {
             wake = (getSystemService(POWER_SERVICE) as PowerManager)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MyIPTV:Aufnahme").apply { acquire() }
@@ -467,13 +549,11 @@ class RecordingService : Service() {
                     .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "MyIPTV:Aufnahme").apply { acquire() }
             }
         }
-        handler.removeCallbacks(updater)
-        handler.post(updater)
-        return START_NOT_STICKY
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(updater)
+        handler.removeCallbacks(remoteCheck)
         runCatching { if (wake?.isHeld == true) wake?.release() }
         runCatching { if (wifi?.isHeld == true) wifi?.release() }
         wake = null
@@ -512,5 +592,7 @@ class RecordingService : Service() {
         const val EXTRA_ID = "id"
         private const val CHANNEL = "recordings"
         private const val NOTIFICATION_ID = 2
+        /** so oft fragt eine laufende Aufnahme nach, ob ein anderes Gerät sie beenden lassen will */
+        private const val REMOTE_CHECK_MS = 30_000L
     }
 }

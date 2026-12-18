@@ -27,6 +27,7 @@ import java.util.concurrent.Executors
  *
  * Übertragen werden nur Xtream-Profile, und zwar nur Einträge ohne Adresse (also ohne Zugangsdaten). Ein Gerät
  * antwortet nur mit Profilen, die der Anfragende selbst auch hat (gleicher Profil-Bezeichner).
+ * Dazu der GitHub-Schlüssel der geteilten Aufnahmeliste ([de.myiptv.tv.ui.RecShare]) – der zuletzt gesetzte gilt.
  */
 object Sync {
     private const val TAG = "MyIPTV-Sync"
@@ -228,6 +229,12 @@ object Sync {
             .put("moved", Store.accountTimes(app, Store.ACCT_MOVED))
             // Code für den Erwachsenen-Ordner (nur als Prüfsumme), der zuletzt gesetzte gilt
             .put("pin", JSONObject().put("h", Store.pinHash(app) ?: "").put("t", Store.pinStamp(app)))
+            // GitHub-Schlüssel der geteilten Aufnahmeliste (RecShare) – einmal eintragen, alle Geräte haben ihn
+            .put(
+                "share",
+                JSONObject().put("k", de.myiptv.tv.ui.RecShare.token(app) ?: "")
+                    .put("t", de.myiptv.tv.ui.RecShare.tokenStamp(app)),
+            )
     }
 
     /**
@@ -330,6 +337,9 @@ object Sync {
         // zuerst die Playlisten selbst – danach gibt es ggf. neue Profile, deren Listen gleich mit abgeglichen werden
         if (mergeAccounts(remote)) handler.post { onProfilesAdded?.invoke() }
         remote.optJSONObject("pin")?.let { Store.applyPin(app, it.optString("h").ifEmpty { null }, it.optLong("t")) }
+        remote.optJSONObject("share")?.let {
+            de.myiptv.tv.ui.RecShare.applySyncedToken(app, it.optString("k").ifEmpty { null }, it.optLong("t"))
+        }
         val profiles = remote.optJSONObject("profiles") ?: return
         var changed = false
         for (p in Store.profiles(app)) {

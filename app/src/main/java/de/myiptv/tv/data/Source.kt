@@ -48,6 +48,12 @@ interface Source {
     suspend fun expiry(): Long? = null
 
     /**
+     * Verbindungen des Zugangs laut Anbieter: (gerade aktiv, höchstens erlaubt) – nur Xtream, null = unbekannt.
+     * Kurze Frist (4 s): wird vor dem Abspielen gefragt.
+     */
+    suspend fun connections(): Pair<Int, Int>? = null
+
+    /**
      * Gesamtliste („Alle“) im Hintergrund auffrischen, falls sie nur aus dem Zwischenspeicher auf dem Gerät kam.
      * Liefert true, wenn neue Daten übernommen wurden.
      */

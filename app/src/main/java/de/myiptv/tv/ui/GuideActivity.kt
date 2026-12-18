@@ -618,6 +618,9 @@ class GuideActivity : AppCompatActivity() {
         }
         source = src
         profile = prof
+        // Aufnahmen der anderen Geräte (Ringe) nachladen – kommt etwas Neues, zeichnet reloadPlans() neu
+        RecShare.start(this)
+        RecShare.refreshAsync(this, 60_000L)
         setContentView(R.layout.activity_guide)
         infoTitle = findViewById(R.id.guideTitle)
         infoTime = findViewById(R.id.guideTime)
@@ -655,21 +658,64 @@ class GuideActivity : AppCompatActivity() {
     /** Adressen aller Fassungen eines Senders – aufgenommen/geplant kann jede davon sein */
     private fun urlsOf(variants: List<StreamItem>): List<String> = variants.map { urlOf(it) }
 
+    /** Aufnahmen der ANDEREN Geräte (geteilte Liste, [RecShare]) – im Raster als Ringe */
+    private var foreignAll: List<RecShare.Entry> = emptyList()
+
+    /** davon die geplanten als „Zugang|Sender|Sendungsbeginn“ */
+    private var foreignPlanKeys: Set<String> = emptySet()
+
     private fun reloadPlans() {
         planKeys = RecordingPlans.plans(this).map { it.url + "|" + it.showStart }.toSet()
+        foreignAll = RecShare.foreign()
+        foreignPlanKeys = foreignAll.filter { !it.running }.map { it.acct + "|" + it.sid + "|" + it.showStart }.toSet()
         if (::rv.isInitialized) refreshAll()
         updateTabDots()
     }
 
-    /** Sendung: [RecDots.REC] wird gerade aufgenommen, [RecDots.PLAN] Aufnahme geplant */
+    /** Sendung: [RecDots.REC] wird gerade aufgenommen, [RecDots.PLAN] Aufnahme geplant (F_… auf anderem Gerät) */
     private fun showState(urls: List<String>, e: EpgEntry): Int {
         var s = 0
         if (urls.any { "$it|${e.startMs}" in planKeys }) s = s or RecDots.PLAN
         val r = LiveRecorder.active
         // nur die aufgenommene Sendung selbst – Vor-/Nachlauf ragt in die Nachbarsendungen, die zählen nicht
         if (r != null && r.url in urls && r.covers(e.startMs, e.endMs) && e.endMs > now) s = s or RecDots.REC
+        if (foreignAll.isNotEmpty()) {
+            for (u in urls) {
+                val k = RecShare.keyOf(u)
+                if ("$k|${e.startMs}" in foreignPlanKeys) s = s or RecDots.F_PLAN
+                if (foreignAll.any {
+                        it.running && it.acct + "|" + it.sid == k && e.endMs > it.showStart && e.startMs < it.showEnd && e.endMs > now
+                    }
+                ) s = s or RecDots.F_REC
+            }
+        }
         return s
     }
+
+    /** Sender: wird auf einem anderen Gerät aufgenommen bzw. ist dort eine Aufnahme geplant? */
+    private fun foreignChannelState(urls: List<String>): Int {
+        if (foreignAll.isEmpty()) return 0
+        var s = 0
+        for (u in urls) {
+            val k = RecShare.keyOf(u)
+            for (f in foreignAll) if (f.acct + "|" + f.sid == k) s = s or (if (f.running) RecDots.F_REC else RecDots.F_PLAN)
+        }
+        return s
+    }
+
+    /** Aufnahme eines anderen Geräts genau für diese Sendung (OK-lang-Menü) */
+    private fun foreignOf(urls: List<String>, e: EpgEntry): RecShare.Entry? {
+        if (foreignAll.isEmpty()) return null
+        val keys = urls.map { RecShare.keyOf(it) }.toSet()
+        return foreignAll.firstOrNull { f ->
+            f.acct + "|" + f.sid in keys &&
+                (if (f.running) e.endMs > f.showStart && e.startMs < f.showEnd else f.showStart == e.startMs)
+        }
+    }
+
+    /** Platz, den die Punkte/Ringe oben rechts in einer Sendung brauchen */
+    private fun dotsRoom(state: Int): Float =
+        if (state == 0) 0f else (16f + (Integer.bitCount(state) - 1) * 13.5f) * density
 
     /** Reiter: Punkte, wenn darin ein Sender aufgenommen wird (rot) bzw. geplant ist (gelb) */
     private fun updateTabDots() {
@@ -714,7 +760,10 @@ class GuideActivity : AppCompatActivity() {
         }
     }
 
-    /** Punkte nebeneinander zeichnen (gelb geplant, rot läuft), rechtsbündig an [right] */
+    /**
+     * Punkte nebeneinander zeichnen (gelb geplant, rot läuft), rechtsbündig an [right]; Aufnahmen eines anderen
+     * Geräts als Ring in derselben Farbe
+     */
     private fun drawDots(canvas: Canvas, paint: Paint, state: Int, right: Float, cy: Float) {
         val r = 4.5f * density
         var x = right - r
@@ -726,7 +775,25 @@ class GuideActivity : AppCompatActivity() {
         if (state and RecDots.PLAN != 0) {
             paint.color = RecDots.YELLOW
             canvas.drawCircle(x, cy, r, paint)
+            x -= 3 * r
         }
+        if (state and (RecDots.F_REC or RecDots.F_PLAN) == 0) return
+        val style = paint.style
+        val width = paint.strokeWidth
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.8f * density
+        val ring = r - paint.strokeWidth / 2
+        if (state and RecDots.F_REC != 0) {
+            paint.color = RecDots.RED
+            canvas.drawCircle(x, cy, ring, paint)
+            x -= 3 * r
+        }
+        if (state and RecDots.F_PLAN != 0) {
+            paint.color = RecDots.YELLOW
+            canvas.drawCircle(x, cy, ring, paint)
+        }
+        paint.style = style
+        paint.strokeWidth = width
     }
 
     override fun onStart() {
@@ -760,6 +827,8 @@ class GuideActivity : AppCompatActivity() {
         val urls = urlsOf(row.variants)
         val plan = urls.firstNotNullOfOrNull { RecordingPlans.find(this, it, e.startMs) }
         val active = LiveRecorder.active?.takeIf { it.url in urls && it.covers(e.startMs, e.endMs) && e.endMs > now }
+        // auf einem anderen Gerät geplant/aufgenommen (Ring): nur Hinweis – ändern geht dort
+        val foreign = foreignOf(urls, e)
         val options = ArrayList<Pair<String, () -> Unit>>()
         when {
             plan != null -> options += "🗑  Geplante Aufnahme löschen" to {
@@ -771,6 +840,12 @@ class GuideActivity : AppCompatActivity() {
                 LiveRecorder.stop()
                 Toast.makeText(this, "⏹ Aufnahme beendet – gespeichert in „Downloads“", Toast.LENGTH_LONG).show()
                 reloadPlans()
+            }
+            foreign != null -> options += (
+                if (foreign.running) "⏺  Wird auf „${foreign.deviceName}“ aufgenommen (bis ${clock(foreign.end)})"
+                else "🕒  Aufnahme auf „${foreign.deviceName}“ geplant"
+                ) to {
+                Toast.makeText(this, "Ändern oder löschen geht nur auf „${foreign.deviceName}“", Toast.LENGTH_LONG).show()
             }
             else -> options += (if (running) "⏺  Jetzt aufnehmen (bis ${clock(e.endMs)})" else "⏺  Aufnahme planen") to {
                 planRecording(row.item, channel, url, e, running)
@@ -1694,7 +1769,8 @@ class GuideActivity : AppCompatActivity() {
             // diesem Tag eine der Übertragungen der Zeile aufgenommen wird bzw. geplant ist (Nutzerwunsch – sonst
             // leuchtete RTL an jedem Tag, weil heute etwas geplant ist)
             val urls = urlsOf(variants.ifEmpty { listOf(it) })
-            val chState = if (hits.isNotEmpty()) hits.fold(0) { s, e -> s or showState(urls, e) } else RecDots.stateOf(context, urls)
+            val chState = if (hits.isNotEmpty()) hits.fold(0) { s, e -> s or showState(urls, e) }
+            else RecDots.stateOf(context, urls) or foreignChannelState(urls)
             if (chState != 0) drawDots(canvas, fill, chState, nameWidth - 4.5f * density, top + 9 * density)
 
             // Sport-Reiter: rechts die Übertragungen dieses Tages als Liste statt des Zeitrasters (Nutzerwunsch)
@@ -1799,7 +1875,7 @@ class GuideActivity : AppCompatActivity() {
                 // oben rechts: rot = wird aufgenommen, gelb = Aufnahme geplant
                 val state = showState(urls, e)
                 if (state != 0) drawDots(canvas, fill, state, right - 4.5f * density, top + 9 * density)
-                val titleRoom = bw - 2 * pad - (if (state != 0) 16 * density else 0f)
+                val titleRoom = bw - 2 * pad - dotsRoom(state)
                 if (titleRoom > 12 * density) {
                     val title = TextUtils.ellipsize(e.title, titlePaint, titleRoom, TextUtils.TruncateAt.END)
                     canvas.drawText(title, 0, title.length, left + pad, top + 26 * density, titlePaint)

@@ -98,6 +98,16 @@ object RecordingPlans {
                     "Dein Zugang erlaubt nur einen Sender gleichzeitig."
             }
         }
+        // Aufnahmen der anderen Geräte (geteilte Liste): derselbe Zugang verträgt auch dort keine zweite
+        RecShare.overlapping(url, start, end)?.let { f ->
+            return if (RecShare.sameShow(f, url, showStart)) {
+                "„${f.title}“ wird schon auf „${f.deviceName}“ aufgenommen."
+            } else {
+                "Überschneidet sich mit der Aufnahme „${f.title}“ auf „${f.deviceName}“ " +
+                    "(${LiveRecorder.timeText(f.start)}–${LiveRecorder.timeText(f.end)} mit Vor- und Nachlauf).\n\n" +
+                    "Dein Zugang erlaubt nur einen Sender gleichzeitig – plane solche Sendungen auf demselben Gerät."
+            }
+        }
         val plan = Plan(System.currentTimeMillis(), channel, title, icon, url, start, end, showStart)
         save(c, list + plan)
         arm(c, plan)
@@ -110,6 +120,9 @@ object RecordingPlans {
         save(c, list - p)
         alarmManager(c).cancel(pending(c, p.id))
     }
+
+    /** Plan ansehen, ohne ihn herauszunehmen (Rückfrage bei den anderen Geräten vor dem Start, [RecShare]) */
+    fun peek(c: Context, id: Long): Plan? = plans(c).firstOrNull { it.id == id }
 
     /** zur Startzeit vom Dienst aufgerufen: Plan aus der Liste nehmen und zurückgeben */
     fun take(c: Context, id: Long): Plan? {
@@ -163,6 +176,10 @@ object RecordingPlans {
 object RecDots {
     const val REC = 1
     const val PLAN = 2
+
+    /** auf einem ANDEREN Gerät (geteilte Liste, [RecShare]): Ring statt Punkt – nur in der Programmübersicht */
+    const val F_REC = 4
+    const val F_PLAN = 8
 
     /** Zustand für einen Sender, der unter diesen Adressen läuft (Fassungen FHD/HD …) */
     fun stateOf(c: Context, urls: Collection<String>): Int {

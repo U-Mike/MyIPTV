@@ -246,6 +246,9 @@ class DownloadService : Service() {
         val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification("Download wird vorbereitet …", 0, 0), type)
         Nas.init(this)
+        // nur ein Stream erlaubt: vor Aufnahmen (eigenen und denen anderer Geräte) anhalten, danach weiter
+        de.myiptv.tv.ui.RecShare.start(this)
+        de.myiptv.tv.ui.RecShare.guard(this)
         synchronized(lock) {
             lastStartId = startId
             if (!running) {
@@ -263,6 +266,8 @@ class DownloadService : Service() {
                 if (next == null) running = false
                 next
             } ?: break
+            // braucht gerade/gleich eine Aufnahme die Verbindung: angehalten, der Wächter setzt ihn danach fort
+            if (runCatching { de.myiptv.tv.ui.RecShare.holdIfNeeded(this, task) }.getOrDefault(false)) continue
             download(task)
         }
         stopSelfResult(lastStartId)

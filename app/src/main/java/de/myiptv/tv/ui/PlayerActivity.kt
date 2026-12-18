@@ -44,9 +44,15 @@ import de.myiptv.tv.data.Session
 import de.myiptv.tv.data.Source
 import de.myiptv.tv.data.Store
 import de.myiptv.tv.data.StreamItem
+import de.myiptv.tv.data.Downloads
+import de.myiptv.tv.data.Titles
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DecimalFormat
 import java.util.Locale
 import kotlin.math.abs
@@ -59,6 +65,20 @@ class PlayerActivity : AppCompatActivity() {
         if (name == WINDOW_SERVICE) Stereo.windowManager(this, super.getSystemService(name)) else super.getSystemService(name)
 
     companion object {
+        // Aufnahmen anderer Geräte (RecShare): so viel vorher fragen, so viel vorher die Wiedergabe beenden
+        private const val SHARE_WARN_MS = 5 * 60_000L
+        private const val SHARE_STOP_BEFORE_MS = 20_000L
+        private const val SHARE_CHECK_MS = 20_000L
+        private const val SHARE_FIRST_CHECK_MS = 4_000L
+        /** während der Wiedergabe höchstens so oft übers Netz nachsehen */
+        private const val SHARE_REFRESH_MS = 2 * 60_000L
+        /** beim Öffnen genügt ein so junger Stand (sonst frisch holen) */
+        private const val SHARE_FRESH_MS = 15_000L
+        /** so lange auf das Ende einer fremden Aufnahme warten (das Gerät schaut alle 30 s nach) */
+        private const val SHARE_STOP_WAIT_MS = 90_000L
+        private const val SHARE_WATCH = "watch"
+        private const val SHARE_RECORD = "record"
+
         // Neuversuche bei Abbrüchen: Live großzügig (Sender hängen oft nur kurz), Filme etwas weniger
         private const val MAX_RETRIES_LIVE = 8
         private const val MAX_RETRIES_VOD = 5
@@ -390,6 +410,7 @@ class PlayerActivity : AppCompatActivity() {
         index = PlayerQueue.index.coerceIn(0, items.size - 1)
         source = Session.source(this)
         profile = Store.activeProfile(this)
+        RecShare.start(this)
         setContentView(R.layout.activity_player)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // 3D-Modus: Player mit TextureView (an gleicher Stelle), damit das Bild je Auge gezeichnet werden kann
@@ -444,7 +465,9 @@ class PlayerActivity : AppCompatActivity() {
         playerView.player = p
         player = p
         LiveRecorder.host = recHost
-        play(index)
+        startChecked(index)
+        // kurz vor Aufnahmen anderer Geräte fragen (weiterschauen oder aufnehmen lassen)
+        handler.postDelayed(shareWatch, SHARE_FIRST_CHECK_MS)
         handler.postDelayed(saver, SAVE_INTERVAL_MS)
         statsLastTime = 0L
         rateBps = -1L
@@ -613,6 +636,15 @@ class PlayerActivity : AppCompatActivity() {
             val url = urlOf(items[i])
             if (url != rec.url && !url.startsWith("file:")) {
                 askEndRecording(rec) { play(i) }
+                return
+            }
+        }
+        // ebenso, wenn ein ANDERES Gerät gerade über diesen Zugang aufnimmt (geteilte Liste, RecShare)
+        val target = urlOf(items[i])
+        if (RecShare.isProviderUrl(target)) {
+            val f = RecShare.runningFor(this, target)
+            if (f != null && f.key !in shareAllowed) {
+                askForeignRunning(f) { play(i) }
                 return
             }
         }
@@ -1312,6 +1344,219 @@ class PlayerActivity : AppCompatActivity() {
             }
             .setOnCancelListener { if (player?.currentMediaItem == null) finish() }
             .showFocused()
+    }
+
+    // ---------------------------------------------------------------- Aufnahmen anderer Geräte (RecShare)
+
+    /** laufende Aufnahmen anderer Geräte, bei denen trotzdem abgespielt wird (Nutzer hat entschieden) */
+    private val shareAllowed = HashSet<String>()
+
+    /** kommende Aufnahmen anderer Geräte, zu denen schon gefragt wurde → Antwort ([SHARE_WATCH]/[SHARE_RECORD], null = keine) */
+    private val shareAsked = HashMap<String, String?>()
+    private var shareDialog: AlertDialog? = null
+    private var shareStop: Runnable? = null
+
+    private val shareWatch = object : Runnable {
+        override fun run() {
+            checkForeignUpcoming()
+            handler.postDelayed(this, SHARE_CHECK_MS)
+        }
+    }
+
+    /**
+     * Beim Öffnen: erst frisch nachsehen, ob ein anderes Gerät gerade über diesen Zugang aufnimmt (dann fragt
+     * [play]). Ist GitHub nicht erreichbar, beim Anbieter nachfragen, ob schon eine Verbindung besteht.
+     */
+    private fun startChecked(i: Int) {
+        val url = urlOf(items[i])
+        if (!RecShare.enabled(this) || !RecShare.isProviderUrl(url) || LiveRecorder.active != null) {
+            play(i)
+            return
+        }
+        progress.visibility = View.VISIBLE
+        lifecycleScope.launch {
+            // höchstens 5 s warten (liest gerade eine andere Seite, wartet das Lesen sonst darauf)
+            val reading = async(Dispatchers.IO) {
+                runCatching { RecShare.refresh(applicationContext, SHARE_FRESH_MS, 4_000) }.getOrDefault(false)
+            }
+            val fresh = kotlinx.coroutines.withTimeoutOrNull(5_000L) { reading.await() } ?: false
+            val busy = !fresh && player != null && providerBusy()
+            if (player == null) return@launch
+            // (beim Start zeigt der Player den Kreis wieder, solange er lädt)
+            progress.visibility = View.GONE
+            if (busy) {
+                askProviderBusy { play(i) }
+                return@launch
+            }
+            play(i)
+        }
+    }
+
+    /** laut Anbieter sind schon alle Verbindungen belegt – und zwar nicht von diesem Gerät */
+    private suspend fun providerBusy(): Boolean {
+        if (LiveRecorder.active != null) return false
+        if (Downloads.tasks.any { it.state == Downloads.State.RUNNING }) return false
+        // eine eben beendete eigene Verbindung zählt beim Anbieter oft noch eine Weile mit
+        if (lastStreamClosed > 0L && SystemClock.elapsedRealtime() - lastStreamClosed < 60_000L) return false
+        val cons = source?.connections() ?: return false
+        Log.i(TAG, "Anbieter: ${cons.first} von ${cons.second} Verbindungen belegt")
+        return cons.first >= maxOf(1, cons.second)
+    }
+
+    private fun askProviderBusy(then: () -> Unit) {
+        AlertDialog.Builder(this)
+            .setTitle("Zugang belegt")
+            .setMessage(
+                "Laut Anbieter wird dein Zugang gerade schon genutzt – vielleicht nimmt ein anderes Gerät auf. " +
+                    "Nachsehen ging nicht (GitHub nicht erreichbar).\n\nAbspielen könnte eine Aufnahme stören.",
+            )
+            .setPositiveButton("Abbrechen") { _, _ -> if (player?.currentMediaItem == null) finish() }
+            .setNegativeButton("Trotzdem abspielen") { _, _ -> then() }
+            .setOnCancelListener { if (player?.currentMediaItem == null) finish() }
+            .showFocused()
+    }
+
+    /** Ein anderes Gerät nimmt gerade auf: nicht abspielen oder die Aufnahme dort beenden lassen */
+    private fun askForeignRunning(f: RecShare.Entry, then: () -> Unit) {
+        AlertDialog.Builder(this)
+            .setTitle("⏺ Aufnahme auf „${f.deviceName}“")
+            .setMessage(
+                "Dort wird gerade „${Titles.clean(f.title)}“ aufgenommen (bis ${LiveRecorder.timeText(f.end)}).\n\n" +
+                    "Dein Zugang erlaubt nur einen Stream – Abspielen würde die Aufnahme stören.",
+            )
+            .setPositiveButton("Abbrechen") { _, _ -> if (player?.currentMediaItem == null) finish() }
+            .setNegativeButton("Aufnahme beenden und schauen") { _, _ -> stopForeignThen(f, then) }
+            .setOnCancelListener { if (player?.currentMediaItem == null) finish() }
+            .showFocused()
+    }
+
+    /**
+     * Das andere Gerät bitten, die Aufnahme zu beenden (Antwort in der geteilten Liste), warten, bis es das getan hat
+     * (es schaut alle 30 s nach; höchstens [SHARE_STOP_WAIT_MS]), dann abspielen.
+     */
+    private fun stopForeignThen(f: RecShare.Entry, then: () -> Unit) {
+        progress.visibility = View.VISIBLE
+        Toast.makeCentered(this, "„${f.deviceName}“ wird gebeten, die Aufnahme zu beenden …", Toast.LENGTH_LONG).show()
+        lifecycleScope.launch {
+            val sent = withContext(Dispatchers.IO) {
+                runCatching { RecShare.answer(applicationContext, f, RecShare.STOP) }.getOrDefault(false)
+            }
+            if (player == null) return@launch
+            if (!sent) {
+                progress.visibility = View.GONE
+                AlertDialog.Builder(this@PlayerActivity)
+                    .setTitle("Bitte kam nicht an")
+                    .setMessage("GitHub ist nicht erreichbar – „${f.deviceName}“ nimmt weiter auf.")
+                    .setPositiveButton("Abbrechen") { _, _ -> if (player?.currentMediaItem == null) finish() }
+                    .setNegativeButton("Trotzdem abspielen") { _, _ ->
+                        shareAllowed += f.key
+                        then()
+                    }
+                    .setOnCancelListener { if (player?.currentMediaItem == null) finish() }
+                    .showFocused()
+                return@launch
+            }
+            val deadline = SystemClock.elapsedRealtime() + SHARE_STOP_WAIT_MS
+            var stopped = false
+            while (SystemClock.elapsedRealtime() < deadline) {
+                delay(5_000L)
+                withContext(Dispatchers.IO) { runCatching { RecShare.refresh(applicationContext, 0L, 4_000) } }
+                if (player == null) return@launch
+                if (!RecShare.stillBusy(f)) {
+                    stopped = true
+                    break
+                }
+            }
+            shareAllowed += f.key
+            Toast.makeCentered(
+                this@PlayerActivity,
+                if (stopped) "⏹ Aufnahme auf „${f.deviceName}“ beendet" else "„${f.deviceName}“ hat nicht geantwortet – spiele trotzdem ab",
+                Toast.LENGTH_LONG,
+            ).show()
+            // der Anbieter gibt die Verbindung erst nach ein paar Sekunden frei
+            delay(3_000L)
+            if (player == null) return@launch
+            then()
+        }
+    }
+
+    /** alle [SHARE_CHECK_MS]: beginnt bald auf einem anderen Gerät eine Aufnahme über denselben Zugang? */
+    private fun checkForeignUpcoming() {
+        if (items.isEmpty() || !RecShare.enabled(this)) return
+        val url = urlOf(current)
+        if (!RecShare.isProviderUrl(url) || !isStreaming()) return
+        // höchstens alle 2 Minuten übers Netz nachsehen
+        RecShare.refreshAsync(this, SHARE_REFRESH_MS)
+        val e = RecShare.upcomingFor(this, url, System.currentTimeMillis() + SHARE_WARN_MS) ?: return
+        if (e.key in shareAsked) return
+        shareAsked[e.key] = null
+        askForeignUpcoming(e)
+        scheduleForeignStop(e)
+    }
+
+    /** Frage vor einer fremden Aufnahme; ohne Antwort hat die Aufnahme Vorrang (Nutzerentscheidung 18.12.2026) */
+    private fun askForeignUpcoming(e: RecShare.Entry) {
+        shareDialog?.dismiss()
+        val d = AlertDialog.Builder(this)
+            .setTitle("⏺ Gleich beginnt eine Aufnahme")
+            .setMessage(
+                "Um ${LiveRecorder.timeText(e.start)} beginnt auf „${e.deviceName}“ die Aufnahme " +
+                    "„${Titles.clean(e.title)}“.\n\nDein Zugang erlaubt nur einen Stream. Ohne Antwort endet die " +
+                    "Wiedergabe kurz vorher, und die Aufnahme beginnt.",
+            )
+            .setPositiveButton("Aufnehmen lassen") { _, _ ->
+                shareAsked[e.key] = SHARE_RECORD
+                Toast.makeCentered(
+                    this, "Die Wiedergabe endet um ${LiveRecorder.timeText(e.start - SHARE_STOP_BEFORE_MS)}", Toast.LENGTH_LONG,
+                ).show()
+            }
+            .setNegativeButton("Weiterschauen, nicht aufnehmen") { _, _ -> keepWatching(e) }
+            .showFocused()
+        // (der Hinweis eines vorigen Dialogs kommt erst nach diesem an – nur den eigenen vergessen)
+        d.setOnDismissListener { if (shareDialog === d) shareDialog = null }
+        shareDialog = d
+    }
+
+    /** Aufnahme auf dem anderen Gerät auslassen lassen und weiterschauen */
+    private fun keepWatching(e: RecShare.Entry) {
+        shareAsked[e.key] = SHARE_WATCH
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { RecShare.answer(applicationContext, e, RecShare.SKIP) }.getOrDefault(false)
+            }
+            if (isFinishing) return@launch
+            if (ok) {
+                Toast.makeText(this@PlayerActivity, "„${e.deviceName}“ lässt die Aufnahme aus", Toast.LENGTH_LONG).show()
+            } else {
+                // kam nicht an: das andere Gerät nimmt wie geplant auf – dann hat die Aufnahme Vorrang
+                shareAsked[e.key] = SHARE_RECORD
+                Toast.makeText(
+                    this@PlayerActivity,
+                    "Antwort kam nicht an (GitHub nicht erreichbar) – die Aufnahme beginnt wie geplant, " +
+                        "die Wiedergabe endet um ${LiveRecorder.timeText(e.start - SHARE_STOP_BEFORE_MS)}",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    /** kurz vor Beginn der fremden Aufnahme die Wiedergabe beenden – außer es wurde „weiterschauen“ gewählt */
+    private fun scheduleForeignStop(e: RecShare.Entry) {
+        shareStop?.let { handler.removeCallbacks(it) }
+        val r = Runnable {
+            shareStop = null
+            if (shareAsked[e.key] == SHARE_WATCH) return@Runnable
+            if (items.isEmpty() || !RecShare.isProviderUrl(urlOf(current)) || !isStreaming()) return@Runnable
+            shareDialog?.dismiss()
+            Toast.makeText(
+                this,
+                "⏺ Auf „${e.deviceName}“ beginnt die Aufnahme „${Titles.clean(e.title)}“ – Wiedergabe beendet (nur ein Stream erlaubt)",
+                Toast.LENGTH_LONG,
+            ).show()
+            finish()
+        }
+        shareStop = r
+        handler.postDelayed(r, (e.start - SHARE_STOP_BEFORE_MS - System.currentTimeMillis()).coerceAtLeast(0L))
     }
 
     /** Menü (▲): Ton, Untertitel, Bildformat, Fernseher. */

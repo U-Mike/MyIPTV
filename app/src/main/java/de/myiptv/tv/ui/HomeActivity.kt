@@ -80,6 +80,7 @@ class HomeActivity : AppCompatActivity() {
         private const val MENU_PLAYER_CLOCK = 8
         private const val MENU_IDLE = 9
         private const val MENU_UPDATE = 10
+        private const val MENU_SHARE = 11
 
         /** Pakete der beiden App-Kacheln: TV-Fassung für Google TV zuerst, dann die Fire-TV-Fassung */
         private val PKG_YOUTUBE = listOf("com.google.android.youtube.tv", "com.amazon.firetv.youtube")
@@ -162,6 +163,9 @@ class HomeActivity : AppCompatActivity() {
         // 3D-Modus für alle danach geöffneten Seiten (Listen, Infoseiten, Player …)
         Stereo.register(application)        // Fire TV ohne Bedienungshilfe (Fire OS 6): Startbildschirm-Ersatz über Nutzungsdaten
         HomeWatchService.startIfNeeded(this)
+        // geplante/laufende Aufnahmen mit den anderen Geräten teilen (GitHub, auch unterwegs) – vor dem Heimnetz-
+        // Abgleich, der den Schlüssel mitbringen kann
+        RecShare.start(this)
         // Favoriten und „Zuletzt“ mit den anderen MyIPTV-Geräten im Heimnetz abgleichen
         de.myiptv.tv.data.Sync.start(this)
         // geplante Aufnahmen: Wecker sicherheitshalber neu stellen
@@ -261,6 +265,14 @@ class HomeActivity : AppCompatActivity() {
             if (t != null && System.currentTimeMillis() - t > AUTO_SYNC_MS) syncLibrary()
         }
         armIdle()
+        // Aufnahmen der anderen Geräte im Hintergrund nachladen; Schlüssel ungültig/abgelaufen: einmal je Start melden
+        RecShare.refreshAsync(this, 2 * 60_000L)
+        RecShare.tokenProblem?.let { problem ->
+            if (!shareProblemShown) {
+                shareProblemShown = true
+                Toast.makeText(this, "☁ Aufnahmen teilen: $problem – Einstellungen → Aufnahmen teilen", Toast.LENGTH_LONG).show()
+            }
+        }
         // zurück aus „Unbekannte Apps installieren“: das angefangene Update fortsetzen, sonst nach Updates fragen
         val pending = pendingUpdate
         if (pending != null) {
@@ -271,6 +283,9 @@ class HomeActivity : AppCompatActivity() {
             autoCheckUpdate()
         }
     }
+
+    /** Problem mit dem GitHub-Schlüssel schon gemeldet (je App-Start einmal) */
+    private var shareProblemShown = false
 
     override fun onPause() {
         de.myiptv.tv.data.Sync.onActiveChanged = null
@@ -737,6 +752,11 @@ class HomeActivity : AppCompatActivity() {
         items += MENU_IDLE to ("🌙  Ruheansicht: " + idleDelayLabel(idleDelay).let { if (it == "nie") "aus" else "nach $it" })
         items += MENU_LOUDNESS to ("🔊  Lautstärke angleichen: " + if (Store.loudnessNormalize(this)) "an" else "aus")
         items += MENU_PLAYER_CLOCK to ("🕒  Uhrzeit bei Wiedergabe: " + if (Store.playerClock(this)) "an" else "aus")
+        items += MENU_SHARE to ("☁  Aufnahmen teilen: " + when {
+            !RecShare.enabled(this) -> "aus"
+            RecShare.tokenProblem != null -> "Schlüssel prüfen"
+            else -> "an"
+        })
         // 3D für die Videobrille nur am Pocket TV (Fire TV: keine Brille)
         if (!fireTv) items += MENU_3D to ("🕶  3D-Ansicht (Brille): " + if (Store.stereo3d(this)) "an" else "aus")
         items += MENU_UPDATE to ("⬆  Nach Updates suchen · Version " + AppUpdate.installedName(this))
@@ -766,6 +786,7 @@ class HomeActivity : AppCompatActivity() {
                         showSettings(MENU_3D)
                     }
                     MENU_UPDATE -> checkUpdateNow()
+                    MENU_SHARE -> shareMenu()
                     else -> if (fireTv) LauncherService.openSystemHome(this) else androidMenu()
                 }
             }
@@ -1130,6 +1151,175 @@ class HomeActivity : AppCompatActivity() {
             }
             .backToSettings(MENU_CODE)
             .show3d()
+    }
+
+    // ---- Aufnahmen teilen (RecShare, seit 18.12.2026) ----
+
+    /**
+     * Aufnahmen mit den anderen Geräten teilen: GitHub-Schlüssel, Name dieses Geräts, Stand. Den Schlüssel braucht
+     * nur ein Gerät – der Heimnetz-Abgleich bringt ihn auf die anderen.
+     */
+    private fun shareMenu(selected: Int = 0) {
+        val on = RecShare.enabled(this)
+        val problem = RecShare.tokenProblem
+        val items = ArrayList<Pair<Int, String>>()
+        items += 0 to ("🔑  GitHub-Schlüssel: " + when {
+            !on -> "fehlt – eintragen …"
+            problem != null -> "$problem – neu eintragen …"
+            else -> "eingetragen – ändern …"
+        })
+        items += 1 to ("📛  Name dieses Geräts: " + RecShare.deviceName(this))
+        if (on) {
+            items += 2 to ("🔄  " + shareStatusLine() + " – jetzt abgleichen")
+            items += 3 to "🗑  Schlüssel entfernen (auf allen Geräten)"
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Aufnahmen teilen")
+            .setItems(items.map { it.second }.toTypedArray()) { _, which ->
+                when (items[which].first) {
+                    0 -> shareTokenForm()
+                    1 -> shareNameForm()
+                    2 -> shareRefreshNow()
+                    3 -> confirmShareRemove()
+                }
+            }
+            .backToSettings(MENU_SHARE)
+            .create()
+        openDialog = dialog
+        dialog.show3d()
+        focusEntry(dialog, items.indexOfFirst { it.first == selected }.coerceAtLeast(0))
+    }
+
+    /** z. B. „Stand 18:02: 1 anderes Gerät, 2 Aufnahmen“ */
+    private fun shareStatusLine(): String {
+        val t = RecShare.lastFetch
+        if (t == 0L) return RecShare.lastError?.let { "Stand: $it" } ?: "noch nicht abgeglichen"
+        val devices = RecShare.deviceCount()
+        val recs = RecShare.foreign().size
+        return "Stand ${LiveRecorder.timeText(t)}: " +
+            (if (devices == 1) "1 anderes Gerät" else "$devices andere Geräte") + ", " +
+            (if (recs == 1) "1 Aufnahme" else "$recs Aufnahmen")
+    }
+
+    private fun shareRefreshNow() {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) { runCatching { RecShare.refresh(this@HomeActivity, 0L) } }
+            if (isFinishing) return@launch
+            shareMenu(2)
+        }
+    }
+
+    /** einzeiliges Eingabefeld mit Überschrift für die kleinen Formulare unten */
+    private fun shareField(box: android.widget.LinearLayout, hint: String, value: String, secret: Boolean): android.widget.EditText {
+        box.addView(TextView(this).apply {
+            text = hint
+            textSize = 13f
+            alpha = 0.7f
+        })
+        val e = android.widget.EditText(this).apply {
+            setText(value)
+            isSingleLine = true
+            // Schlüssel sichtbar (zum Prüfen nach dem Einfügen), aber ohne Vorschläge/Autokorrektur
+            val variation = if (secret) {
+                android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            } else {
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            }
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or variation
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+        }
+        box.addView(e)
+        return e
+    }
+
+    private fun shareBox(): android.widget.LinearLayout {
+        val dp = resources.displayMetrics.density
+        return android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
+        }
+    }
+
+    /** Schlüssel eintragen: Speichern prüft ihn (schreibt gleich die Datei dieses Geräts) */
+    private fun shareTokenForm() {
+        val box = shareBox()
+        box.addView(TextView(this).apply {
+            text = "Fine-grained Token für das private Repo ${RecShare.REPO} (Contents: Read and write). " +
+                "Einmal eintragen genügt – die anderen Geräte übernehmen ihn im Heimnetz."
+            textSize = 13f
+            alpha = 0.85f
+            setPadding(0, 0, 0, (8 * resources.displayMetrics.density).toInt())
+        })
+        val field = shareField(box, "Schlüssel (beginnt mit github_pat_)", "", secret = true)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("GitHub-Schlüssel")
+            .setView(box)
+            .setPositiveButton("Speichern", null)
+            .setOnCancelListener { shareMenu(0) }
+            .create()
+        openDialog = dialog
+        dialog.show3d()
+        val save = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        save.setOnClickListener {
+            val token = field.text.toString().trim()
+            if (token.isEmpty()) {
+                Toast.makeText(this, "Schlüssel eingeben", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            save.isEnabled = false
+            save.text = "Prüfe …"
+            lifecycleScope.launch {
+                val error = withContext(Dispatchers.IO) {
+                    runCatching { RecShare.testAndSave(this@HomeActivity, token) }.getOrElse { "Fehler: ${it.message}" }
+                }
+                if (isFinishing) return@launch
+                save.isEnabled = true
+                save.text = "Speichern"
+                if (error != null) {
+                    Toast.makeText(this@HomeActivity, "GitHub: $error", Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                // an die anderen Geräte im Heimnetz weitergeben
+                de.myiptv.tv.data.Sync.changed()
+                Toast.makeText(this@HomeActivity, "☁ Aufnahmen teilen ist an", Toast.LENGTH_LONG).show()
+                dialog.dismiss()
+                shareMenu(0)
+            }
+        }
+    }
+
+    private fun shareNameForm() {
+        val box = shareBox()
+        val field = shareField(box, "So heißt dieses Gerät in den Hinweisen der anderen", RecShare.deviceName(this), secret = false)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Name dieses Geräts")
+            .setView(box)
+            .setPositiveButton("Speichern") { _, _ ->
+                // leer = wieder der vorgegebene Name
+                RecShare.setDeviceName(this, field.text.toString())
+                shareMenu(1)
+            }
+            .setOnCancelListener { shareMenu(1) }
+            .create()
+        openDialog = dialog
+        dialog.show3d()
+    }
+
+    private fun confirmShareRemove() {
+        AlertDialog.Builder(this)
+            .setTitle("Schlüssel entfernen?")
+            .setMessage(
+                "Aufnahmen teilen wird auf allen Geräten ausgeschaltet. Den Schlüssel selbst löschst du bei GitHub " +
+                    "unter Settings → Developer settings → Fine-grained tokens.",
+            )
+            .setPositiveButton("Entfernen") { _, _ ->
+                RecShare.setToken(this, null)
+                de.myiptv.tv.data.Sync.changed()
+                shareMenu(0)
+            }
+            .setNegativeButton("Abbrechen") { _, _ -> shareMenu(3) }
+            .setOnCancelListener { shareMenu(3) }
+            .showFocused(AlertDialog.BUTTON_NEGATIVE)
     }
 
     /** Zurück in einem Untermenü: einen Schritt zurück ins Hauptmenü der Einstellungen, Fokus auf dem Eintrag */

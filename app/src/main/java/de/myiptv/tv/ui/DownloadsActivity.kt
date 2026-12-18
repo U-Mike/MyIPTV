@@ -74,6 +74,8 @@ class DownloadsActivity : AppCompatActivity() {
         val cat: String = CAT_MOVIE,
         /** Sendungen: Sendezeit (chronologisch sortiert) */
         val time: Long = 0L,
+        /** Aufnahme eines ANDEREN Geräts (geteilte Liste, [RecShare]) – nur zur Info */
+        val foreign: RecShare.Entry? = null,
     ) {
         /** Aufnahme: schon gesehener Anteil 0..1 (Balken wie bei Filmen), null = keiner */
         var progress: Float? = null
@@ -250,6 +252,9 @@ class DownloadsActivity : AppCompatActivity() {
         super.onStart()
         LiveRecorder.addListener(recChanged)
         markRecording()
+        // Aufnahmen der anderen Geräte nachladen (erscheinen unter „TV-Sendungen“ mit Gerätename)
+        RecShare.start(this)
+        RecShare.refreshAsync(this, 60_000L)
         ticker = lifecycleScope.launch {
             while (isActive) {
                 refresh()
@@ -404,9 +409,10 @@ class DownloadsActivity : AppCompatActivity() {
                         Formatter.formatShortFileSize(this, t.done)
                     else if (t.total > 0) "⬇ ${(t.done * 100) / t.total} %"
                     else "⬇ " + Formatter.formatShortFileSize(this, t.done)
-                Downloads.State.PAUSED ->
-                    if (t.total > 0) "⏸ ${(t.done * 100) / t.total} %" else "⏸ " + Formatter.formatShortFileSize(this, t.done)
-                Downloads.State.FAILED -> "Fehler"
+                // vor einer Aufnahme angehalten (läuft danach von selbst weiter)
+                Downloads.State.PAUSED -> if (RecShare.isHeld(t)) "⏸ wartet: Aufnahme"
+                    else if (t.total > 0) "⏸ ${(t.done * 100) / t.total} %" else "⏸ " + Formatter.formatShortFileSize(this, t.done)
+                Downloads.State.FAILED -> if (t.error.startsWith(LiveRecorder.SKIPPED)) "Ausgelassen" else "Fehler"
                 Downloads.State.CANCELLED -> "Abgebrochen"
                 Downloads.State.DONE -> continue // erscheint unten als Datei
             }
@@ -418,6 +424,13 @@ class DownloadsActivity : AppCompatActivity() {
         for (p in RecordingPlans.plans(this)) {
             val badge = "🕒 " + day.format(java.util.Date(p.showStart)) + " " + LiveRecorder.timeText(p.showStart)
             list.add(Row(p.title, badge, p.icon, null, null, p, CAT_REC, p.showStart))
+        }
+        // geplante und laufende Aufnahmen der anderen Geräte, mit Gerätename
+        for (f in RecShare.foreign()) {
+            val badge = (if (f.running) "⏺ bis " + LiveRecorder.timeText(f.end)
+                else "🕒 " + day.format(java.util.Date(f.showStart)) + " " + LiveRecorder.timeText(f.showStart)) +
+                " · " + f.deviceName
+            list.add(Row(f.title, badge, f.icon, null, null, null, CAT_REC, f.showStart, foreign = f))
         }
         for (file in Downloads.files(this)) {
             // gemerkter Originaltitel (mit ? : usw.); ältere Downloads haben nur den Dateinamen
@@ -450,6 +463,19 @@ class DownloadsActivity : AppCompatActivity() {
         val file = row.file
         val task = row.task
         val pos = rows.indexOf(row)
+        row.foreign?.let { f ->
+            val time = java.text.SimpleDateFormat("EEEE, dd.MM., HH:mm", java.util.Locale.GERMANY).format(java.util.Date(f.showStart))
+            AlertDialog.Builder(this)
+                .setTitle(row.title)
+                .setMessage(
+                    (if (f.running) "Wird gerade auf „${f.deviceName}“ aufgenommen (bis ${LiveRecorder.timeText(f.end)})."
+                    else "Auf „${f.deviceName}“ geplant: $time.") +
+                        "\n\nÄndern oder löschen geht nur auf „${f.deviceName}“.",
+                )
+                .setPositiveButton("OK", null)
+                .showFocused()
+            return
+        }
         row.plan?.let { plan ->
             AlertDialog.Builder(this)
                 .setTitle(row.title)
@@ -478,10 +504,12 @@ class DownloadsActivity : AppCompatActivity() {
                         .setNegativeButton("Weiter aufnehmen", null)
                         .showFocused()
                 } else {
-                    // gescheiterte Aufnahme: Eintrag entfernen
+                    // gescheiterte (oder auf Wunsch eines anderen Geräts ausgelassene) Aufnahme: Eintrag entfernen
+                    val why = if (task.error.startsWith(LiveRecorder.SKIPPED)) task.error
+                    else "Aufnahme fehlgeschlagen" + (if (task.error.isNotBlank()) ":\n${task.error}" else "")
                     AlertDialog.Builder(this)
                         .setTitle(row.title)
-                        .setMessage("Aufnahme fehlgeschlagen" + (if (task.error.isNotBlank()) ":\n${task.error}" else "") + "\n\nEintrag entfernen?")
+                        .setMessage("$why\n\nEintrag entfernen?")
                         .setPositiveButton("Entfernen") { _, _ ->
                             Downloads.tasks.remove(task)
                             Thread { Downloads.deletePart(task) }.start() // NAS: Netzzugriff

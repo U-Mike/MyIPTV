@@ -145,6 +145,19 @@ class XtreamSource(private val p: Profile, private val cacheDir: File? = null) :
         if (raw.isEmpty() || raw == "null") 0L else raw.toLongOrNull()?.let { it * 1000L }
     }
 
+    override suspend fun connections(): Pair<Int, Int>? = withContext(Dispatchers.IO) {
+        try {
+            val text = Http.getString(apiUrl(null), timeoutMs = 4000).trim()
+            if (!text.startsWith("{")) return@withContext null
+            val info = JSONObject(text).optJSONObject("user_info") ?: return@withContext null
+            val active = str(info, "active_cons").toIntOrNull() ?: return@withContext null
+            val max = str(info, "max_connections").toIntOrNull() ?: 1
+            active to max
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     override fun streamUrl(item: StreamItem, alt: Boolean): String {
         if (item.url.isNotEmpty()) return if (alt) "" else item.url
         if (item.folder) return ""
