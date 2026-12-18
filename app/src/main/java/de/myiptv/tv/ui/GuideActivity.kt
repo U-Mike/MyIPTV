@@ -86,9 +86,6 @@ class GuideActivity : AppCompatActivity() {
         /** höchstens so viel Zukunft (Kategorie-Reiter) */
         private const val MAX_AHEAD_MS = 24L * 60 * MIN_MS
 
-        /** Sport-Reiter: so weit das Programm reicht */
-        private const val SPORT_AHEAD_MS = 16L * 24 * 60 * MIN_MS
-
         /** so weit voraus braucht die Tabelle das Programm; was danach kommt, bleibt nur bei Sport ([keepFar]) */
         private const val NEAR_MS = 48L * 60 * MIN_MS
 
@@ -491,22 +488,27 @@ class GuideActivity : AppCompatActivity() {
     private sealed class Row {
         /**
          * [variants]: alle Fassungen des Senders (FHD, HD, …), die bevorzugte zuerst – für die Programmdaten.
-         * [start]: nur Sport-Reiter – Beginn der gefundenen Übertragung (ein Sender kann an mehreren Tagen vorkommen).
+         * Sport-Reiter: je Tag und Sender EINE Zeile ([day]); rechts stehen statt des Zeitrasters die gefundenen
+         * Übertragungen dieses Tages als Liste ([hits], nach Beginn), einzeln wählbar (Nutzerwunsch 18.12.2026).
          */
         class Channel(
             val item: StreamItem,
             val queue: List<StreamItem>,
             val queueIndex: Int,
             val variants: List<StreamItem>,
-            val start: Long? = null,
+            val hits: List<EpgEntry> = emptyList(),
+            val day: Long = 0L,
         ) : Row()
 
         /** Sport-Reiter: Überschrift eines Tages über dessen Übertragungen */
         class Day(val title: CharSequence) : Row()
     }
 
-    /** Treffer eines Sport-Reiters: Übertragung ab [start] auf dem Sender mit den Fassungen [variants] */
-    private class Found(val start: Long, val end: Long, val variants: List<StreamItem>)
+    /** Treffer eines Sport-Reiters: die Übertragung [entry] auf dem Sender mit den Fassungen [variants] */
+    private class Found(val entry: EpgEntry, val variants: List<StreamItem>) {
+        val start: Long get() = entry.startMs
+        val end: Long get() = entry.endMs
+    }
 
     private lateinit var source: Source
     private lateinit var profile: Profile
@@ -685,10 +687,12 @@ class GuideActivity : AppCompatActivity() {
                     val sport = sportTabs[k]
                     for (row in sport.rows) {
                         if (row !is Row.Channel) continue
-                        val start = row.start ?: continue
                         val urls = urlsOf(row.variants)
-                        if (urls.any { "$it|$start" in planKeys }) s = s or RecDots.PLAN
-                        if (rec != null && rec.url in urls && rec.covers(start, start + 60_000L)) s = s or RecDots.REC
+                        for (h in row.hits) {
+                            val start = h.startMs
+                            if (urls.any { "$it|$start" in planKeys }) s = s or RecDots.PLAN
+                            if (rec != null && rec.url in urls && rec.covers(start, start + 60_000L)) s = s or RecDots.REC
+                        }
                     }
                 } else {
                     // Kategorie: nur Sender, die wirklich in dieser Kategorie stehen – die Fassungen aus anderen
@@ -737,7 +741,9 @@ class GuideActivity : AppCompatActivity() {
     /** OK lang auf einer Sendung: aufnehmen (jetzt oder geplant), geplante löschen, laufende beenden */
     private fun recordMenu(pos: Int) {
         val row = rows.getOrNull(pos) as? Row.Channel ?: return
-        val e = epg[row.item.id]?.firstOrNull { cursor >= it.startMs && cursor < it.endMs }
+        // Sport-Reiter: die gewählte Übertragung der Liste, sonst die Sendung zur gewählten Zeit
+        val e = if (row.hits.isNotEmpty()) selectedHit(row)
+        else epg[row.item.id]?.firstOrNull { cursor >= it.startMs && cursor < it.endMs }
         if (e == null) {
             Toast.makeText(this, "Keine Sendung gewählt – für diesen Zeitpunkt gibt es keine Programmdaten", Toast.LENGTH_LONG).show()
             return
@@ -1206,7 +1212,7 @@ class GuideActivity : AppCompatActivity() {
                 if (showRank(name) >= showRank(old.variants.first().name)) continue
                 s.found.remove(old)
             }
-            val f = Found(start, hit.endMs, variants)
+            val f = Found(hit, variants)
             s.keys[key] = f
             s.found += f
         }
@@ -1220,15 +1226,16 @@ class GuideActivity : AppCompatActivity() {
         @SuppressLint("NotifyDataSetChanged")
         adapter.notifyDataSetChanged()
         if (focused != null && s.rows.isNotEmpty()) {
-            val i = s.rows.indexOfFirst { it is Row.Channel && it.item.id == focused.item.id && it.start == focused.start }
-            focusRow(if (i >= 0) i else focusedPos.coerceIn(0, s.rows.lastIndex))
+            // dieselbe Zeile (Sender + Tag) behält den Fokus und die gewählte Übertragung
+            val i = s.rows.indexOfFirst { it is Row.Channel && it.item.id == focused.item.id && it.day == focused.day }
+            focusRow(if (i >= 0) i else focusedPos.coerceIn(0, s.rows.lastIndex), keepHit = true)
         }
         updateStatus(s)
     }
 
     /**
-     * Zeilen eines Sport-Reiters: je Tag eine Überschrift, darunter seine Übertragungen nach Beginn. Was gerade
-     * läuft, zählt zu heute.
+     * Zeilen eines Sport-Reiters: je Tag eine Überschrift, darunter je Sender EINE Zeile mit seinen Übertragungen
+     * dieses Tages (nach Beginn); die Sender nach ihrer ersten Übertragung. Was gerade läuft, zählt zu heute.
      */
     private fun rebuildRows(s: SportTab) {
         // Player: Sender ▲▼ wechselt durch die gefundenen Sender, jeden nur einmal
@@ -1238,9 +1245,11 @@ class GuideActivity : AppCompatActivity() {
         val out = ArrayList<Row>(s.found.size + byDay.size)
         for ((day, list) in byDay) {
             out += Row.Day(dayTitle(day, list.size))
-            for (f in list) {
-                val item = f.variants.first()
-                out += Row.Channel(item, queue, queue.indexOfFirst { it.id == item.id }, f.variants, f.start)
+            // je Sender eine Zeile; Reihenfolge nach der ersten Übertragung (list ist nach Beginn sortiert)
+            for ((_, same) in list.groupBy { it.variants.first().id }) {
+                val item = same.first().variants.first()
+                val hits = same.map { it.entry }.sortedBy { it.startMs }
+                out += Row.Channel(item, queue, queue.indexOfFirst { it.id == item.id }, same.first().variants, hits, day)
             }
         }
         s.rows = out
@@ -1340,13 +1349,32 @@ class GuideActivity : AppCompatActivity() {
         return rv.getChildAdapterPosition(f)
     }
 
-    private fun focusRow(target: Int) {
-        // Tages-Überschrift (Sport-Reiter): die erste Zeile darunter
+    /** Sport-Reiter: Beginn der gewählten Übertragung in der Zeile mit dem Fokus (◄ ► wechseln) */
+    private var selectedStart = 0L
+
+    /** gewählte Übertragung einer Sport-Zeile (die erste, wenn die gewählte nicht in dieser Zeile steht) */
+    private fun selectedHit(row: Row.Channel): EpgEntry? =
+        row.hits.firstOrNull { it.startMs == selectedStart } ?: row.hits.firstOrNull()
+
+    /** Sport-Zeile: ◄ ► wählt die vorige bzw. nächste Übertragung der Liste */
+    private fun moveHit(row: Row.Channel, forward: Boolean) {
+        val i = row.hits.indexOf(selectedHit(row))
+        val j = (i + if (forward) 1 else -1).coerceIn(0, row.hits.lastIndex)
+        selectedStart = row.hits[j].startMs
+        refreshAll()
+    }
+
+    /**
+     * Zeile [target] in den Fokus (Tages-Überschrift: die Zeile darunter). Sport-Reiter: gewählt ist die erste
+     * Übertragung der Zeile – [keepHit]: beim Neuaufbau der Liste bleibt die bisher gewählte.
+     */
+    private fun focusRow(target: Int, keepHit: Boolean = false) {
         var pos = target
         while (pos in rows.indices && rows[pos] !is Row.Channel) pos++
         if (pos !in rows.indices) return
-        // Sport-Reiter: Auswahl gleich auf die Übertragung dieser Zeile setzen
-        if (currentSport != null) (rows[pos] as? Row.Channel)?.start?.let { setCursor(max(it, now)) }
+        (rows[pos] as? Row.Channel)?.hits?.let { hits ->
+            if (hits.isNotEmpty() && (!keepHit || hits.none { it.startMs == selectedStart })) selectedStart = hits.first().startMs
+        }
         val lm = rv.layoutManager as LinearLayoutManager
         // Tages-Überschrift darüber, die oben aus dem Bild ragt (beim Hochgehen): mit ins Bild holen, damit man
         // sieht, zu welchem Tag die Zeile gehört
@@ -1400,7 +1428,10 @@ class GuideActivity : AppCompatActivity() {
                 return true
             }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                moveCursor(entriesAt(pos), event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
+                val forward = event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                val row = rows[pos] as? Row.Channel
+                // Sport-Reiter: durch die Liste der Übertragungen, sonst durch das Programm
+                if (row != null && row.hits.isNotEmpty()) moveHit(row, forward) else moveCursor(entriesAt(pos), forward)
                 return true
             }
             KeyEvent.KEYCODE_MEDIA_RECORD -> {
@@ -1418,19 +1449,6 @@ class GuideActivity : AppCompatActivity() {
             .smoothScrollTo(max(0, t.left - (40 * density).toInt()), 0)
     }
 
-    /** so weit darf die Auswahl in die Zukunft: Kategorien bis morgen, Sport-Reiter so weit das Programm reicht */
-    private fun aheadLimit(): Long = now + if (currentSport != null) SPORT_AHEAD_MS else MAX_AHEAD_MS
-
-    /**
-     * Auswahl auf die Übertragung ab [t] setzen (Sport-Reiter). Das Zeitfenster beginnt eine halbe Stunde davor,
-     * damit sie ganz zu sehen ist – auch wenn sie Tage voraus liegt.
-     */
-    private fun setCursor(t: Long) {
-        cursor = t.coerceIn(now, aheadLimit())
-        windowStart = max(floorStep(now), floorStep(cursor) - STEP_MS)
-        refreshAll()
-    }
-
     /** ◄ ►: zur vorigen bzw. nächsten Sendung dieses Senders; ohne Programmdaten in halben Stunden */
     private fun moveCursor(list: List<EpgEntry>, forward: Boolean) {
         val current = list.firstOrNull { cursor >= it.startMs && cursor < it.endMs }
@@ -1442,7 +1460,7 @@ class GuideActivity : AppCompatActivity() {
                 ?: if (current == null) cursor - STEP_MS else cursor
         }
         // vorbei ist vorbei: links endet die Auswahl bei der laufenden Sendung
-        cursor = cursor.coerceIn(now, aheadLimit())
+        cursor = cursor.coerceIn(now, now + MAX_AHEAD_MS)
         // Zeitfenster mitführen
         while (cursor < windowStart) windowStart -= STEP_MS
         while (cursor >= windowEnd - STEP_MS / 2) windowStart += STEP_MS
@@ -1462,7 +1480,8 @@ class GuideActivity : AppCompatActivity() {
         val row = rows.getOrNull(pos) as? Row.Channel ?: return
         val channel = row.item.displayName
         val list = epg[row.item.id]
-        val e = list?.firstOrNull { cursor >= it.startMs && cursor < it.endMs }
+        // Sport-Reiter: die gewählte Übertragung der Liste, sonst die Sendung zur gewählten Zeit
+        val e = if (row.hits.isNotEmpty()) selectedHit(row) else list?.firstOrNull { cursor >= it.startMs && cursor < it.endMs }
         when {
             e != null -> {
                 infoTitle.text = e.title
@@ -1589,7 +1608,7 @@ class GuideActivity : AppCompatActivity() {
                     val v = holder.itemView as RowView
                     v.item = row.item
                     v.variants = row.variants
-                    v.start = row.start
+                    v.hits = row.hits
                     v.setOnClickListener { play(holder.bindingAdapterPosition) }
                     // OK lang: Sendung aufnehmen / Aufnahme planen
                     v.setOnLongClickListener {
@@ -1610,9 +1629,14 @@ class GuideActivity : AppCompatActivity() {
         /** alle Fassungen des Senders (für die Aufnahme-Punkte) */
         var variants: List<StreamItem> = emptyList()
 
-        /** Sport-Reiter: Beginn der gefundenen Übertragung dieser Zeile (sonst null) */
-        var start: Long? = null
+        /** Sport-Reiter: die Übertragungen dieser Zeile (ein Tag, ein Sender), sonst leer */
+        var hits: List<EpgEntry> = emptyList()
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val arrowPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFB8C2D0.toInt()
+            textSize = 22 * density
+            textAlign = Paint.Align.CENTER
+        }
         private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 2 * density
@@ -1672,29 +1696,15 @@ class GuideActivity : AppCompatActivity() {
             val chState = RecDots.stateOf(context, urls)
             if (chState != 0) drawDots(canvas, fill, chState, nameWidth - 4.5f * density, top + 9 * density)
 
+            // Sport-Reiter: rechts die Übertragungen dieses Tages als Liste statt des Zeitrasters (Nutzerwunsch)
+            if (hits.isNotEmpty()) {
+                drawHits(canvas, w, top, bottom, radius, focused, urls)
+                return
+            }
+
             // Sendungen
             val list = epg[it.id]
             val x0 = nameWidth + gap
-            // Sport-Reiter: liegt die gefundene Übertragung außerhalb des Zeitfensters (anderer Tag, andere Uhrzeit),
-            // steht sie als eigenes Kästchen mit Tag und Uhrzeit da – sonst zeigte die Zeile irgendein anderes
-            // Programm. Die gewählte Zeile bleibt im Raster (dort wandert man mit ◄ ►).
-            // genau diese Übertragung – oder (vom Hauptsender übernommen, dort anders geschnitten) die zu der Zeit laufende
-            val match = start?.let { st ->
-                list?.firstOrNull { e -> e.startMs == st } ?: list?.firstOrNull { e -> e.startMs <= st && e.endMs > st }
-            }
-            if (match != null && !focused && (match.endMs <= windowStart || match.startMs >= windowEnd)) {
-                r.set(x0, top, w.toFloat(), bottom)
-                fill.color = if (now >= match.startMs && now < match.endMs) 0x662F80ED else 0x1FFFFFFF
-                canvas.drawRoundRect(r, radius, radius, fill)
-                val state = showState(urls, match)
-                if (state != 0) drawDots(canvas, fill, state, w - 4.5f * density, top + 9 * density)
-                val pad = 10 * density
-                val title = TextUtils.ellipsize(match.title, titlePaint, w - x0 - 2 * pad, TextUtils.TruncateAt.END)
-                canvas.drawText(title, 0, title.length, x0 + pad, top + 26 * density, titlePaint)
-                val time = dayLabel(match.startMs) + ", " + clock(match.startMs) + " – " + clock(match.endMs)
-                canvas.drawText(time, x0 + pad, bottom - 8 * density, smallPaint)
-                return
-            }
             if (list.isNullOrEmpty() || list.none { e -> e.endMs > windowStart && e.startMs < windowEnd }) {
                 r.set(x0, top, w.toFloat(), bottom)
                 fill.color = if (focused) 0x40FFFFFF else 0x1AFFFFFF
@@ -1745,6 +1755,60 @@ class GuideActivity : AppCompatActivity() {
             drawNowLine(canvas, w, top, bottom)
         }
 
+        /**
+         * Sport-Reiter: die Übertragungen nebeneinander – Titel, darunter „19:00 – 22:00“; die gewählte (◄ ►) ist
+         * hervorgehoben. Passen nicht alle hin, rückt der Ausschnitt mit der Auswahl, Pfeile zeigen weitere an.
+         */
+        private fun drawHits(canvas: Canvas, w: Int, top: Float, bottom: Float, radius: Float, focused: Boolean, urls: List<String>) {
+            val n = hits.size
+            var x0 = nameWidth + gap
+            var area = w - x0
+            val minW = 180 * density
+            val fit = max(1, ((area + gap) / (minW + gap)).toInt())
+            val shown = min(n, fit)
+            val sel = if (focused) hits.indexOfFirst { it.startMs == selectedStart }.coerceAtLeast(0) else -1
+            var first = 0
+            if (n > shown) {
+                // Platz für die Pfeile links und rechts
+                val arrow = 18 * density
+                x0 += arrow
+                area -= 2 * arrow
+                first = (max(sel, 0) - shown / 2).coerceIn(0, n - shown)
+                val cy = (top + bottom) / 2 + arrowPaint.textSize / 3
+                if (first > 0) canvas.drawText("‹", x0 - arrow / 2, cy, arrowPaint)
+                if (first + shown < n) canvas.drawText("›", x0 + area + arrow / 2, cy, arrowPaint)
+            }
+            val bw = (area - (shown - 1) * gap) / shown
+            val pad = 8 * density
+            for (k in 0 until shown) {
+                val e = hits[first + k]
+                val left = x0 + k * (bw + gap)
+                val right = left + bw
+                r.set(left, top, right, bottom)
+                val running = now >= e.startMs && now < e.endMs
+                val selected = first + k == sel
+                fill.color = when {
+                    selected -> 0xFF2F80ED.toInt()
+                    running -> if (focused) 0x992F80ED.toInt() else 0x662F80ED
+                    focused -> 0x40FFFFFF
+                    else -> 0x1FFFFFFF
+                }
+                canvas.drawRoundRect(r, radius, radius, fill)
+                if (selected) canvas.drawRoundRect(r, radius, radius, stroke)
+                // oben rechts: rot = wird aufgenommen, gelb = Aufnahme geplant
+                val state = showState(urls, e)
+                if (state != 0) drawDots(canvas, fill, state, right - 4.5f * density, top + 9 * density)
+                val titleRoom = bw - 2 * pad - (if (state != 0) 16 * density else 0f)
+                if (titleRoom > 12 * density) {
+                    val title = TextUtils.ellipsize(e.title, titlePaint, titleRoom, TextUtils.TruncateAt.END)
+                    canvas.drawText(title, 0, title.length, left + pad, top + 26 * density, titlePaint)
+                    val time = clock(e.startMs) + " – " + clock(e.endMs) + if (running) "  ·  läuft" else ""
+                    val t2 = TextUtils.ellipsize(time, smallPaint, bw - 2 * pad, TextUtils.TruncateAt.END)
+                    canvas.drawText(t2, 0, t2.length, left + pad, bottom - 8 * density, smallPaint)
+                }
+            }
+        }
+
         /** aktuelle Uhrzeit als rote Linie */
         private fun drawNowLine(canvas: Canvas, w: Int, top: Float, bottom: Float) {
             if (now !in windowStart until windowEnd) return
@@ -1766,9 +1830,16 @@ class GuideActivity : AppCompatActivity() {
         override fun onDraw(canvas: Canvas) {
             val w = width
             val h = height.toFloat()
+            // Sport-Reiter: kein Zeitraster, die Übertragungen stehen als Liste je Sender – hier die Bedienung
+            if (currentSport != null) {
+                paint.typeface = Typeface.DEFAULT
+                val hint = "◄ ► Übertragung wählen  ·  OK ansehen  ·  OK lang: aufnehmen"
+                canvas.drawText(hint, nameWidth + gap + 8 * density, h - 9 * density, paint)
+                return
+            }
             paint.typeface = Typeface.DEFAULT_BOLD
             tmpDate.time = windowStart
-            // „Heute, Do 18.12.“ / „Morgen, Fr 19.12.“ / weiter voraus (Sport-Reiter) nur „Sa 20.12.“
+            // „Heute, Do 18.12.“ / „Morgen, Fr 19.12.“ / weiter voraus nur „Sa 20.12.“
             val date = dayFmt.format(tmpDate)
             val rel = dayLabel(windowStart)
             val day = if (rel == "heute" || rel == "morgen") rel.replaceFirstChar { it.uppercase() } + ", " + date else date
