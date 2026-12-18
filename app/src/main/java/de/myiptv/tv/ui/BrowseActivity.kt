@@ -1264,12 +1264,15 @@ class BrowseActivity : AppCompatActivity() {
         focusItemsOnLoad = false // zurück in den Kategorien: nicht mehr in die Liste springen
         if (cat.id == CAT_ADULT || cat.id == CAT_BACK) return
         if (!search.text.isNullOrEmpty()) return
+        // graue Auswahl-Markierung sofort mit dem Fokus mitnehmen (liegt dann unter dem blauen Fokus) – vorher blieb
+        // sie beim Blättern an der zuletzt geladenen Kategorie stehen, bis die neue nach 250 ms geladen war
+        // (Nutzerhinweis 18.12.2026). Der Inhalt lädt weiter erst, wenn der Fokus kurz stehen bleibt.
+        catAdapter.markSelected(cat)
         if (cat.id == currentCat?.id) return
         pendingFocusCat = cat
         catFocusJob = lifecycleScope.launch {
             delay(250.milliseconds)
             pendingFocusCat = null
-            catAdapter.markSelected(cat)
             selectCategory(cat)
         }
     }
