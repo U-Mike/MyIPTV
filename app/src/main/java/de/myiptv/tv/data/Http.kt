@@ -1,0 +1,62 @@
+package de.myiptv.tv.data
+
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+class HttpStatusException(val code: Int) : IOException("Server antwortet mit HTTP $code")
+
+object Http {
+    const val UA = "MyIPTV/1.0 (Android TV)"
+    private const val MAX_REDIRECTS = 5
+    private val REDIRECT_CODES = 300..399
+
+    /** Öffnet eine GET-Verbindung und folgt Weiterleitungen (auch http <-> https). */
+    fun open(start: String, headers: Map<String, String> = emptyMap()): HttpURLConnection {
+        var url = start
+        repeat(MAX_REDIRECTS + 1) {
+            val c = URL(url).openConnection() as HttpURLConnection
+            c.connectTimeout = 15000
+            c.readTimeout = 60000
+            c.instanceFollowRedirects = false
+            c.setRequestProperty("User-Agent", UA)
+            for ((k, v) in headers) c.setRequestProperty(k, v)
+            val code = c.responseCode
+            if (code in REDIRECT_CODES) {
+                val loc = c.getHeaderField("Location")
+                c.disconnect()
+                if (loc.isNullOrBlank()) throw IOException("Weiterleitung ohne Ziel")
+                url = URL(URL(url), loc).toString()
+                return@repeat
+            }
+            if (code !in 200..299) {
+                c.disconnect()
+                throw HttpStatusException(code)
+            }
+            return c
+        }
+        throw IOException("Zu viele Weiterleitungen")
+    }
+
+    fun getString(url: String): String {
+        val c = open(url)
+        return try {
+            c.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    fun download(url: String, target: File) {
+        val tmp = File(target.parentFile, target.name + ".tmp")
+        val c = open(url)
+        try {
+            c.inputStream.use { input -> tmp.outputStream().use { out -> input.copyTo(out) } }
+        } finally {
+            c.disconnect()
+        }
+        if (target.exists()) target.delete()
+        if (!tmp.renameTo(target)) throw IOException("Playlist konnte nicht gespeichert werden")
+    }
+}

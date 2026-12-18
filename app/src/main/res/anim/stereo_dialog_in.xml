@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 3D-Modus: Menüs werden schon vor dem Anzeigen als 3D gebaut (show3d) – nur kurz einblenden -->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="120"
+    android:fillBefore="true"
+    android:fromAlpha="0"
+    android:toAlpha="1" />

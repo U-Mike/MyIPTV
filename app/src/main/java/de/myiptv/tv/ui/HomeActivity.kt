@@ -1,0 +1,1138 @@
+package de.myiptv.tv.ui
+
+import android.content.Intent
+import android.graphics.LinearGradient
+import android.graphics.Shader
+import android.annotation.SuppressLint
+import android.os.Bundle
+import android.text.format.Formatter
+import java.io.File
+import android.view.KeyEvent
+import android.view.View
+import android.widget.TextView
+import de.myiptv.tv.ui.GlassToast as Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.doOnLayout
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
+import android.view.animation.LinearInterpolator
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.seconds
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
+import de.myiptv.tv.R
+import de.myiptv.tv.data.Kind
+import de.myiptv.tv.data.Nas
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import de.myiptv.tv.data.Profile
+import de.myiptv.tv.data.Session
+import de.myiptv.tv.data.Store
+import de.myiptv.tv.data.WeatherService
+
+class HomeActivity : AppCompatActivity() {
+    override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(ScreenCompat.wrap(newBase))
+    // 3D-Modus: Dialoge dieser Seite doppelt zeichnen
+    override fun getSystemService(name: String): Any? =
+        if (name == WINDOW_SERVICE) Stereo.windowManager(this, super.getSystemService(name)) else super.getSystemService(name)
+
+    companion object {
+        private const val BACKUP_NAME = "MyIPTV-Sicherung.json"
+        private const val EXTRA_RELOAD = "reload_library"
+        /** Playliste automatisch aktualisieren, wenn sie beim Öffnen älter ist als das */
+        private const val AUTO_SYNC_MS = 6L * 60 * 60 * 1000
+
+        /** Ruheansicht nach so langer Untätigkeit: Vorgabe und Auswahl in den Einstellungen (0 = nie), je Gerät */
+        private const val IDLE_MS = 30_000L
+        private val IDLE_CHOICES = longArrayOf(
+            30_000L, 60_000L, 2 * 60_000L, 5 * 60_000L, 10 * 60_000L, 15 * 60_000L, 30 * 60_000L, 0L,
+        )
+        /** Dauer: Ausblenden/Uhr in die Mitte gleiten bzw. langsames Wiederherstellen */
+        private const val IDLE_IN_MS = 1800L
+        private const val IDLE_OUT_MS = 1200L
+        /** Unterkante der Ruhe-Uhr als Anteil der Bildhöhe (knapp über dem Horizont) */
+        private const val IDLE_HORIZON = 0.47f
+        private const val IDLE_CLOCK_ALPHA = 0.9f
+        /** Helligkeitsstufen der Ruhe-Uhr über ▲/▼ (0 = unsichtbar) */
+        private const val IDLE_LEVELS = 10
+        /** nach dem Neuaufbau gleich das Einstellungsmenü mit diesem Eintrag im Fokus öffnen */
+        private const val EXTRA_SETTINGS = "open_settings"
+
+        // Einträge des Einstellungsmenüs
+        private const val MENU_CODE = 0
+        private const val MENU_BACKUP = 1
+        private const val MENU_STORAGE = 2
+        private const val MENU_PROFILE = 3
+        private const val MENU_SEASON = 4
+        private const val MENU_ANDROID = 5
+        private const val MENU_3D = 6
+        private const val MENU_LOUDNESS = 7
+        private const val MENU_PLAYER_CLOCK = 8
+        private const val MENU_IDLE = 9
+
+        /** Pakete der beiden App-Kacheln: TV-Fassung für Google TV zuerst, dann die Fire-TV-Fassung */
+        private val PKG_YOUTUBE = listOf("com.google.android.youtube.tv", "com.amazon.firetv.youtube")
+        // Fire TV: die neue Prime-App („firebat“) hat keinen normalen Starteintrag – direkt ihre Start-Activity
+        // aufrufen wie der Amazon-Startbildschirm; die alte App (avod) nur noch als Notlösung
+        private val PKG_PRIME = listOf(
+            "com.amazon.amazonvideo.livingroom",
+            "com.amazon.firebat/com.amazon.pyrocore.IgnitionActivity",
+            // Fire TV Stick 4K (Fire OS 6): dieselbe App, dort mit normalem Starteintrag
+            "com.amazon.firebat",
+            "com.amazon.avod/com.amazon.avod.client.activity.FireTvHomeScreenActivity",
+        )
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // 3D-Modus: Menüs mit verzögertem Einblenden (kein flaches Aufblitzen) – VOR dem Aufbau setzen, sonst
+        // greift es bei den Einstellungen nicht sicher
+        if (Stereo.enabled(this)) setTheme(R.style.AppTheme_Stereo)
+        super.onCreate(savedInstanceState)
+        val profile = Store.activeProfile(this)
+        if (profile == null) {
+            startActivity(Intent(this, LoginActivity::class.java))
+            finish()
+            return
+        }
+        setContentView(R.layout.activity_home)
+        findViewById<SkyView>(R.id.sky).showLines = idlePrefs.getBoolean("lines", true)
+        showProfileLabel(profile)
+        // Ruhe-Uhr/Temperatur gleich fertig gestalten: erst beim Einblenden gesetzte Polster änderten die Höhe
+        // NACH dem Messen – die Uhr stand dann beim ersten Mal tiefer bzw. die Temperatur sprang
+        styleIdleClock()
+        findViewById<View>(R.id.idleClockBox).addOnLayoutChangeListener { v, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop) placeIdleClock(v)
+        }
+        findViewById<View>(R.id.root).addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop) placeIdleClock(findViewById(R.id.idleClockBox))
+        }
+
+        findViewById<View>(R.id.btnLive).setOnClickListener { open(Kind.LIVE.name) }
+        findViewById<View>(R.id.btnMovies).setOnClickListener { open(Kind.MOVIE.name) }
+        findViewById<View>(R.id.btnSeries).setOnClickListener { open(Kind.SERIES.name) }
+        findViewById<View>(R.id.btnFav).setOnClickListener { open(BrowseActivity.MODE_FAV) }
+        findViewById<View>(R.id.btnDownloads).setOnClickListener {
+            startActivity(Intent(this, DownloadsActivity::class.java))
+        }
+        // Temperatur oben rechts (► von „Downloads“): OK öffnet die Wetterseite
+        findViewById<View>(R.id.weather).setOnClickListener {
+            startActivity(Intent(this, WeatherActivity::class.java))
+        }
+        setupAppTile(R.id.btnYoutube, PKG_YOUTUBE, "YouTube")
+        setupAppTile(R.id.btnPrime, PKG_PRIME, "Prime Video")
+        findViewById<View>(R.id.btnSettings).setOnClickListener { showSettings() }
+        syncLabel = findViewById(R.id.syncLabel)
+        btnSync = findViewById(R.id.btnSync)
+        syncIcon = findViewById(R.id.syncIcon)
+        btnSync.setOnClickListener { syncLibrary() }
+        // Stand der Bibliothek anzeigen und jede halbe Minute auffrischen („vor 5 Min.“)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                // zurück auf der Startseite: Favoriten/„Zuletzt“ mit den anderen Geräten abgleichen
+                de.myiptv.tv.data.Sync.syncNow()
+                while (true) {
+                    if (syncJob?.isActive != true) updateSyncLabel()
+                    updateWeather()
+                    delay(30.seconds)
+                }
+            }
+        }
+        // Statuszeile oben rechts (Akku, WLAN) alle 5 s auffrischen, solange die Startseite vorn ist
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    updateStatusBar()
+                    delay(5.seconds)
+                }
+            }
+        }
+        setupSky()
+        applyStereo()
+        // 3D-Modus für alle danach geöffneten Seiten (Listen, Infoseiten, Player …)
+        Stereo.register(application)        // Fire TV ohne Bedienungshilfe (Fire OS 6): Startbildschirm-Ersatz über Nutzungsdaten
+        HomeWatchService.startIfNeeded(this)
+        // Favoriten und „Zuletzt“ mit den anderen MyIPTV-Geräten im Heimnetz abgleichen
+        de.myiptv.tv.data.Sync.start(this)
+        // geplante Aufnahmen: Wecker sicherheitshalber neu stellen
+        RecordingPlans.rearmAll(this)
+        // Uhr und Temperatur als „Glas“; vor hellem Himmel dunkel, vor dunklem hell
+        styleClock(lightSky = false)
+        findViewById<SkyView>(R.id.sky).onBrightness = { light -> styleClock(lightSky = light) }
+        findViewById<View>(R.id.btnLive).requestFocus()
+        // nach einem Profilwechsel: das Neuladen hat schon die Profil-Ansicht gestartet – läuft es noch,
+        // hier mit drehenden Pfeilen darauf warten (nicht ein zweites Mal laden)
+        intent.removeExtra(EXTRA_RELOAD)
+        if (intent.hasExtra(EXTRA_SETTINGS)) {
+            val entry = intent.getIntExtra(EXTRA_SETTINGS, MENU_CODE)
+            intent.removeExtra(EXTRA_SETTINGS)
+            showSettings(entry)
+        }
+
+        // Zurück auf dem Startbildschirm: keine Beenden-Frage mehr, der Fokus springt nur auf Live-TV
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                // MyIPTV ist der Startbildschirm des Pocket TV – es gibt nichts zu beenden, Zurück bleibt hier
+                findViewById<View>(R.id.btnLive).requestFocus()
+            }
+        })
+    }
+
+    /** zuletzt unten links angezeigtes Profil – weicht das aktive davon ab, wird die Anzeige erneuert */
+    private var shownProfile: Profile? = null
+    private var labelJob: Job? = null
+
+    /** Unten links: „Playliste: Name · gültig bis …“ (Gültigkeit nur bei Xtream, wird nachgeladen) */
+    private fun showProfileLabel(profile: Profile) {
+        shownProfile = profile
+        val label = findViewById<TextView>(R.id.profileName)
+        label.text = getString(R.string.profile_label, profile.name)
+        labelJob?.cancel()
+        labelJob = lifecycleScope.launch {
+            val exp = try {
+                Session.source(this@HomeActivity)?.expiry()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            } ?: return@launch
+            val date = DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.GERMANY).format(Date(exp))
+            label.text = when {
+                exp == 0L -> getString(R.string.profile_unlimited, profile.name)
+                exp < System.currentTimeMillis() -> getString(R.string.profile_expired, profile.name, date)
+                else -> getString(R.string.profile_valid, profile.name, date)
+            }
+        }
+    }
+
+    /** Anzeige unten links an das aktive Profil angleichen (nach Wechsel, Bearbeiten oder Abgleich) */
+    private fun refreshProfileLabel() {
+        val p = Store.activeProfile(this) ?: return
+        if (p != shownProfile) {
+            showProfileLabel(p)
+            if (syncJob?.isActive != true) updateSyncLabel()
+        }
+    }
+
+    /** unten rechts auf der Live-TV-Kachel: roter Punkt = Aufnahme läuft, gelber = Aufnahme geplant */
+    private val recChanged = Runnable {
+        val res = RecDots.cornerDrawable(RecDots.anyState(this))
+        findViewById<View>(R.id.btnLive)?.foreground =
+            if (res != 0) androidx.core.content.ContextCompat.getDrawable(this, res) else null
+        updateDownloadsBadge()
+    }
+
+    /** unten rechts auf der Downloads-Kachel: Anzahl neuer, noch nicht angeklickter Aufnahmen */
+    private fun updateDownloadsBadge() {
+        val n = Store.newRecordings(this).size
+        findViewById<View>(R.id.btnDownloads)?.foreground = if (n > 0) CountBadge(this, n) else null
+    }
+
+    override fun onStart() {
+        super.onStart()
+        LiveRecorder.addListener(recChanged)
+        recChanged.run()
+    }
+
+    override fun onStop() {
+        LiveRecorder.removeListener(recChanged)
+        super.onStop()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (shownProfile != null) refreshProfileLabel()
+        de.myiptv.tv.data.Sync.onActiveChanged = { refreshProfileLabel() }
+        // lädt die Playlist noch (Profil-Seite vorzeitig verlassen): Pfeile drehen, bis sie wirklich fertig ist
+        if (PlaylistReload.running && syncJob?.isActive != true) syncLibrary()
+        // Playliste älter als 6 Stunden: beim Öffnen von MyIPTV automatisch aktualisieren
+        else if (syncJob?.isActive != true) {
+            val t = Session.source(this)?.libraryTime()
+            if (t != null && System.currentTimeMillis() - t > AUTO_SYNC_MS) syncLibrary()
+        }
+        armIdle()
+    }
+
+    override fun onPause() {
+        de.myiptv.tv.data.Sync.onActiveChanged = null
+        idleHandler.removeCallbacks(idleRunnable)
+        if (idle) leaveIdle(animate = false)
+        super.onPause()
+    }
+
+    // ---- Ruheansicht: länger keine Taste → Kacheln ausblenden, Uhr groß in die Mitte ----
+
+    private val idleHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val idleRunnable = Runnable { enterIdle() }
+    private var idle = false
+    /** die Taste, die die Ruheansicht beendet hat – auch ihr Loslassen wird verschluckt */
+    private var wakeKey = -1
+
+    /** Ruhe-Timer neu starten (nach jeder Taste) */
+    private fun armIdle() {
+        idleHandler.removeCallbacks(idleRunnable)
+        val ms = idleDelay
+        if (ms > 0) idleHandler.postDelayed(idleRunnable, ms)
+    }
+
+    /** Wartezeit bis zur Ruheansicht (Einstellungen, je Gerät; 0 = nie) */
+    private var idleDelay: Long
+        get() = idlePrefs.getLong("delay", IDLE_MS)
+        set(v) = idlePrefs.edit().putLong("delay", v).apply()
+
+    private fun idleDelayLabel(ms: Long) = when {
+        ms <= 0 -> "nie"
+        ms < 60_000L -> "${ms / 1000} Sekunden"
+        ms == 60_000L -> "1 Minute"
+        else -> "${ms / 60_000L} Minuten"
+    }
+
+    /** Auswahl der Wartezeit bis zur Ruheansicht; Wahl gilt sofort, zurück ins Einstellungsmenü */
+    private fun idleMenu() {
+        val current = IDLE_CHOICES.indexOf(idleDelay).coerceAtLeast(0)
+        val labels = IDLE_CHOICES.map { if (it <= 0) "Nie" else "Nach " + idleDelayLabel(it) }.toTypedArray()
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Ruheansicht")
+            .setSingleChoiceItems(labels, current) { d, which ->
+                idleDelay = IDLE_CHOICES[which]
+                d.dismiss()
+                showSettings(MENU_IDLE)
+            }
+            .backToSettings(MENU_IDLE)
+            .create()
+        openDialog = dialog
+        dialog.show3d()
+        focusEntry(dialog, current)
+    }
+
+    /** alles außer Himmel und Ruhe-Uhr (wird ausgeblendet, auch die kleine Uhr) sowie die Ruhe-Uhr */
+    private fun idleParts(): Pair<List<View>, View>? {
+        val root = findViewById<android.view.ViewGroup>(R.id.root) ?: return null
+        val box = findViewById<View>(R.id.idleClockBox) ?: return null
+        val hide = (0 until root.childCount).map { root.getChildAt(it) }
+            .filter { it.id != R.id.sky && it !== box && it.id != R.id.idleWeatherBox }
+        return hide to box
+    }
+
+    private var idleStyled = false
+
+    /**
+     * Umriss-Schrift: nur der äußere Rand der Ziffern, innen durchsichtig (Himmel scheint durch) – über
+     * [OutlineTextClock]/[OutlineTextView], damit überlappende Teile (4, 6, 9) keine inneren Linien zeigen.
+     */
+    private fun styleIdleClock() {
+        if (idleStyled) return
+        idleStyled = true
+        val dp = resources.displayMetrics.density
+        fun outline(tv: TextView, width: Float) {
+            when (tv) {
+                is OutlineTextClock -> tv.outlineWidth = width * dp
+                is OutlineTextView -> tv.outlineWidth = width * dp
+            }
+            // Platz für den Rand außen und den Schein, sonst würde er abgeschnitten
+            val pad = ((width + 4f) * dp).toInt()
+            tv.setPadding(pad, pad, pad, pad)
+            // zarter dunkler Schein, damit der Rand auch vor hellen Wolken erkennbar bleibt
+            tv.setShadowLayer(4f * dp, 0f, 0f, 0x55000000)
+        }
+        // Temperatur oben rechts im selben Umriss-Stil (ohne Zentrier-Ausgleich)
+        outline(findViewById(R.id.idleTemp), 1.3f)
+        for ((id, stroke) in listOf(R.id.idleClock to 1.6f, R.id.idleDate to 1.0f)) {
+            val tv = findViewById<TextView>(id)
+            outline(tv, stroke)
+            // nach der sichtbaren Schrift zentrieren: Ziffern sind gleich breit, eine „1“ hat viel Leerraum –
+            // sonst steht „13:17“ scheinbar schief über dem Datum. Bei jedem Minutenwechsel neu.
+            centerInk(tv)
+            tv.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) = centerInk(tv)
+            })
+        }
+    }
+
+    private val inkBounds = android.graphics.Rect()
+
+    /** verschiebt [tv] so, dass die Mitte der sichtbaren Zeichen (nicht der Zeichenbreiten) in der Mitte liegt */
+    private fun centerInk(tv: TextView) {
+        val s = tv.text?.toString().orEmpty()
+        if (s.isEmpty()) return
+        tv.paint.getTextBounds(s, 0, s.length, inkBounds)
+        val advance = tv.paint.measureText(s)
+        tv.translationX = advance / 2f - (inkBounds.left + inkBounds.right) / 2f
+    }
+
+    /**
+     * Mittig, Unterkante (Datum) immer genau bei [IDLE_HORIZON] – zwischen Wolken und Horizont. Wird auch bei
+     * jeder Größenänderung der Box neu gesetzt, damit die Uhr nie nach unten rutscht.
+     */
+    private fun placeIdleClock(box: View) {
+        val h = findViewById<View>(R.id.root)?.height ?: 0
+        if (h <= 0 || box.height <= 0) return
+        box.translationY = h * IDLE_HORIZON - box.height
+    }
+
+    private fun enterIdle() {
+        if (idle) return
+        // ein Menü ist offen oder die Seite ist nicht vorn: später noch einmal prüfen
+        if (!hasWindowFocus() || openDialog?.isShowing == true) { armIdle(); return }
+        val (hide, box) = idleParts() ?: return
+        idle = true
+        styleIdleClock()
+        placeIdleClock(box)
+        val interp = android.view.animation.AccelerateDecelerateInterpolator()
+        // alte Startseite (samt kleiner Uhr) ausblenden, die große Uhr erscheint langsam in der Mitte
+        for (v in hide) v.animate().alpha(0f).setDuration(IDLE_IN_MS).setInterpolator(interp).start()
+        box.animate().alpha(idleAlpha()).setStartDelay(IDLE_IN_MS / 2).setDuration(IDLE_IN_MS * 2)
+            .setInterpolator(interp).start()
+        // oben rechts: Temperatur und Wettersymbol (nur wenn Wetter bekannt)
+        idleWeatherShown = showIdleWeather()
+        if (idleWeatherShown) {
+            findViewById<View>(R.id.idleWeatherBox).animate().alpha(idleAlpha()).setStartDelay(IDLE_IN_MS / 2)
+                .setDuration(IDLE_IN_MS * 2).setInterpolator(interp).start()
+        }
+    }
+
+    private var idleWeatherShown = false
+
+    /** Helligkeitsstufe der Ruhe-Uhr/-Temperatur (0 = unsichtbar … [IDLE_LEVELS] = volle Helligkeit), gemerkt */
+    private val idlePrefs by lazy { getSharedPreferences("idle", MODE_PRIVATE) }
+    private var idleLevel: Int
+        get() = idlePrefs.getInt("level", IDLE_LEVELS).coerceIn(0, IDLE_LEVELS)
+        set(v) = idlePrefs.edit().putInt("level", v).apply()
+
+    private fun idleAlpha() = IDLE_CLOCK_ALPHA * idleLevel / IDLE_LEVELS
+
+    /** ▲/▼ in der Ruheansicht: Uhr und Temperatur gleichmäßig heller/dunkler (bis unsichtbar), ohne aufzuwecken */
+    private fun stepIdleBrightness(delta: Int) {
+        val level = (idleLevel + delta).coerceIn(0, IDLE_LEVELS)
+        if (level == idleLevel) return
+        idleLevel = level
+        val a = idleAlpha()
+        findViewById<View>(R.id.idleClockBox).animate().alpha(a).setStartDelay(0).setDuration(150).start()
+        if (idleWeatherShown) {
+            findViewById<View>(R.id.idleWeatherBox).animate().alpha(a).setStartDelay(0).setDuration(150).start()
+        }
+    }
+
+    /** Temperatur und Wettersymbol der Ruheansicht füllen; false = noch kein Wetter bekannt */
+    private fun showIdleWeather(): Boolean {
+        val wx = WeatherService.cached ?: return false
+        findViewById<TextView>(R.id.idleTemp).text = "${wx.temperature.roundToInt()}°"
+        return true
+    }
+
+    /** Startseite wieder herstellen: Ruhe-Uhr ausblenden, alles andere langsam wieder einblenden */
+    private fun leaveIdle(animate: Boolean = true) {
+        idle = false
+        findViewById<SkyView>(R.id.sky)?.showLabels = false
+        val (hide, box) = idleParts() ?: return
+        val d = if (animate) IDLE_OUT_MS else 0L
+        val interp = android.view.animation.AccelerateDecelerateInterpolator()
+        box.animate().alpha(0f).setStartDelay(0).setDuration(d / 2).setInterpolator(interp).start()
+        findViewById<View>(R.id.idleWeatherBox).animate().alpha(0f).setStartDelay(0).setDuration(d / 2)
+            .setInterpolator(interp).start()
+        // Grund-Deckkraft aus dem Layout: „Playliste: …“ ist dort etwas blasser
+        for (v in hide) v.animate().alpha(if (v.id == R.id.profileName) 0.7f else 1f).setDuration(d).setInterpolator(interp).start()
+    }
+
+    /**
+     * Jede Taste setzt den Ruhe-Timer zurück. In der Ruheansicht weckt die erste Taste nur auf (wird verschluckt,
+     * damit nichts Unsichtbares ausgelöst wird).
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // ▲/▼ in der Ruheansicht regeln nur die Helligkeit von Uhr und Temperatur (gedrückt halten = weiter)
+        if (idle && (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN)) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                stepIdleBrightness(if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) 1 else -1)
+            }
+            return true
+        }
+        // ◄ schaltet die Namen der Sternbilder und Planeten ein/aus, ► die Linien der Sternbilder (gemerkt) –
+        // ohne aufzuwecken (Nutzerwunsch 16.12.2026)
+        if (idle && (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                val sky = findViewById<SkyView>(R.id.sky)
+                if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    sky.showLabels = !sky.showLabels
+                } else {
+                    sky.showLines = !sky.showLines
+                    idlePrefs.edit().putBoolean("lines", sky.showLines).apply()
+                }
+            }
+            return true
+        }
+        if (idle && event.action == KeyEvent.ACTION_DOWN) {
+            wakeKey = event.keyCode
+            leaveIdle()
+            armIdle()
+            return true
+        }
+        if (wakeKey == event.keyCode) {
+            if (event.action == KeyEvent.ACTION_UP) wakeKey = -1
+            return true
+        }
+        // ▲ ohne Ziel darüber (Kachelreihe) → sofort Ruheansicht (Nutzerwunsch 16.12.2026); Prime → YouTube
+        // und ⚙/Sync → Kacheln bleiben normale Fokuswechsel
+        if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP && event.action == KeyEvent.ACTION_DOWN &&
+            event.repeatCount == 0 && currentFocus?.focusSearch(View.FOCUS_UP) == null &&
+            hasWindowFocus() && openDialog?.isShowing != true
+        ) {
+            idleHandler.removeCallbacks(idleRunnable)
+            enterIdle()   // Loslassen von ▲ fängt dann der Ruhe-Zweig oben ab
+            return true
+        }
+        armIdle()
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (idle) {
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) { leaveIdle(); armIdle() }
+            return true
+        }
+        armIdle()
+        return super.dispatchTouchEvent(ev)
+    }
+
+    /** Kleine Kachel für eine andere App (weißes Symbol wie die großen Kacheln) – startet sie per OK. */
+    private fun setupAppTile(tileId: Int, pkgs: List<String>, name: String) {
+        val pm = packageManager
+        // Eintrag „Paket“ → Launcher-Intent der App; „Paket/Activity“ → genau diese Activity, falls vorhanden
+        val intent = pkgs.firstNotNullOfOrNull { entry ->
+            val component = android.content.ComponentName.unflattenFromString(entry)
+            if (component != null) {
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER).setComponent(component)
+                    .takeIf { runCatching { pm.getActivityInfo(component, 0) }.isSuccess }
+            } else {
+                pm.getLeanbackLaunchIntentForPackage(entry) ?: pm.getLaunchIntentForPackage(entry)
+            }
+        }
+        findViewById<View>(tileId).setOnClickListener {
+            if (intent == null) {
+                Toast.makeText(this, "$name ist nicht installiert", Toast.LENGTH_SHORT).show()
+            } else {
+                runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
+        }
+    }
+
+    /** Menü-/Einstellungstaste der Fernbedienung (Fire TV): öffnet die Einstellungen von MyIPTV. */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS) {
+            if (event.repeatCount == 0 && openDialog?.isShowing != true) showSettings()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    /** Home-Taste, während MyIPTV schon vorn ist: offene Menüs schließen, Fokus auf die erste Kachel. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+            openDialog?.dismiss()
+            findViewById<View>(R.id.btnLive)?.requestFocus()
+        }
+    }
+
+    /** zuletzt geöffnetes Menü (wird bei der Home-Taste geschlossen) */
+    private var openDialog: AlertDialog? = null
+
+
+    // ---- Sicherung (Favoriten, Verläufe, Einstellungen) ----
+
+    /** Sicherung liegt im Download-Ordner (SD-Karte), sonst im App-Ordner des Geräts. */
+    private fun backupFile(): File? {
+        val dir = Store.downloadDir(this)?.let(::File)?.takeIf { it.isDirectory } ?: getExternalFilesDir(null) ?: return null
+        return File(dir, BACKUP_NAME)
+    }
+
+    private fun exportBackup() {
+        val f = backupFile()
+        val msg = try {
+            f ?: throw IllegalStateException("kein Speicherort")
+            f.writeText(Store.exportJson(this))
+            "Sicherung gespeichert:\n${f.absolutePath}\n\nZugangsdaten sind nicht enthalten – sie lassen sich nur auf diesem Gerät entschlüsseln."
+        } catch (e: Exception) {
+            "Sicherung fehlgeschlagen: " + (e.message ?: e.javaClass.simpleName)
+        }
+        // nur eine Meldung: Zurück führt ins Sicherungsmenü
+        AlertDialog.Builder(this).setTitle("Sicherung").setMessage(msg)
+            .setOnCancelListener { backupMenu() }
+            .show3d()
+    }
+
+    private fun importBackup() {
+        val f = backupFile()
+        if (f == null || !f.isFile) {
+            AlertDialog.Builder(this)
+                .setTitle("Sicherung einspielen")
+                .setMessage("Keine Sicherung gefunden.\nErwartet wird: " + (f?.absolutePath ?: BACKUP_NAME))
+                .setOnCancelListener { backupMenu() }
+                .show3d()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Sicherung einspielen")
+            .setMessage(
+                "Favoriten, Verläufe und Einstellungen aus\n${f.absolutePath}\nübernehmen? Vorhandene Einträge werden überschrieben.",
+            )
+            .setPositiveButton("Einspielen") { _, _ ->
+                val msg = try {
+                    "${Store.importJson(this, f.readText())} Einträge übernommen."
+                } catch (e: Exception) {
+                    "Einspielen fehlgeschlagen: " + (e.message ?: e.javaClass.simpleName)
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                backupMenu()
+            }
+            // Abbrechen = Zurück: einen Schritt zurück ins Sicherungsmenü
+            .setOnCancelListener { backupMenu() }
+            .showFocused()
+    }
+
+    // ---- Wetter in Dresden (unter der Uhr und im Tageszeit-Himmel) ----
+
+    /** Holt das Wetter höchstens alle 15 Minuten neu (siehe [WeatherService]) und zeigt es an. */
+    private suspend fun updateWeather() {
+        val wx = WeatherService.current() ?: return
+        findViewById<TextView>(R.id.weather).apply {
+            // kleine Kachel: Wettersymbol, darunter die Temperatur – je kälter, desto blauer, je wärmer, desto röter
+            val t = wx.temperature.roundToInt()
+            text = WeatherActivity.emoji(wx.code, wx.isDay) + "\n" + "$t°"
+            setTextColor(WeatherActivity.temperatureColor(wx.temperature.toFloat()))
+            setShadowLayer(3f, 0f, 1f, 0x99000000.toInt())
+        }
+        // Ruheansicht offen: Temperatur und Symbol oben rechts mit auffrischen
+        if (idle && showIdleWeather() && !idleWeatherShown) {
+            idleWeatherShown = true
+            findViewById<View>(R.id.idleWeatherBox).animate().alpha(idleAlpha()).setStartDelay(0).setDuration(IDLE_IN_MS).start()
+        }
+        // gleiches Wetter: trotzdem prüfen, ob das Jahreszeit-Bild noch passt (neuer Tag, Schnee im Hochland)
+        findViewById<SkyView>(R.id.sky).let { if (it.weather != wx) it.weather = wx else it.checkSeason(wx) }
+    }
+
+    /**
+     * Glas-Optik für Uhr und Temperatur: Ziffern oben kräftig, nach unten durchscheinend. Vor hellem Himmel
+     * (Tag, Wolken) dunkelblau mit hellem Schein, vor dunklem Himmel weiß mit dunklem Schatten.
+     */
+    private fun styleClock(lightSky: Boolean) {
+        // die Temperatur hat ihre eigene Farbe (siehe temperatureColor)
+        for (id in intArrayOf(R.id.clock, R.id.date)) {
+            val v = findViewById<TextView>(id)
+            // immer hell; vor hellem Himmel weniger durchscheinend und mit weichem dunklem Schein, damit lesbar
+            // Glas-Verlauf, aber nur leicht durchscheinend – sonst verschwindet die Schrift vor weißen Wolken
+            val colors = intArrayOf(0xFFFFFFFF.toInt(), 0xF2E6EEFF.toInt(), 0xD9F2F6FF.toInt())
+            // nur eine schmale, scharfe Kontur – ein weicher, breiter Schein würde am Rand des Textfelds
+            // abgeschnitten und als viereckiger Schimmer sichtbar
+            if (lightSky) v.setShadowLayer(3f, 0f, 1f, 0xCC0A1A3A.toInt()) else v.setShadowLayer(3f, 0f, 1f, 0x99000000.toInt())
+            v.doOnLayout {
+                v.paint.shader = LinearGradient(
+                    0f, 0f, 0f, v.height.toFloat(), colors, floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP,
+                )
+                v.invalidate()
+            }
+        }
+    }
+
+    // ---- Bibliothek aktualisieren (Sync-Symbol unten links) ----
+
+    private lateinit var syncLabel: TextView
+    private lateinit var btnSync: View
+    /** nur die beiden Pfeile drehen sich, nicht das Kästchen */
+    private lateinit var syncIcon: View
+    private var syncJob: Job? = null
+
+    private fun updateSyncLabel() {
+        val t = Session.source(this)?.libraryTime()
+        syncLabel.text = if (t == null) "Playliste noch nicht geladen" else "Aktualisiert " + ago(t)
+    }
+
+    /** „gerade eben“, „vor 5 Min.“, „vor 3 Std.“, „vor 2 Tagen“ */
+    private fun ago(time: Long): String {
+        val min = (System.currentTimeMillis() - time).coerceAtLeast(0L) / 60_000L
+        return when {
+            min < 1 -> "gerade eben"
+            min < 60 -> "vor $min Min."
+            min < 24 * 60 -> "vor ${min / 60} Std."
+            min < 48 * 60 -> "vor 1 Tag"
+            else -> "vor ${min / (24 * 60)} Tagen"
+        }
+    }
+
+    /** Alle Kategorien und Listen (Live-TV, Filme, Serien) neu vom Anbieter holen. */
+    private fun syncLibrary() {
+        if (syncJob?.isActive == true) return
+        val src = Session.source(this) ?: return
+        val spin = ObjectAnimator.ofFloat(syncIcon, View.ROTATION, 0f, -360f).apply {
+            duration = 1000L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            start()
+        }
+        syncLabel.text = "Aktualisiere Playliste …"
+        syncJob = lifecycleScope.launch {
+            try {
+                // läuft schon ein Neuladen (Profilwechsel): nur darauf warten (die Profil-Ansicht ist zu, Meldung kommt hier)
+                val reload = PlaylistReload.job
+                if (reload?.isActive == true) {
+                    reload.join()
+                    PlaylistReload.error?.let { throw IllegalStateException(it) }
+                } else {
+                    src.syncAll()
+                }
+                Toast.makeText(this@HomeActivity, "Playliste aktualisiert", Toast.LENGTH_SHORT).show()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(
+                    this@HomeActivity, "Aktualisierung fehlgeschlagen: " + (e.message ?: e.javaClass.simpleName),
+                    Toast.LENGTH_LONG,
+                ).show()
+            } finally {
+                spin.cancel()
+                syncIcon.rotation = 0f
+                updateSyncLabel()
+            }
+        }
+    }
+
+    // ---- Einstellungen (Zahnrad) ----
+
+    /**
+     * Hauptmenü: nur die fünf Bereiche, alles Weitere in deren Untermenüs. [selected] = Eintrag mit dem Fokus
+     * (beim Zurück aus einem Untermenü der Eintrag, aus dem man kam).
+     */
+    private fun showSettings(selected: Int = MENU_CODE) {
+        // Fire TV: Android-Einstellungen gehen dort nicht – stattdessen zum Amazon-Startbildschirm; zurück zu MyIPTV
+        // geht es dort über das App-Symbol (Home kommt beim Fire TV nicht bei MyIPTV an)
+        val fireTv = android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
+        val last = if (fireTv) "🏠  Fire-TV-Startseite" else "⚙  Android-Einstellungen"
+        // Einträge mit festen Kennungen (MENU_*), die Reihenfolge der Liste kann je Gerät abweichen
+        val items = ArrayList<Pair<Int, String>>()
+        items += MENU_CODE to "🔒  Code"
+        items += MENU_BACKUP to "🗂  Sicherung"
+        items += MENU_STORAGE to "💾  Speicher"
+        items += MENU_PROFILE to "👤  Profil"
+        items += MENU_SEASON to "🍂  Jahreszeit"
+        items += MENU_IDLE to ("🌙  Ruheansicht: " + idleDelayLabel(idleDelay).let { if (it == "nie") "aus" else "nach $it" })
+        items += MENU_LOUDNESS to ("🔊  Lautstärke angleichen: " + if (Store.loudnessNormalize(this)) "an" else "aus")
+        items += MENU_PLAYER_CLOCK to ("🕒  Uhrzeit bei Wiedergabe: " + if (Store.playerClock(this)) "an" else "aus")
+        // 3D für die Videobrille nur am Pocket TV (Fire TV: keine Brille)
+        if (!fireTv) items += MENU_3D to ("🕶  3D-Ansicht (Brille): " + if (Store.stereo3d(this)) "an" else "aus")
+        items += MENU_ANDROID to last
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Einstellungen")
+            .setItems(items.map { it.second }.toTypedArray()) { _, which ->
+                when (items[which].first) {
+                    MENU_CODE -> codeMenu()
+                    MENU_BACKUP -> backupMenu()
+                    MENU_STORAGE -> storageMenu()
+                    MENU_PROFILE -> profileMenu()
+                    MENU_SEASON -> seasonMenu()
+                    MENU_IDLE -> idleMenu()
+                    MENU_LOUDNESS -> {
+                        Store.setLoudnessNormalize(this, !Store.loudnessNormalize(this))
+                        showSettings(MENU_LOUDNESS)
+                    }
+                    MENU_PLAYER_CLOCK -> {
+                        Store.setPlayerClock(this, !Store.playerClock(this))
+                        showSettings(MENU_PLAYER_CLOCK)
+                    }
+                    MENU_3D -> {
+                        // umschalten und im Menü auf dem Eintrag bleiben
+                        Store.setStereo3d(this, !Store.stereo3d(this))
+                        applyStereo()
+                        showSettings(MENU_3D)
+                    }
+                    else -> if (fireTv) LauncherService.openSystemHome(this) else androidMenu()
+                }
+            }
+            .create()
+        openDialog = dialog
+        dialog.show3d()
+        focusEntry(dialog, items.indexOfFirst { it.first == selected }.coerceAtLeast(0))
+    }
+
+    /**
+     * 3D-Ansicht für die Videobrille (Side-by-Side) ein-/ausschalten: Himmel zeichnet je Auge eigene Tiefen,
+     * die Bedienelemente schweben davor – Kacheln am weitesten, Uhr/Temperatur etwas, Leiste unten wenig.
+     */
+    private var dialogsWatched = false
+
+    private fun applyStereo() {
+        val on = Store.stereo3d(this) && !android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
+        val root = findViewById<StereoFrameLayout>(R.id.root) ?: return
+        val clock = findViewById<View>(R.id.clock)
+        val date = findViewById<View>(R.id.date)
+        root.depthOf = { v ->
+            when {
+                v.id == R.id.idleClockBox || v.id == R.id.idleWeatherBox || v === clock || v === date -> 10f
+                v.id == R.id.profileName -> 4f
+                // Akku/WLAN oben rechts so weit vorn wie die Kacheln
+                v.id == R.id.statusBar -> 18f
+                // Kachelreihe oben (enthält Live-TV) am weitesten vorn, die Leiste unten links wenig
+                v is android.view.ViewGroup && v.findViewById<View>(R.id.btnLive) != null -> 18f
+                else -> 5f
+            }
+        }
+        root.stereo = on
+        findViewById<SkyView>(R.id.sky).stereo = on
+        // Kacheln: im 3D-Modus als fertiges Bild (Hardware-Ebene) zeichnen – sonst wird die Schrift beim Fokus-
+        // Zoom in jedem Bild neu auf das halbe Raster ausgerichtet und die Buchstaben wackeln (Nutzer)
+        fun layer(v: View) {
+            if (v is android.widget.TextView) v.setLayerType(if (on) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE, null)
+            else if (v is android.view.ViewGroup) for (i in 0 until v.childCount) layer(v.getChildAt(i))
+        }
+        findViewById<View>(R.id.btnLive)?.parent?.let { (it as? View)?.let(::layer) }
+        (findViewById<View>(R.id.btnLive)?.parent?.parent as? View)?.let(::layer)
+        // Dialoge der Startseite (Einstellungen …) sofort mit umstellen – auch wenn 3D erst jetzt eingeschaltet
+        // wurde; die Überwachung prüft selbst, ob 3D gerade an ist
+        if (on && !dialogsWatched) {
+            dialogsWatched = true
+            Stereo.watchDialogs(this)
+            // Menüs der Startseite mit verzögertem Einblenden (kein flaches Aufblitzen)
+            setTheme(R.style.AppTheme_Stereo)
+        }
+    }
+
+    /**
+     * Statuszeile oben rechts: Akku (nur Geräte mit Akku, nicht Fire TV) als Prozent + Symbol (beim Laden
+     * animiert), WLAN-Empfang in 4 Stufen; per Kabel verbunden → kein WLAN-Symbol, ohne Netz → durchgestrichen.
+     */
+    @Suppress("DEPRECATION") // WifiManager.connectionInfo: reicht für die Empfangsstärke, läuft ab Android 6
+    private fun updateStatusBar() {
+        val text = findViewById<TextView>(R.id.batteryText) ?: return
+        val icon = findViewById<BatteryIcon>(R.id.batteryIcon)
+        val wifi = findViewById<WifiIcon>(R.id.wifiIcon)
+        val fireTv = android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
+        val b = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        // Pocket TV: Android meldet „kein Akku“ (Platzhalter 50 %), der Hersteller legt den echten Stand in
+        // Settings.Global ab („battery“ 0–100, „battery_discharging“ 1 = entlädt, 0 = lädt)
+        val vendorPct = runCatching { android.provider.Settings.Global.getInt(contentResolver, "battery", -1) }.getOrDefault(-1)
+        val present = !fireTv && (vendorPct in 0..100 ||
+            (b != null && b.getBooleanExtra(android.os.BatteryManager.EXTRA_PRESENT, false)))
+        if (present) {
+            val pct: Int
+            val charging: Boolean
+            if (vendorPct in 0..100) {
+                pct = vendorPct
+                charging = runCatching {
+                    android.provider.Settings.Global.getInt(contentResolver, "battery_discharging", 1) == 0
+                }.getOrDefault(false)
+            } else {
+                val lvl = b!!.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+                val scale = b.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+                pct = (lvl * 100 / scale).coerceIn(0, 100)
+                charging = b.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) == android.os.BatteryManager.BATTERY_STATUS_CHARGING
+            }
+            text.text = "$pct %"
+            icon.level = pct / 100f
+            icon.charging = charging
+        }
+        text.visibility = if (present) View.VISIBLE else View.GONE
+        icon.visibility = if (present) View.VISIBLE else View.GONE
+        // Netz: WLAN mit Empfangsstärke, Kabel ohne Symbol, gar keins durchgestrichen
+        val cm = getSystemService(android.net.ConnectivityManager::class.java)
+        val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+        when {
+            caps == null -> { wifi.visibility = View.VISIBLE; wifi.level = -1 }
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> {
+                val wm = applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
+                val rssi = wm?.connectionInfo?.rssi ?: -100
+                wifi.visibility = View.VISIBLE
+                wifi.level = android.net.wifi.WifiManager.calculateSignalLevel(rssi, 4)
+            }
+            else -> wifi.visibility = View.GONE
+        }
+    }
+
+    /** Fokus in einer Menüliste auf einen bestimmten Eintrag setzen */
+    private fun focusEntry(dialog: AlertDialog, index: Int) {
+        val lv = dialog.listView ?: return
+        lv.post {
+            lv.setSelection(index)
+            lv.requestFocus()
+        }
+    }
+
+    /** Android: Systemeinstellungen oder zum Startbildschirm des Geräts (Amazon bzw. Google TV) wechseln */
+    private fun androidMenu() {
+        val googleTv = runCatching { packageManager.getPackageInfo("com.google.android.apps.tv.launcherx", 0) }.isSuccess
+        val home = if (android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true)) "Amazon" else if (!googleTv) "Original" else "Google TV"
+        openDialog = AlertDialog.Builder(this)
+            .setTitle("Android-Einstellungen")
+            .setItems(arrayOf("⚙  Systemeinstellungen öffnen", "🏠  Zum $home-Startbildschirm")) { _, which ->
+                if (which == 0) runCatching { startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) }
+                else LauncherService.openSystemHome(this)
+            }
+            .backToSettings(MENU_ANDROID)
+            .show3d()
+    }
+
+    /**
+     * Profil: öffnet gleich das aktive Profil zum Bearbeiten (dort auch „Profil wechseln“ → Liste mit
+     * „Profil hinzufügen“). Zurück von dort führt wieder ins Einstellungsmenü.
+     */
+    private fun profileMenu() {
+        profileLauncher.launch(Intent(this, LoginActivity::class.java).putExtra(LoginActivity.EXTRA_EDIT, true))
+    }
+
+    private val profileLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (isFinishing) return@registerForActivityResult
+        if (result.data?.getBooleanExtra(LoginActivity.RESULT_CHANGED, false) == true) {
+            // Profil gewechselt/geändert: Startseite neu aufbauen (Anzeige unten links), danach wie immer einen
+            // Schritt zurück ins Einstellungsmenü auf „Profil“; das Neuladen läuft dahinter weiter
+            intent.putExtra(EXTRA_RELOAD, true)
+            intent.putExtra(EXTRA_SETTINGS, MENU_PROFILE)
+            recreate()
+        } else {
+            showSettings(MENU_PROFILE)
+        }
+    }
+
+    /**
+     * Jahreszeit des Dresden-Bildes: automatisch nach Datum oder fest gewählt. Die Wahl gilt sofort (das Bild
+     * wechselt hinter dem Menü), das Menü bleibt offen; Zurück führt ins Einstellungsmenü.
+     */
+    private fun seasonMenu() {
+        val keys = arrayOf<String?>(null, "spring", "summer", "autumn", "highland", "winter")
+        val labels = arrayOf(
+            "🔄  Automatisch (nach Datum und Schnee)", "🌸  Frühling", "☀  Sommer", "🍂  Herbst",
+            "🏔  Schnee im Hochland", "❄  Winter",
+        )
+        val current = keys.indexOf(Store.seasonOverride(this)).coerceAtLeast(0)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Jahreszeit")
+            .setSingleChoiceItems(labels, current) { _, which ->
+                if (keys[which] == Store.seasonOverride(this)) return@setSingleChoiceItems
+                Store.setSeasonOverride(this, keys[which])
+                findViewById<SkyView>(R.id.sky).reloadSeason()
+            }
+            .backToSettings(MENU_SEASON)
+            .create()
+        openDialog = dialog
+        dialog.show3d()
+        focusEntry(dialog, current)
+    }
+
+    /** Speicher: freier Platz auf SD-Karte und im Gerät (nur zur Info) */
+    private fun storageMenu(selected: Int = 0) {
+        // Fire TV Stick hat keinen SD-Kartenschacht – dort nur der interne Speicher; dazu der NAS-Speicher
+        val lines = ArrayList<String>()
+        if (!android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true)) lines += sdCardLine()
+        lines += deviceStorageLine()
+        val nasIndex = lines.size
+        val nasOn = Nas.enabled(this)
+        lines += if (nasOn) nasLine("wird ermittelt …") else "🌐  NAS-Speicher: aus"
+        val items = lines.toTypedArray()
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Speicher")
+            // Speicherzeilen nur zur Info: OK lässt das Menü offen, Zurück führt zu den Einstellungen
+            .setItems(items) { _, which -> if (which == nasIndex) nasMenu() else storageMenu(which) }
+            .backToSettings(MENU_STORAGE)
+            .create()
+        openDialog = dialog
+        dialog.show3d()
+        focusEntry(dialog, selected.coerceIn(0, lines.size - 1))
+        // freier Platz auf dem NAS übers Netz – die Zeile wird nachgetragen, sobald er da ist
+        if (nasOn) {
+            lifecycleScope.launch {
+                val free = withContext(Dispatchers.IO) { Nas.freeSpace(this@HomeActivity) }
+                if (!dialog.isShowing) return@launch
+                items[nasIndex] = nasLine(
+                    if (free >= 0) Formatter.formatFileSize(this@HomeActivity, free) + " frei" else "nicht erreichbar",
+                )
+                (dialog.listView?.adapter as? android.widget.BaseAdapter)?.notifyDataSetChanged()
+            }
+        }
+    }
+
+    /** z. B. „NAS: 1,2 TB frei – \\192.168.178.50\home\FireTV4K“ */
+    private fun nasLine(state: String): String = "🌐  NAS: $state – " + (Nas.stored(this)?.label ?: "")
+
+    /** Index des NAS-Eintrags im Speicher-Menü (fürs Zurück) */
+    private fun nasEntry(): Int = if (android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true)) 1 else 2
+
+    /**
+     * NAS-Speicher (nur dieses Gerät): Downloads auf der Windows-Dateifreigabe speichern und von dort abspielen.
+     * Noch nicht eingerichtet → gleich das Formular.
+     */
+    private fun nasMenu(selected: Int = 0) {
+        val cfg = Nas.stored(this)
+        if (cfg == null) {
+            nasForm()
+            return
+        }
+        val on = Nas.enabled(this)
+        val items = arrayOf(
+            "Downloads und Aufnahmen auf dem NAS: " + if (on) "an" else "aus",
+            "Einrichten … (" + cfg.label + ")",
+        )
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("NAS-Speicher")
+            .setItems(items) { _, which ->
+                if (which == 0) {
+                    Nas.setEnabled(this, !on)
+                    nasMenu(0)
+                } else nasForm()
+            }
+            .setOnCancelListener { storageMenu(nasEntry()) }
+            .create()
+        openDialog = dialog
+        dialog.show3d()
+        focusEntry(dialog, selected)
+    }
+
+    /** Formular: Server, Freigabe, Ordner, Benutzer, Passwort – Speichern prüft den Zugang (Schreibtest) */
+    private fun nasForm() {
+        val cfg = Nas.stored(this)
+        val dp = resources.displayMetrics.density
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
+        }
+        fun field(hint: String, value: String, password: Boolean = false): android.widget.EditText {
+            val label = TextView(this).apply {
+                text = hint
+                textSize = 13f
+                alpha = 0.7f
+            }
+            val e = android.widget.EditText(this).apply {
+                setText(value)
+                isSingleLine = true
+                inputType = if (password) {
+                    android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                } else {
+                    android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                }
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
+            }
+            box.addView(label)
+            box.addView(e)
+            return e
+        }
+        val host = field("Server (IP-Adresse)", cfg?.host ?: "192.168.178.50")
+        val share = field("Freigabe", cfg?.share ?: "home")
+        val folder = field("Ordner", cfg?.folder ?: "FireTV4K")
+        val user = field("Benutzername", cfg?.user ?: "")
+        val pass = field("Passwort", cfg?.password ?: "", password = true)
+        val scroll = android.widget.ScrollView(this).apply { addView(box) }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("NAS einrichten")
+            .setView(scroll)
+            .setPositiveButton("Speichern", null)
+            .setOnCancelListener { if (Nas.stored(this) != null) nasMenu(1) else storageMenu(nasEntry()) }
+            .create()
+        openDialog = dialog
+        dialog.show3d()
+        val save = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        save.setOnClickListener {
+            val c = Nas.Config(
+                host.text.toString().trim(), share.text.toString().trim(),
+                folder.text.toString().trim(), user.text.toString().trim(), pass.text.toString(),
+            )
+            if (c.host.isEmpty() || c.share.isEmpty()) {
+                Toast.makeText(this, "Server und Freigabe angeben", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            save.isEnabled = false
+            save.text = "Prüfe …"
+            lifecycleScope.launch {
+                val error = withContext(Dispatchers.IO) { Nas.test(this@HomeActivity, c) }
+                if (isFinishing) return@launch
+                save.isEnabled = true
+                save.text = "Speichern"
+                if (error != null) {
+                    Toast.makeText(this@HomeActivity, "NAS: $error", Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                Nas.save(this@HomeActivity, c, enabled = true)
+                Toast.makeText(this@HomeActivity, "NAS eingerichtet – Downloads landen jetzt in ${c.label}", Toast.LENGTH_LONG).show()
+                dialog.setOnCancelListener(null)
+                dialog.dismiss()
+                nasMenu(0)
+            }
+        }
+        host.requestFocus()
+    }
+
+    /** Sicherung: erstellen oder einspielen */
+    private fun backupMenu() {
+        AlertDialog.Builder(this)
+            .setTitle("Sicherung")
+            .setItems(arrayOf("💾  Sicherung erstellen", "📂  Sicherung einspielen")) { _, which ->
+                if (which == 0) exportBackup() else importBackup()
+            }
+            .backToSettings(MENU_BACKUP)
+            .show3d()
+    }
+
+    /** Freier Platz im Download-Ordner (SD-Karte), z. B. „SD-Karte: 45,2 GB frei von 119 GB“. */
+    @SuppressLint("UsableSpace") // reine Anzeige
+    private fun sdCardLine(): String {
+        val path = Store.downloadDir(this) ?: return "💾  SD-Karte: Download-Ordner noch nicht festgelegt"
+        val dir = File(path)
+        if (!dir.isDirectory) return "💾  SD-Karte: nicht eingelegt"
+        return "💾  SD-Karte: " + freeOf(dir)
+    }
+
+    /** Freier Platz im internen Speicher des Pocket TV */
+    private fun deviceStorageLine(): String =
+        "📱  Gerätespeicher: " + freeOf(android.os.Environment.getDataDirectory())
+
+    @SuppressLint("UsableSpace") // reine Anzeige
+    private fun freeOf(dir: File): String =
+        Formatter.formatFileSize(this, dir.usableSpace) + " frei von " + Formatter.formatFileSize(this, dir.totalSpace)
+
+    /** Code für den Erwachsenen-Ordner: festlegen, ändern oder entfernen (Ändern/Entfernen nur mit dem bisherigen) */
+    private fun codeMenu() {
+        val set = Pin.isSet(this)
+        val items = if (set) arrayOf("Code ändern", "Code entfernen") else arrayOf("Code festlegen")
+        AlertDialog.Builder(this)
+            .setTitle("Code für Erwachsenen-Ordner: " + if (set) "festgelegt" else "nicht festgelegt")
+            .setItems(items) { _, which ->
+                // Zurück in einer Code-Abfrage und nach getaner Arbeit: wieder ins Code-Menü
+                val back = { codeMenu() }
+                when {
+                    !set -> Pin.setup(this, back) { codeMenu() }
+                    // Code ändern: Zurück in der Neueingabe führt ins Code-Menü (der alte ist ja schon bestätigt)
+                    which == 0 -> Pin.verify(this, back) { Pin.setup(this, back) { codeMenu() } }
+                    else -> Pin.verify(this, back) {
+                        Pin.clear(this)
+                        Toast.makeText(this, "Code entfernt", Toast.LENGTH_SHORT).show()
+                        codeMenu()
+                    }
+                }
+            }
+            .backToSettings(MENU_CODE)
+            .show3d()
+    }
+
+    /** Zurück in einem Untermenü: einen Schritt zurück ins Hauptmenü der Einstellungen, Fokus auf dem Eintrag */
+    private fun AlertDialog.Builder.backToSettings(entry: Int): AlertDialog.Builder = setOnCancelListener { showSettings(entry) }
+
+    /** Tageszeit-Himmel hinter allem (der einzige Hintergrund des Startbildschirms) */
+    private fun setupSky() {
+        val sky = findViewById<SkyView>(R.id.sky)
+        // zum Ausprobieren einer Uhrzeit: am start … --ef sky_hour 19.5
+        val test = intent.getFloatExtra("sky_hour", -1f)
+        sky.fixedHour = if (test >= 0f) test else null
+        if (sky.weather == null) WeatherService.cached?.let { sky.weather = it }
+    }
+
+    private fun open(mode: String) {
+        startActivity(Intent(this, BrowseActivity::class.java).putExtra(BrowseActivity.EXTRA_MODE, mode))
+    }
+}

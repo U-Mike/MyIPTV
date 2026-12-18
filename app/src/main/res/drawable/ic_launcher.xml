@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App-Symbol: Fernseher mit Antenne und Play-Zeichen auf dunkelblauem Grund -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Hintergrund -->
+    <path android:fillColor="#0D2547"
+        android:pathData="M18,0h72a18,18 0 0 1 18,18v72a18,18 0 0 1 -18,18h-72a18,18 0 0 1 -18,-18v-72a18,18 0 0 1 18,-18z" />
+    <!-- leichter Glanz oben -->
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.06"
+        android:pathData="M18,0h72a18,18 0 0 1 18,18v36h-108v-36a18,18 0 0 1 18,-18z" />
+    <!-- Antenne -->
+    <path android:strokeColor="#5AA2FF" android:strokeWidth="4" android:strokeLineCap="round"
+        android:pathData="M54,34L40,19M54,34L68,19" />
+    <!-- Gehäuse -->
+    <path android:fillColor="#2F80ED"
+        android:pathData="M28,34h52a8,8 0 0 1 8,8v32a8,8 0 0 1 -8,8h-52a8,8 0 0 1 -8,-8v-32a8,8 0 0 1 8,-8z" />
+    <!-- Bildschirm -->
+    <path android:fillColor="#0B1B36"
+        android:pathData="M31,40h46a5,5 0 0 1 5,5v26a5,5 0 0 1 -5,5h-46a5,5 0 0 1 -5,-5v-26a5,5 0 0 1 5,-5z" />
+    <!-- Play -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M48,48L65,58L48,68z" />
+    <!-- Standfuß -->
+    <path android:fillColor="#5AA2FF"
+        android:pathData="M42,86h24a2,2 0 0 1 0,4h-24a2,2 0 0 1 0,-4z" />
+</vector>

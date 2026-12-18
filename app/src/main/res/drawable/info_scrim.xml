@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Abdunklung über dem Hintergrundbild: links kräftig (Text lesbar), rechts das Bild sichtbar -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient
+        android:angle="0"
+        android:centerColor="#C8101418"
+        android:endColor="#50101418"
+        android:startColor="#F5101418" />
+</shape>

@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/app_bg">
+
+    <ImageView
+        android:id="@+id/backdrop"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/info_scrim" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/info_scrim_vertical" />
+
+    <!-- oben Plakat und Angaben, unten (sobald gefunden) eine Reihe ähnlicher Filme bzw. Serien -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingBottom="14dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="48dp"
+        android:paddingTop="20dp"
+        android:paddingEnd="48dp"
+        android:paddingBottom="8dp">
+
+        <ImageView
+            android:id="@+id/poster"
+            android:layout_width="200dp"
+            android:layout_height="300dp"
+            android:contentDescription="@string/info_poster"
+            android:scaleType="fitCenter" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="36dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/infoTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:textColor="@color/text"
+                android:textSize="30sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/infoOriginal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/dim"
+                android:textSize="15sp"
+                android:textStyle="italic"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/infoMeta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textColor="@color/text"
+                android:textSize="16sp" />
+
+            <TextView
+                android:id="@+id/infoTech"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:textColor="@color/dim"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/infoPlot"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:ellipsize="end"
+                android:lineSpacingExtra="2dp"
+                android:maxLines="5"
+                android:textColor="@color/text"
+                android:textSize="16sp" />
+
+            <!-- nur sichtbar, wenn die Inhaltsangabe abgeschnitten ist -->
+            <Button
+                android:id="@+id/btnMore"
+                style="@style/InfoButton"
+                android:layout_marginTop="4dp"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp"
+                android:text="@string/info_more"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/infoPeople"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:textColor="@color/dim"
+                android:textSize="14sp" />
+
+            <ProgressBar
+                android:id="@+id/infoProgress"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginTop="12dp" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnResume"
+                    style="@style/InfoButton" />
+
+                <Button
+                    android:id="@+id/btnStart"
+                    style="@style/InfoButton" />
+
+                <Button
+                    android:id="@+id/btnFav"
+                    style="@style/InfoButton" />
+
+                <Button
+                    android:id="@+id/btnCast"
+                    style="@style/InfoButton"
+                    android:contentDescription="@string/info_cast"
+                    android:drawableStart="@drawable/ic_tv_small" />
+
+                <Button
+                    android:id="@+id/btnDownload"
+                    style="@style/InfoButton"
+                    android:contentDescription="@string/info_download"
+                    android:drawableStart="@drawable/ic_download_small" />
+
+                <Button
+                    android:id="@+id/btnProps"
+                    style="@style/InfoButton"
+                    android:contentDescription="@string/info_props"
+                    android:drawableStart="@drawable/ic_info_small" />
+
+                <!-- nur bei heruntergeladenen Dateien sichtbar -->
+                <Button
+                    android:id="@+id/btnDelete"
+                    style="@style/InfoButton"
+                    android:contentDescription="@string/info_delete"
+                    android:drawableStart="@drawable/ic_delete_small"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+        <TextView
+            android:id="@+id/similarTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="48dp"
+            android:textColor="@color/dim"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/similarList"
+            android:layout_width="match_parent"
+            android:layout_height="136dp"
+            android:layout_marginTop="4dp"
+            android:clipToPadding="false"
+            android:paddingStart="44dp"
+            android:paddingEnd="44dp"
+            android:visibility="gone" />
+    </LinearLayout>
+</FrameLayout>

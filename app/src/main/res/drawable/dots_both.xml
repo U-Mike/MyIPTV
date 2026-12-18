@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- gelber (geplant) und roter (läuft) Punkt nebeneinander -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/plan_dot" android:right="16dp" />
+    <item android:drawable="@drawable/rec_dot" android:left="16dp" />
+</layer-list>

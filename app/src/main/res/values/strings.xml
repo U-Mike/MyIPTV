@@ -1,0 +1,53 @@
+<resources>
+    <string name="app_name">MyIPTV</string>
+
+    <!-- Home -->
+    <string name="profile_label">Playliste: %1$s</string>
+    <string name="profile_valid">Playliste: %1$s  ·  gültig bis %2$s</string>
+    <string name="profile_expired">Playliste: %1$s  ·  abgelaufen am %2$s</string>
+    <string name="profile_unlimited">Playliste: %1$s  ·  unbegrenzt gültig</string>
+
+    <!-- Login -->
+    <string name="hint_url_xtream">Server-URL, z. B. http://server.tld:8080</string>
+    <string name="hint_url_m3u">M3U-URL, z. B. http://server.tld/liste.m3u</string>
+    <string name="profile_entry_xtream">%1$s  (Xtream)</string>
+    <string name="profile_entry_m3u">%1$s  (M3U)</string>
+    <string name="fill_all_fields">Bitte alle Felder ausfüllen.</string>
+    <string name="login_failed">Anmeldung fehlgeschlagen: %1$s</string>
+
+    <!-- Browse -->
+    <string name="no_epg">Keine Programmdaten verfügbar</string>
+
+    <!-- Player -->
+    <string name="player_retry">Verbindung unterbrochen – Versuch %1$d von %2$d …</string>
+    <string name="player_retry_server">Server lehnt ab (HTTP %1$d) – Versuch %2$d von %3$d …</string>
+    <string name="player_failed">Wiedergabe nicht möglich\n%1$s\n(%2$s)</string>
+    <string name="info_poster">Filmplakat</string>
+    <string name="info_cast">Auf Fernseher abspielen</string>
+    <string name="info_download">Herunterladen</string>
+    <string name="info_props">Eigenschaften</string>
+    <string name="info_delete">Löschen</string>
+    <string name="info_play">▶  Abspielen</string>
+    <string name="info_resume">▶  Fortsetzen bei %1$s</string>
+    <string name="info_from_start">⏮  Von vorn abspielen</string>
+    <string name="info_fav_add">Zu Favoriten hinzufügen</string>
+    <string name="info_fav_remove">Aus Favoriten entfernen</string>
+    <string name="info_no_details">Keine weiteren Angaben zu diesem Film verfügbar.</string>
+    <string name="info_no_plot">Keine Inhaltsangabe verfügbar.</string>
+    <string name="info_director">Regie: %1$s</string>
+    <string name="info_actors">Mit: %1$s</string>
+    <string name="player_speed">%1$s×</string>
+    <string name="downloads_title">Downloads</string>
+    <string name="downloads_empty">Hier ist noch nichts.\nAuf der Übersichtsseite eines Films oder einer Episode ⬇ wählen.</string>
+    <string name="player_live_title">%1$d  %2$s</string>
+    <string name="settings">Einstellungen</string>
+    <string name="sync">Playliste aktualisieren</string>
+    <string name="search_hint">🔍 Suchen …</string>
+    <string name="manage_categories">Kategorien wählen</string>
+    <string name="info_more">… mehr</string>
+    <string name="player_next_episode">Nächste Folge in %2$d s\n%1$s\nOK: jetzt  ·  Zurück: abbrechen</string>
+    <string name="player_no_previous">Noch kein vorheriger Sender</string>
+    <string name="epg_guide">Programmübersicht</string>
+    <string name="launcher_service_label">MyIPTV als Startbildschirm</string>
+    <string name="launcher_service_desc">Home-Taste öffnet MyIPTV statt Google TV; die freie Taste der Fernbedienung wechselt zwischen MyIPTV und Google TV.</string>
+</resources>

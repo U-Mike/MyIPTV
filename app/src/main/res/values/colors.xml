@@ -1,0 +1,6 @@
+<resources>
+    <color name="panel_sel">#2A3440</color>
+    <color name="accent">#2F80ED</color>
+    <color name="text">#FFFFFF</color>
+    <color name="dim">#9AA4AF</color>
+</resources>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 3D-Modus (Videobrille): Player mit TextureView statt SurfaceView – nur so kann das Bild je Auge doppelt
+     gezeichnet werden. Ersetzt in PlayerActivity den normalen Player (gleiche id). -->
+<androidx.media3.ui.PlayerView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/playerView"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:focusable="true"
+    app:surface_type="texture_view" />

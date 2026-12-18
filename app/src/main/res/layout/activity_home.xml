@@ -1,0 +1,316 @@
+<?xml version="1.0" encoding="utf-8"?>
+<de.myiptv.tv.ui.StereoFrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:id="@+id/root"
+    android:layout_height="match_parent"
+    android:background="#000000">
+
+    <!-- animierter Tageszeit-Himmel über Dresden -->
+    <de.myiptv.tv.ui.SkyView
+        android:id="@+id/sky"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- aktuelle Playliste und Gültigkeit, unauffällig unten links unter dem Zahnrad -->
+    <TextView
+        android:id="@+id/profileName"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="22dp"
+        android:layout_marginBottom="10dp"
+        android:alpha="0.7"
+        android:textColor="@color/dim"
+        android:textSize="12sp" />
+
+    <!-- die Kacheln, oben im Himmel – so bleibt die Stadt unten frei. Außenkanten wie unten: links bündig mit dem
+         Zahnrad (17 + 5 dp Kachelrand = 22 dp), rechts mit der Uhr (14 + 5 = 19 dp); dazwischen gleich große,
+         dehnbare Abstände (Space mit weight 1) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:layout_marginTop="20dp"
+        android:baselineAligned="false"
+        android:orientation="horizontal"
+        android:paddingStart="17dp"
+        android:paddingEnd="14dp">
+
+
+        <!-- links neben Live-TV: YouTube und Prime Video als zwei kleine quadratische Kacheln untereinander, im
+             gleichen Glas-Look. Maße: (138 − 16) / 2 = 61 dp, Abände 8 dp je Seite wie bei den großen Kacheln –
+             so liegen Ober- und Unterkante genau auf einer Linie mit ihnen und alle Lücken sind 16 dp breit. -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <Button
+                android:id="@+id/btnYoutube"
+                style="@style/Tile"
+                android:background="@drawable/tile_bg_small"
+                android:layout_width="61dp"
+                android:layout_height="61dp"
+                android:drawableTop="@drawable/ic_tile_youtube"
+                android:drawablePadding="1dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingStart="2dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="2dp"
+                android:paddingBottom="6dp"
+                android:singleLine="true"
+                android:text="YouTube"
+                android:textSize="10sp"
+                tools:ignore="HardcodedText" />
+
+            <Button
+                android:id="@+id/btnPrime"
+                style="@style/Tile"
+                android:background="@drawable/tile_bg_small"
+                android:layout_width="61dp"
+                android:layout_height="61dp"
+                android:drawableTop="@drawable/ic_tile_prime"
+                android:drawablePadding="1dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingStart="2dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="2dp"
+                android:paddingBottom="6dp"
+                android:singleLine="true"
+                android:text="Prime"
+                android:textSize="10sp"
+                tools:ignore="HardcodedText" />
+        </LinearLayout>
+
+        <Space android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+        <Button android:id="@+id/btnLive" style="@style/Tile" android:nextFocusLeft="@id/btnYoutube" android:drawableTop="@drawable/ic_tile_live" android:drawablePadding="8dp" android:paddingTop="36dp" android:paddingBottom="26dp" android:text="Live-TV" />
+        <Space android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+        <Button android:id="@+id/btnMovies" style="@style/Tile" android:drawableTop="@drawable/ic_tile_movie" android:drawablePadding="8dp" android:paddingTop="36dp" android:paddingBottom="26dp" android:text="Filme" />
+        <Space android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+        <Button android:id="@+id/btnSeries" style="@style/Tile" android:drawableTop="@drawable/ic_tile_series" android:drawablePadding="8dp" android:paddingTop="36dp" android:paddingBottom="26dp" android:text="Serien" />
+        <Space android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+        <Button android:id="@+id/btnFav" style="@style/Tile" android:drawableTop="@drawable/ic_tile_fav" android:drawablePadding="8dp" android:paddingTop="36dp" android:paddingBottom="26dp" android:text="Favoriten" />
+        <Space android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+        <Button android:id="@+id/btnDownloads" style="@style/Tile" android:drawableTop="@drawable/ic_tile_download" android:drawablePadding="8dp" android:paddingTop="36dp" android:paddingBottom="26dp" android:text="Downloads" />
+        <Space android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+
+        <!-- Temperatur in Dresden als kleine Kachel (wie YouTube/Prime), oben bündig mit den anderen; Farbe je
+             nach Temperatur (kalt blau … warm rot); OK öffnet die Wetterseite -->
+        <Button
+            android:id="@+id/weather"
+            style="@style/Tile"
+            android:layout_width="61dp"
+            android:layout_height="61dp"
+            android:layout_gravity="top"
+            android:background="@drawable/tile_bg_small"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:lineSpacingExtra="4dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="2dp"
+            android:text="–°"
+            android:textSize="17sp"
+            tools:ignore="HardcodedText" />
+
+    </LinearLayout>
+
+    <!-- Datum unter der Uhr, z. B. „Mo. 21.09.26“ -->
+    <TextClock
+        android:id="@+id/date"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="20dp"
+        android:layout_marginBottom="14dp"
+        android:fontFamily="sans-serif-medium"
+        android:format12Hour="EE dd.MM.yy"
+        android:format24Hour="EE dd.MM.yy"
+        android:textColor="@color/text"
+        android:textSize="16sp" />
+
+    <!-- Uhrzeit unten rechts, darunter das Datum -->
+    <TextClock
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_marginBottom="34dp"
+        android:id="@+id/clock"
+        android:layout_marginEnd="18dp"
+        android:fontFamily="sans-serif-medium"
+        android:format12Hour="HH:mm"
+        android:format24Hour="HH:mm"
+        android:shadowColor="#66000000"
+        android:shadowDy="2"
+        android:shadowRadius="10"
+        android:textColor="@color/text"
+        android:textSize="44sp" />
+
+    <!-- Ruheansicht: eigene große Uhr mit Datum, mittig knapp über dem Horizont, Umriss-Schrift (innen durchsichtig);
+         unsichtbar, bis die Ruheansicht sie einblendet. Lage setzt HomeActivity.enterIdle(). -->
+    <LinearLayout
+        android:id="@+id/idleClockBox"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:alpha="0"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
+
+        <!-- clipChildren aus: centerInk verschiebt Uhr/Datum per translationX – sonst schnitt die Box den Rand ab -->
+        <de.myiptv.tv.ui.OutlineTextClock
+            android:id="@+id/idleClock"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:format12Hour="HH:mm"
+            android:format24Hour="HH:mm"
+            android:includeFontPadding="false"
+            android:textColor="#FFFFFFFF"
+            android:textSize="84sp" />
+
+        <de.myiptv.tv.ui.OutlineTextClock
+            android:id="@+id/idleDate"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="-23dp"
+            android:fontFamily="sans-serif-medium"
+            android:format12Hour="EE dd.MM.yy"
+            android:format24Hour="EE dd.MM.yy"
+            android:includeFontPadding="false"
+            android:letterSpacing="0.05"
+            android:textColor="#FFFFFFFF"
+            android:textSize="26sp" />
+    </LinearLayout>
+
+    <!-- Statuszeile oben rechts über der Wetter-Kachel (Kacheln bleiben, wo sie sind): Akku-Prozent, Akkusymbol
+         (nur mit Akku, z. B. Pocket TV), WLAN-Empfang -->
+    <LinearLayout
+        android:id="@+id/statusBar"
+        android:layout_width="wrap_content"
+        android:layout_height="16dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="3dp"
+        android:layout_marginEnd="21dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/batteryText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:includeFontPadding="false"
+            android:shadowColor="#99000000"
+            android:shadowDy="1"
+            android:shadowRadius="3"
+            android:textColor="#E6FFFFFF"
+            android:textSize="11sp"
+            android:visibility="gone" />
+
+        <de.myiptv.tv.ui.BatteryIcon
+            android:id="@+id/batteryIcon"
+            android:layout_width="20dp"
+            android:layout_height="10dp"
+            android:layout_marginStart="4dp"
+            android:visibility="gone" />
+
+        <de.myiptv.tv.ui.WifiIcon
+            android:id="@+id/wifiIcon"
+            android:layout_width="16dp"
+            android:layout_height="13dp"
+            android:layout_marginStart="8dp"
+            android:layout_marginBottom="3dp" />
+    </LinearLayout>
+
+    <!-- Ruheansicht: oben rechts aktuelle Temperatur (Umriss-Schrift wie die Uhr), darunter das Wettersymbol -->
+    <LinearLayout
+        android:id="@+id/idleWeatherBox"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="24dp"
+        android:layout_marginEnd="32dp"
+        android:alpha="0"
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
+
+        <de.myiptv.tv.ui.OutlineTextView
+            android:id="@+id/idleTemp"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:includeFontPadding="false"
+            android:textColor="#FFFFFFFF"
+            android:textSize="40sp" />
+
+    </LinearLayout>
+
+    <!-- unten links: Einstellungen, Bibliothek aktualisieren und deren Stand; mit ▼ erreichbar -->
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="12dp"
+        android:layout_marginBottom="28dp"
+        android:baselineAligned="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+    <Button
+        android:id="@+id/btnSettings"
+        android:contentDescription="@string/settings"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:alpha="0.8"
+        android:background="@drawable/item_bg"
+        android:focusable="true"
+        android:minWidth="0dp"
+        android:minHeight="0dp"
+        android:paddingStart="10dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="6dp"
+        android:stateListAnimator="@null"
+        android:text="⚙"
+        android:textColor="@color/text"
+        android:textSize="22sp"
+        tools:ignore="HardcodedText" />
+
+    <!-- Kästchen bleibt stehen, beim Aktualisieren dreht sich nur das Symbol darin -->
+    <FrameLayout
+        android:id="@+id/btnSync"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="-7dp"
+        android:alpha="0.8"
+        android:background="@drawable/item_bg"
+        android:clickable="true"
+        android:contentDescription="@string/sync"
+        android:focusable="true"
+        android:padding="9dp">
+
+        <ImageView
+            android:id="@+id/syncIcon"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_sync" />
+    </FrameLayout>
+
+    <!-- Stand der Bibliothek, gleiche Schrift wie „Playliste: …“ darunter -->
+    <TextView
+        android:id="@+id/syncLabel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:alpha="0.7"
+        android:textColor="@color/dim"
+        android:textSize="12sp" />
+    </LinearLayout>
+</de.myiptv.tv.ui.StereoFrameLayout>

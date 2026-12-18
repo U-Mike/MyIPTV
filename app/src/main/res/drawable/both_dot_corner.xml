@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Startseite: gelber (geplant) und roter (läuft) Punkt unten rechts auf der Live-TV-Kachel -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="8dp"
+        android:height="8dp"
+        android:bottom="12dp"
+        android:gravity="bottom|end"
+        android:right="24dp">
+        <shape android:shape="oval">
+            <solid android:color="#99FDD835" />
+        </shape>
+    </item>
+    <item
+        android:width="8dp"
+        android:height="8dp"
+        android:bottom="12dp"
+        android:gravity="bottom|end"
+        android:right="12dp">
+        <shape android:shape="oval">
+            <solid android:color="#99E53935" />
+        </shape>
+    </item>
+</layer-list>

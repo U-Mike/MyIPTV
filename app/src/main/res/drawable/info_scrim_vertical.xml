@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hintergrundbild oben und unten weich ins Dunkle auslaufen lassen (keine harten Bildkanten, ruhiger unter der
+     Reihe „Ähnliche Filme") -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient
+        android:angle="90"
+        android:centerY="0.5"
+        android:startColor="#F0101418"
+        android:centerColor="#00101418"
+        android:endColor="#A0101418" />
+</shape>

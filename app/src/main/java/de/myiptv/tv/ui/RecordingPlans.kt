@@ -1,0 +1,204 @@
+package de.myiptv.tv.ui
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import androidx.core.content.edit
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Geplante Aufnahmen (aus der Programmübersicht). Gespeichert in eigenen Prefs, zur Startzeit weckt der
+ * AlarmManager den [RecordingService], der die Aufnahme ohne Player beginnt ([LiveRecorder.startPlanned]).
+ * Nur ein Stream erlaubt → überschneidende Aufnahmen verschiedener Sender werden abgelehnt.
+ */
+object RecordingPlans {
+    data class Plan(
+        val id: Long,
+        val channel: String,
+        val title: String,
+        val icon: String,
+        /** Stream-Adresse (mit Zugangsdaten – bleibt nur in den App-Prefs) */
+        val url: String,
+        /** Beginn der Aufnahme (Sendungsbeginn − Vorlauf) */
+        val start: Long,
+        val end: Long,
+        /** Sendungsbeginn (zum Wiedererkennen in der Programmübersicht) */
+        val showStart: Long,
+    )
+
+    private const val PREFS = "recordings"
+    private const val KEY = "plans"
+
+    private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    @Synchronized
+    fun plans(c: Context): List<Plan> {
+        val raw = prefs(c).getString(KEY, null) ?: return emptyList()
+        return try {
+            val a = JSONArray(raw)
+            (0 until a.length()).map { i ->
+                val o = a.getJSONObject(i)
+                Plan(
+                    o.getLong("id"), o.optString("channel"), o.optString("title"), o.optString("icon"),
+                    o.getString("url"), o.getLong("start"), o.getLong("end"), o.optLong("showStart"),
+                )
+            }.sortedBy { it.start }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /** Adressen aller geplanten Aufnahmen (zwischengespeichert – wird beim Zeichnen von Listen oft gefragt) */
+    @Volatile private var urlCache: Set<String>? = null
+
+    fun urls(c: Context): Set<String> = urlCache ?: plans(c).mapTo(HashSet()) { it.url }.also { urlCache = it }
+
+    @Synchronized
+    private fun save(c: Context, list: List<Plan>) {
+        urlCache = list.mapTo(HashSet()) { it.url }
+        // gelbe Punkte überall auffrischen
+        LiveRecorder.notifyChanged()
+        val a = JSONArray()
+        for (p in list) {
+            a.put(
+                JSONObject()
+                    .put("id", p.id).put("channel", p.channel).put("title", p.title).put("icon", p.icon)
+                    .put("url", p.url).put("start", p.start).put("end", p.end).put("showStart", p.showStart),
+            )
+        }
+        prefs(c).edit { putString(KEY, a.toString()) }
+    }
+
+    /** geplant für diesen Sender und diese Sendung? */
+    fun find(c: Context, url: String, showStart: Long): Plan? =
+        plans(c).firstOrNull { it.url == url && it.showStart == showStart }
+
+    /**
+     * Aufnahme planen. Rückgabe: null = geplant, sonst der Grund, warum nicht (Überschneidung mit anderem Sender).
+     */
+    fun add(c: Context, channel: String, title: String, icon: String, url: String, showStart: Long, showEnd: Long): String? {
+        val start = showStart - LiveRecorder.PRE_PAD_MS
+        val end = showEnd + LiveRecorder.POST_PAD_MS
+        val list = plans(c)
+        if (list.any { it.url == url && it.showStart == showStart }) return null
+        // nur ein Stream: andere Sender dürfen sich nicht überschneiden (Vor-/Nachlauf darf es)
+        val clash = list.firstOrNull { it.url != url && it.showStart < showEnd && it.end - LiveRecorder.POST_PAD_MS > showStart }
+        if (clash != null) {
+            return "Überschneidet sich mit der geplanten Aufnahme „${clash.title}“ " +
+                "(${LiveRecorder.timeText(clash.showStart)}–${LiveRecorder.timeText(clash.end - LiveRecorder.POST_PAD_MS)}).\n\n" +
+                "Dein Zugang erlaubt nur einen Sender gleichzeitig."
+        }
+        LiveRecorder.active?.let { r ->
+            if (r.url != url && r.endWall > showStart + 60_000L) {
+                return "Bis ${LiveRecorder.timeText(r.endWall)} läuft die Aufnahme „${r.title}“.\n\n" +
+                    "Dein Zugang erlaubt nur einen Sender gleichzeitig."
+            }
+        }
+        val plan = Plan(System.currentTimeMillis(), channel, title, icon, url, start, end, showStart)
+        save(c, list + plan)
+        arm(c, plan)
+        return null
+    }
+
+    fun remove(c: Context, id: Long) {
+        val list = plans(c)
+        val p = list.firstOrNull { it.id == id } ?: return
+        save(c, list - p)
+        alarmManager(c).cancel(pending(c, p.id))
+    }
+
+    /** zur Startzeit vom Dienst aufgerufen: Plan aus der Liste nehmen und zurückgeben */
+    fun take(c: Context, id: Long): Plan? {
+        val list = plans(c)
+        val p = list.firstOrNull { it.id == id } ?: return null
+        save(c, list - p)
+        return p
+    }
+
+    /** Wecker neu stellen (App-Start, nach Neustart des Geräts); vergangene Pläne verwerfen, schon begonnene sofort starten */
+    fun rearmAll(c: Context) {
+        val now = System.currentTimeMillis()
+        val list = plans(c)
+        val keep = list.filter { it.end > now }
+        if (keep.size != list.size) save(c, keep)
+        keep.forEach { arm(c, it) }
+    }
+
+    private fun alarmManager(c: Context) = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+
+    private fun intent(c: Context, id: Long) =
+        Intent(c, RecordingService::class.java).setAction(RecordingService.ACTION_PLAN).putExtra(RecordingService.EXTRA_ID, id)
+
+    private fun pending(c: Context, id: Long): PendingIntent {
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val i = intent(c, id)
+        return if (Build.VERSION.SDK_INT >= 26) PendingIntent.getForegroundService(c, id.toInt(), i, flags)
+        else PendingIntent.getService(c, id.toInt(), i, flags)
+    }
+
+    private fun arm(c: Context, p: Plan) {
+        val am = alarmManager(c)
+        val at = maxOf(p.start, System.currentTimeMillis() + 1_000L)
+        val pi = pending(c, p.id)
+        try {
+            if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            } else {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            }
+        } catch (_: SecurityException) {
+            am.set(AlarmManager.RTC_WAKEUP, at, pi)
+        }
+    }
+}
+
+/**
+ * Markierungen für Aufnahmen: rot = läuft gerade, gelb = geplant. Zustand als Bits ([REC], [PLAN]), dazu die
+ * passende Grafik (ein Punkt bzw. beide nebeneinander).
+ */
+object RecDots {
+    const val REC = 1
+    const val PLAN = 2
+
+    /** Zustand für einen Sender, der unter diesen Adressen läuft (Fassungen FHD/HD …) */
+    fun stateOf(c: Context, urls: Collection<String>): Int {
+        var s = 0
+        if (LiveRecorder.active?.url?.let { it in urls } == true) s = s or REC
+        if (RecordingPlans.urls(c).any { it in urls }) s = s or PLAN
+        return s
+    }
+
+    /** Zustand insgesamt (Startseiten-Kachel, Kategorie „Sendungen“) */
+    fun anyState(c: Context): Int =
+        (if (LiveRecorder.active != null) REC else 0) or (if (RecordingPlans.urls(c).isNotEmpty()) PLAN else 0)
+
+    /** Grafik für Listen (Kategorie, Reiter); 0 = keine */
+    fun drawable(state: Int): Int = when (state) {
+        REC -> de.myiptv.tv.R.drawable.rec_dot
+        PLAN -> de.myiptv.tv.R.drawable.plan_dot
+        REC or PLAN -> de.myiptv.tv.R.drawable.dots_both
+        else -> 0
+    }
+
+    /** Grafik unten rechts auf der Live-TV-Kachel; 0 = keine */
+    fun cornerDrawable(state: Int): Int = when (state) {
+        REC -> de.myiptv.tv.R.drawable.rec_dot_corner
+        PLAN -> de.myiptv.tv.R.drawable.plan_dot_corner
+        REC or PLAN -> de.myiptv.tv.R.drawable.both_dot_corner
+        else -> 0
+    }
+
+    const val RED = 0xFFE53935.toInt()
+    const val YELLOW = 0xFFFDD835.toInt()
+}
+
+/** Nach dem Neustart des Geräts sind alle Wecker weg – geplante Aufnahmen neu stellen. */
+class RecordingBootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED) RecordingPlans.rearmAll(context)
+    }
+}

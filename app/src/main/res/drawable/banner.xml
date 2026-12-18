@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Banner (App-Liste Fire TV / Google TV): Symbol links, Schriftzug „MyIPTV“ rechts -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp"
+    android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#0D2547" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.05" android:pathData="M0,0h320v90h-320z" />
+    <!-- Symbol (wie ic_launcher, ohne Hintergrund) -->
+    <group android:translateX="4" android:translateY="38" android:scaleX="0.95" android:scaleY="0.95">
+        <path android:strokeColor="#5AA2FF" android:strokeWidth="4" android:strokeLineCap="round"
+            android:pathData="M54,34L40,19M54,34L68,19" />
+        <path android:fillColor="#2F80ED"
+            android:pathData="M28,34h52a8,8 0 0 1 8,8v32a8,8 0 0 1 -8,8h-52a8,8 0 0 1 -8,-8v-32a8,8 0 0 1 8,-8z" />
+        <path android:fillColor="#0B1B36"
+            android:pathData="M31,40h46a5,5 0 0 1 5,5v26a5,5 0 0 1 -5,5h-46a5,5 0 0 1 -5,-5v-26a5,5 0 0 1 5,-5z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M48,48L65,58L48,68z" />
+        <path android:fillColor="#5AA2FF"
+            android:pathData="M42,86h24a2,2 0 0 1 0,4h-24a2,2 0 0 1 0,-4z" />
+    </group>
+    <!-- „My“ weiß -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="8" android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M124,112V70L139,94L154,70V112M164,84L175,106M186,84L172,122" />
+    <!-- „IPTV“ blau -->
+    <path android:strokeColor="#5AA2FF" android:strokeWidth="8" android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M200,70V112M214,112V70H226A11,11 0 0 1 226,92H214M244,70H270M257,70V112M282,70L294,112L306,70" />
+</vector>

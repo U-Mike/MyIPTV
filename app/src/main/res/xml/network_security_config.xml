@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Viele IPTV-Anbieter liefern nur über http, die Adresse gibt der Nutzer selbst ein.
+     Deshalb ist Klartext erlaubt; vertraut wird nur den System-Zertifikaten. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

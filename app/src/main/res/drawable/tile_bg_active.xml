@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- wie tile_bg, aber mit grüner Umrandung: kennzeichnet das aktive Profil in der Profilliste -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <layer-list>
+            <item>
+                <shape>
+                    <gradient android:angle="315" android:endColor="#D92563D9" android:startColor="#E64C9BFF" />
+                    <stroke android:width="3dp" android:color="#FF3DDC84" />
+                    <corners android:radius="18dp" />
+                </shape>
+            </item>
+            <item android:bottom="56dp" android:left="3dp" android:right="3dp" android:top="3dp">
+                <shape>
+                    <gradient android:angle="270" android:endColor="#00FFFFFF" android:startColor="#40FFFFFF" />
+                    <corners android:topLeftRadius="15dp" android:topRightRadius="15dp" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+    <item>
+        <layer-list>
+            <item>
+                <shape>
+                    <gradient android:angle="315" android:endColor="#14FFFFFF" android:startColor="#38FFFFFF" />
+                    <stroke android:width="3dp" android:color="#FF3DDC84" />
+                    <corners android:radius="18dp" />
+                </shape>
+            </item>
+            <item android:bottom="56dp" android:left="3dp" android:right="3dp" android:top="3dp">
+                <shape>
+                    <gradient android:angle="270" android:endColor="#00FFFFFF" android:startColor="#2EFFFFFF" />
+                    <corners android:topLeftRadius="15dp" android:topRightRadius="15dp" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</selector>

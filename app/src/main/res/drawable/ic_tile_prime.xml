@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Prime Video als schlichtes weißes Symbol: Wiedergabe-Dreieck über dem typischen Lächel-Pfeil -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M9,4.5v9l7,-4.5z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M3.5,16.5c5,3 12,3 17,0"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M18.2,14.6l3.3,1.4l-2.1,2.9z" />
+</vector>
