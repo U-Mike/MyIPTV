@@ -1236,13 +1236,13 @@ class GuideActivity : AppCompatActivity() {
 
     /**
      * Zeilen eines Sport-Reiters: je Tag eine Überschrift, darunter je Sender EINE Zeile mit seinen Übertragungen
-     * dieses Tages (nach Beginn); die Sender nach ihrer ersten Übertragung. Was gerade läuft, zählt zu heute.
+     * dieses Tages (nach Beginn); die Sender nach ihrer ersten Übertragung. Tag = Kalendertag des Beginns, Grenze
+     * genau um Mitternacht (Nutzerwunsch): was vor Mitternacht beginnt und darüber läuft, gehört zum Vortag.
      */
     private fun rebuildRows(s: SportTab) {
         // Player: Sender ▲▼ wechselt durch die gefundenen Sender, jeden nur einmal
         val queue = s.found.map { it.variants.first() }.distinctBy { it.id }
-        val t = System.currentTimeMillis()
-        val byDay = s.found.groupBy { sportDay(max(it.start, t)) }
+        val byDay = s.found.groupBy { dayStart(it.start) }
         val out = ArrayList<Row>(s.found.size + byDay.size)
         for ((day, list) in byDay) {
             out += Row.Day(dayTitle(day, list.size))
@@ -1531,20 +1531,18 @@ class GuideActivity : AppCompatActivity() {
         return c.timeInMillis
     }
 
-    /**
-     * Tag einer Übertragung in den Sport-Reitern: bis 6 Uhr früh zählt noch zum Vortag – Nachtspiele (z. B. NFL
-     * 02:15) gehören zum Abend davor.
-     */
-    private fun sportDay(t: Long): Long = dayStart(t - 6 * 60 * MIN_MS)
-
     private val weekdayFmt = SimpleDateFormat("EEEE, dd.MM.", Locale.GERMANY)
 
-    /** Tages-Überschrift im Sport-Reiter: „Heute · Donnerstag, 18.12.   3 Live-Übertragungen“ */
+    /**
+     * Tages-Überschrift im Sport-Reiter: „Heute · Donnerstag, 18.12.   3 Live-Übertragungen“. „Gestern“ steht nur
+     * über Übertragungen, die gestern begonnen haben und noch laufen (über Mitternacht).
+     */
     private fun dayTitle(day: Long, count: Int): CharSequence {
-        val today = sportDay(System.currentTimeMillis())
+        val today = dayStart(System.currentTimeMillis())
         val rel = when (day) {
             today -> "Heute  ·  "
             dayStart(today, 1) -> "Morgen  ·  "
+            dayStart(today, -1) -> "Gestern  ·  "
             else -> ""
         }
         val head = rel + weekdayFmt.format(Date(day))
