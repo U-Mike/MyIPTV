@@ -133,12 +133,15 @@
                     tools:ignore="HardcodedText" />
             </LinearLayout>
 
+            <!-- hält beim Öffnen den Fokus, bis „Alle“ da ist – ohne die graue System-Hervorhebung (Android 8+) -->
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvCategories"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_marginTop="4dp"
-                android:layout_weight="1" />
+                android:layout_weight="1"
+                android:defaultFocusHighlightEnabled="false"
+                tools:targetApi="o" />
         </LinearLayout>
 
         <FrameLayout

@@ -386,8 +386,14 @@ class BrowseActivity : AppCompatActivity() {
 
         // Die Tastatur soll nur erscheinen, wenn man das Suchfeld ausdrücklich mit OK anwählt –
         // nicht schon beim Öffnen der Seite oder beim bloßen Darüberwandern mit dem Fokus.
-        // (Im Layout ist das Feld zunächst nicht fokussierbar; siehe enableSearch().)
+        // (Im Layout ist das Feld zunächst nicht fokussierbar; siehe enableTopControls().)
         search.showSoftInputOnFocus = false
+        // Beim Öffnen soll der Fokus gleich auf „Alle“ stehen (Nutzerwunsch 18.12.2026). Bis die Kategorien da sind,
+        // nehmen daher auch die Knöpfe oben keinen Fokus an – sonst gab Android ihn beim Öffnen dem ersten davon
+        // (Live-TV: Kalendersymbol, Filme/Serien: „Sortieren“, Episoden: „Favorit“), und er sprang erst nach dem
+        // Laden auf „Alle“. So bekommt die noch leere Kategorieliste den Anfangsfokus (unsichtbar) und gibt ihn an
+        // „Alle“ weiter, sobald die Einträge stehen. Freigabe in enableTopControls().
+        for (v in topButtons()) v.isFocusable = false
         search.setOnClickListener {
             val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
             imm.showSoftInput(search, 0)
@@ -618,9 +624,21 @@ class BrowseActivity : AppCompatActivity() {
         if (titleView.text != pageTitle) titleView.text = pageTitle
     }
 
-    private fun enableSearch() {
-        search.isFocusable = true
-        search.isFocusableInTouchMode = true
+    /** Knöpfe oben: Sortieren und Filter bzw. Favorit (rechts), Kalender (Live-TV) und Zahnrad (über den Kategorien) */
+    private fun topButtons(): List<View> =
+        listOf(btnSort, btnFilter, findViewById<View>(R.id.btnGuide), findViewById<View>(R.id.btnManage))
+
+    /**
+     * Suchfeld und Knöpfe oben dürfen den Fokus bekommen (nach dem Laden der Kategorien). Per post: läuft erst nach
+     * dem Layout der Kategorieliste – der Fokus steht dann schon auf „Alle“. Kamen die Kategorien noch vor dem
+     * ersten Bild, läuft es erst, nachdem Android den Anfangsfokus vergeben hat (sonst bekäme ihn wieder ein Knopf).
+     */
+    private fun enableTopControls() {
+        rvCategories.post {
+            search.isFocusable = true
+            search.isFocusableInTouchMode = true
+            for (v in topButtons()) v.isFocusable = true
+        }
     }
 
     private fun loadCategories() {
@@ -662,7 +680,7 @@ class BrowseActivity : AppCompatActivity() {
                 progress.visibility = View.GONE
                 showEmpty("Fehler beim Laden:\n" + (e.message ?: e.javaClass.simpleName))
             }
-            enableSearch()
+            enableTopControls()
         }
     }
 
