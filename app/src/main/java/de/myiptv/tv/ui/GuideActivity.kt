@@ -1833,13 +1833,9 @@ class GuideActivity : AppCompatActivity() {
         override fun onDraw(canvas: Canvas) {
             val w = width
             val h = height.toFloat()
-            // Sport-Reiter: kein Zeitraster, die Übertragungen stehen als Liste je Sender – hier die Bedienung
-            if (currentSport != null) {
-                paint.typeface = Typeface.DEFAULT
-                val hint = "◄ ► Übertragung wählen  ·  OK ansehen  ·  OK lang: aufnehmen"
-                canvas.drawText(hint, nameWidth + gap + 8 * density, h - 9 * density, paint)
-                return
-            }
+            // Sport-Reiter: kein Zeitraster, die Übertragungen stehen als Liste je Sender – die Leiste bleibt leer
+            // (auch keine Bedienhinweise, Nutzerwunsch)
+            if (currentSport != null) return
             paint.typeface = Typeface.DEFAULT_BOLD
             tmpDate.time = windowStart
             // „Heute, Do 18.12.“ / „Morgen, Fr 19.12.“ / weiter voraus nur „Sa 20.12.“
