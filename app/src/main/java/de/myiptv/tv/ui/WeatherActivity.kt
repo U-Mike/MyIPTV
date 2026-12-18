@@ -11,6 +11,7 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -22,16 +23,23 @@ import androidx.core.view.doOnLayout
 import androidx.lifecycle.lifecycleScope
 import de.myiptv.tv.R
 import de.myiptv.tv.data.Http
+import de.myiptv.tv.data.HttpStatusException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import javax.net.ssl.SSLException
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
@@ -77,6 +85,13 @@ class WeatherActivity : AppCompatActivity() {
         private const val GAP = 8
         /** offene Seite: so oft Werte und Radar neu laden */
         private const val REFRESH_MS = 10L * 60 * 1000
+        /** Vorhersage laden: Versuche mit Wartezeit davor – kurze Aussetzer (z. B. WLAN nach dem Aufwachen) überbrücken */
+        private val RETRY_DELAYS_MS = longArrayOf(0L, 2000L, 5000L)
+        /** alle Versuche gescheitert: so bald noch einmal probieren */
+        private const val RETRY_MS = 30_000L
+        /** zuletzt geladene Vorhersage so lange als Ersatz zeigen, wenn Open-Meteo gerade nicht antwortet */
+        private const val CACHE_MAX_AGE_MS = 12L * 60 * 60 * 1000
+        private const val TAG = "MyIPTV-Weather"
 
         /** Farbe zur Temperatur: eisblau (≤ −10°) über hellblau, weiß (10°), gelb, orange bis rot (≥ 32°) */
         fun temperatureColor(t: Float): Int {
@@ -170,26 +185,35 @@ class WeatherActivity : AppCompatActivity() {
     /** Bleibt die Seite offen, alle 10 Minuten neu laden (Werte und Radar; RainViewer liefert alle 10 Min.) */
     private val refresh = Runnable { load() }
 
+    /** „Stand hh:mm“ oben rechts – bei fehlender Verbindung mit Hinweis */
+    private var standLabel: TextView? = null
+    private var standTime = 0L
+
+    /** letzte erfolgreich geladene Vorhersage (Rohtext), Ersatz bei kurzen Aussetzern von Netz oder Server */
+    private val forecastCache get() = File(cacheDir, "weather_forecast.json")
+
     private fun load() {
         handler.removeCallbacks(refresh)
         handler.postDelayed(refresh, REFRESH_MS)
         lifecycleScope.launch {
-            val first = radarFrames.isEmpty() && content.childCount == 0
-            val json = withContext(Dispatchers.IO) { runCatching { JSONObject(Http.getString(FORECAST)) }.getOrNull() }
-            if (json == null) {
-                // beim Auffrischen ohne Netz: alten Stand stehen lassen
-                if (first) status.text = "Wetterdaten konnten nicht geladen werden.\nBesteht eine Internetverbindung?"
-                return@launch
+            // beim Öffnen sofort den zuletzt geladenen Stand zeigen (höchstens 12 h alt), frisch geladen wird gleich danach
+            if (content.childCount == 0) {
+                withContext(Dispatchers.IO) { cachedForecast() }?.let { (json, time) -> show(json, time, fresh = false) }
             }
-            status.visibility = View.GONE
-            // Seite neu aufbauen; das bisherige Radar läuft im neuen Feld weiter, bis die neuen Bilder da sind
-            handler.removeCallbacks(radarTick)
-            content.removeAllViews()
-            build(json)
-            if (radarFrames.isNotEmpty()) {
-                radarIndex = radarIndex.coerceAtMost(radarFrames.size - 1)
-                showRadarFrame()
-                handler.postDelayed(radarTick, 600L)
+            val (json, reason) = fetchForecast()
+            if (json != null) {
+                show(json, System.currentTimeMillis(), fresh = true)
+            } else {
+                // Netz oder Server gerade gestört (Nutzer 18.12.2026: Meldung trotz WLAN): alten Stand stehen lassen
+                // und in 30 s erneut versuchen statt erst beim nächsten Öffnen
+                handler.removeCallbacks(refresh)
+                handler.postDelayed(refresh, RETRY_MS)
+                if (content.childCount == 0) {
+                    status.text = "Wetterdaten konnten nicht geladen werden" + (reason?.let { "\n($it)" } ?: "") +
+                        "\nNeuer Versuch in 30 Sekunden …"
+                    return@launch
+                }
+                standLabel?.text = "Stand " + clockFmt.format(Date(standTime)) + " · keine Verbindung"
             }
             // Radar dauert länger (viele Kartenkacheln) – kommt nach
             val frames = withContext(Dispatchers.IO) { runCatching { loadRadar() }.getOrDefault(emptyList()) }
@@ -205,12 +229,64 @@ class WeatherActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Vorhersage laden, bei Fehler bis zu dreimal (gleich, nach 2 s, nach 5 s). Ergebnis: Vorhersage oder null mit
+     * kurzem Grund für die Meldung (DNS, Zeitüberschreitung, HTTP-Code …), der auch ins Protokoll geht.
+     */
+    private suspend fun fetchForecast(): Pair<JSONObject?, String?> = withContext(Dispatchers.IO) {
+        var reason: String? = null
+        for (wait in RETRY_DELAYS_MS) {
+            if (wait > 0) delay(wait)
+            try {
+                val text = Http.getString(FORECAST)
+                val json = JSONObject(text)
+                runCatching { forecastCache.writeText(text) }
+                return@withContext json to null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                reason = when (e) {
+                    is UnknownHostException -> "Server nicht gefunden"
+                    is SocketTimeoutException -> "Zeitüberschreitung"
+                    is HttpStatusException -> "Server antwortet mit HTTP ${e.code}"
+                    is SSLException -> "sichere Verbindung fehlgeschlagen"
+                    else -> e.javaClass.simpleName
+                }
+                Log.w(TAG, "Vorhersage nicht geladen: $reason", e)
+            }
+        }
+        null to reason
+    }
+
+    /** zuletzt geladene Vorhersage mit ihrem Zeitpunkt, wenn höchstens [CACHE_MAX_AGE_MS] alt */
+    private fun cachedForecast(): Pair<JSONObject, Long>? = runCatching {
+        val f = forecastCache
+        val time = f.lastModified()
+        if (!f.exists() || System.currentTimeMillis() - time > CACHE_MAX_AGE_MS) null
+        else JSONObject(f.readText()) to time
+    }.getOrNull()
+
+    /** Seite neu aufbauen; das bisherige Radar läuft im neuen Feld weiter, bis die neuen Bilder da sind */
+    private fun show(json: JSONObject, time: Long, fresh: Boolean) {
+        status.visibility = View.GONE
+        handler.removeCallbacks(radarTick)
+        content.removeAllViews()
+        build(json, time, fresh)
+        if (radarFrames.isNotEmpty()) {
+            radarIndex = radarIndex.coerceAtMost(radarFrames.size - 1)
+            showRadarFrame()
+            handler.postDelayed(radarTick, 600L)
+        }
+    }
+
     // ---------------------------------------------------------------- Aufbau
 
-    private fun build(json: JSONObject) {
+    /** [time] = Stand der Daten; [fresh] = gerade geladen (nur dann gilt er auch für die Startseite) */
+    private fun build(json: JSONObject, time: Long, fresh: Boolean) {
         val cur = json.getJSONObject("current")
-        // gleicher Stand auf der Startseite (Kachel, Ruheansicht, Himmel)
-        de.myiptv.tv.data.WeatherService.takeFrom(cur)
+        // gleicher Stand auf der Startseite (Kachel, Ruheansicht, Himmel) – nicht mit einer alten Vorhersage
+        if (fresh) de.myiptv.tv.data.WeatherService.takeFrom(cur)
+        standTime = time
         val daily = json.getJSONObject("daily")
         val temp = cur.optDouble("temperature_2m").toFloat()
         val isDay = cur.optInt("is_day", 1) == 1
@@ -219,7 +295,9 @@ class WeatherActivity : AppCompatActivity() {
         // Kopfzeile
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         head.addView(text("Wetter in Dresden", 16f, 0xFF9AA4AF.toInt()), LinearLayout.LayoutParams(0, -2, 1f))
-        head.addView(text("Stand " + clockFmt.format(Date()), 16f, 0xFF9AA4AF.toInt()))
+        val stand = text("Stand " + clockFmt.format(Date(time)), 16f, 0xFF9AA4AF.toInt())
+        standLabel = stand
+        head.addView(stand)
         content.addView(head)
 
         // jetzt: links eine große Glas-Kachel mit Symbol, Temperatur und Beschreibung, rechts 12 kleine
