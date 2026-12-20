@@ -246,6 +246,12 @@ object Nas {
         return false
     }
 
+    /**
+     * Neu verbinden (Aufnahme: Schreiben scheitert wiederholt) – nach Standby des Geräts oder Ruhezustand des NAS
+     * sind die alten Verbindungen oft tot, ohne dass es jemand merkt.
+     */
+    fun reconnect() = resetConnections()
+
     /** alle Verbindungen dieses Zugangs schließen; die nächste Abfrage baut neu auf */
     private fun resetConnections() {
         val old = ctx ?: return

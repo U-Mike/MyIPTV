@@ -353,6 +353,7 @@ class PlayerActivity : AppCompatActivity() {
                     readySince = now
                     if (startRequestedAt > 0L) Log.i(TAG, "Start nach ${now - startRequestedAt} ms: ${statsText()}")
                     startRequestedAt = 0L
+                    checkRecordingLength()
                 }
                 if (bufferingSince > 0L) {
                     Log.i(TAG, (if (afterSeek) "Spulen fertig nach " else "Hänger vorbei nach ") +
@@ -630,6 +631,14 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun play(i: Int) {
+        // Aufnahme wird gerade repariert (Zeitstempel): erst danach abspielen
+        TsRepair.fileOf(items[i])?.let { f ->
+            TsRepair.job(f)?.let { job ->
+                Toast.makeText(this, "Diese Aufnahme wird gerade repariert (${job.percent} %) – Abspielen geht, sobald das fertig ist", Toast.LENGTH_LONG).show()
+                if (player?.currentMediaItem == null) finish()
+                return
+            }
+        }
         // nur ein Stream erlaubt: anderer Sender/Film erst, wenn die Aufnahme beendet ist
         val rec = LiveRecorder.active
         if (rec != null) {
@@ -1343,6 +1352,45 @@ class PlayerActivity : AppCompatActivity() {
                 then()
             }
             .setOnCancelListener { if (player?.currentMediaItem == null) finish() }
+            .showFocused()
+    }
+
+    // ---------------------------------------------------------------- Aufnahme mit springenden Zeitstempeln
+
+    /** für diese Adresse schon gefragt (einmal je Player) */
+    private var repairOffered: String? = null
+
+    /**
+     * Eigene Aufnahme, deren Länge unmöglich ist (z. B. 20 Std. – während der Aufnahme war die Verbindung zum
+     * Anbieter unterbrochen, die Zeitstempel springen): Spulen klappt dann nicht. Reparatur anbieten ([TsRepair]).
+     */
+    private fun checkRecordingLength() {
+        val p = player ?: return
+        if (items.isEmpty()) return
+        val item = current
+        val file = TsRepair.fileOf(item) ?: return
+        if (repairOffered == item.url || !TsRepair.isRecording(file, item.name)) return
+        val dur = p.duration
+        if (dur == C.TIME_UNSET || !TsRepair.implausible(this, item.name, dur)) return
+        repairOffered = item.url
+        Log.i(TAG, "Aufnahme mit unmöglicher Länge ${formatTime(dur)}: ${item.name}")
+        AlertDialog.Builder(this)
+            .setTitle("⚠ Länge der Aufnahme stimmt nicht")
+            .setMessage(
+                "Die Aufnahme meldet ${formatTime(dur)}. Während der Aufnahme war die Verbindung zum Anbieter " +
+                    "unterbrochen, danach springen die Zeitmarken – deshalb klappt Spulen nicht.\n\n" +
+                    "Jetzt reparieren? Dauert je nach Größe einige Minuten und läuft im Hintergrund (Fortschritt in " +
+                    "„Downloads“). Danach stimmen Länge und Spulen.",
+            )
+            .setPositiveButton("Reparieren") { _, _ ->
+                val app = applicationContext
+                val title = item.name
+                Toast.makeText(this, "🛠 Reparatur läuft – Fortschritt in „Downloads“", Toast.LENGTH_LONG).show()
+                // erst den Player schließen (gibt die Datei frei), dann reparieren
+                finish()
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ TsRepair.start(app, file, title) }, 1500L)
+            }
+            .setNegativeButton("Weiter ansehen", null)
             .showFocused()
     }
 

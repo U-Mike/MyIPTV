@@ -25,7 +25,6 @@ import android.util.Log
 import de.myiptv.tv.data.Downloads
 import de.myiptv.tv.data.Nas
 import de.myiptv.tv.data.Store
-import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -233,12 +232,17 @@ object LiveRecorder {
         changed()
     }
 
-    /** Aufnahme beenden – das bisher Aufgenommene bleibt als Datei. Wartet kurz, bis die Datei fertig ist. */
+    /**
+     * Aufnahme beenden – das bisher Aufgenommene bleibt als Datei. Wartet kurz; hängt das Schreiben (NAS antwortet
+     * nicht), wird die Verbindung trotzdem freigegeben (die nächste Aufnahme braucht sie), und das Speichern läuft
+     * im Hintergrund zu Ende.
+     */
     fun stop() {
         val r = active ?: return
         r.stop = true
         synchronized(r.buffer.lock) { r.buffer.lock.notifyAll() }
         r.thread?.join(3000)
+        if (r.thread?.isAlive == true) releaseInput(r)
     }
 
     /** Ende verschieben (verlängern) */
@@ -290,41 +294,75 @@ object LiveRecorder {
         return File(Nas.ROOT, name)
     }
 
+    /** nach dem Ende der Aufnahmezeit so lange versuchen, den Rest noch aufs NAS zu bekommen */
+    private const val DRAIN_MS = 20 * 60_000L
+
+    /** nach „beenden“ höchstens so lange (Gelesenes speichern, Datei fertig benennen) */
+    private const val STOP_DRAIN_MS = 2 * 60_000L
+
+    /** in Stücken dieser Größe aufs NAS (bzw. in die Datei) schreiben */
+    private const val FLUSH_BYTES = 1024 * 1024
+
     private fun write(r: Rec, from: Long) {
         val b = r.buffer
         val task = r.task
         val seg = TimeshiftBuffer.SEGMENT_BYTES
-        // NAS eingerichtet und erreichbar: dorthin aufnehmen, sonst wie bisher in den Download-Ordner.
-        // (Der Zwischenspeicher für Pause/Spulen bleibt immer im Gerät.)
         val c = app
-        val nas = c != null && Nas.enabled(c) && Nas.list(c, force = true) != null
-        if (nas) task.file = uniqueNasFile(task.file)
-        val partName = task.file.name + ".part"
-        val localPart = File(task.file.parentFile, partName)
-        fun openOut(append: Boolean): OutputStream =
-            if (nas) BufferedOutputStream(Nas.openOutput(partName, append), 1024 * 1024) else FileOutputStream(localPart, append)
+        // NAS eingerichtet: IMMER dorthin – Ausweichen ins Gerät hilft nicht, der Fire-TV-Stick hat für eine
+        // Sendung zu wenig Speicher (Nutzer 20.12.2026). Ist das NAS gerade nicht erreichbar (Stick eben aus dem
+        // Standby aufgewacht, NAS-Platten im Ruhezustand), hält der Zwischenspeicher im Gerät die Sendung fest,
+        // und das Schreiben versucht es weiter. (Der Zwischenspeicher für Pause/Spulen bleibt immer im Gerät.)
+        val nas = c != null && Nas.enabled(c)
+        if (nas) {
+            // freien Namen gegen die Ordnerliste wählen – das NAS braucht nach dem Aufwachen evtl. ein paar Sekunden
+            for (i in 0 until 3) {
+                if (Nas.list(c!!, force = true) != null || r.stop) break
+                Thread.sleep(3000)
+            }
+            task.file = uniqueNasFile(task.file)
+        }
+        val locks = c?.let { WakeLocks(it, "MyIPTV:Aufnahme-Datei") }
+        val out = RecOutput(nas, task)
+        // Zeitstempel durchgehend machen und angeschnittene Pakete weglassen: Reißt die Verbindung zum Anbieter ab,
+        // startet er den Stream oft neu – die Zeitstempel springen, und der Player zeigte dann eine falsche Länge
+        // (20 Std.) und blieb beim Spulen hängen (Aufnahme vom 20.12.2026)
+        val fixer = TsFix.Stream { pb, po, _, _ -> out.add(pb, po, TsFix.PACKET) }
         var off = from
-        /** so viel steht (bestätigt) in der Teil-Datei */
-        var fileBytes = 0L
-        var out: OutputStream? = null
         var input: FileInputStream? = null
         var inSeg = -1
         var error: String? = null
         val buf = ByteArray(256 * 1024)
-        /** NAS-Verbindung weg: Ausgabe zu, kurz warten; der Zwischenspeicher hält die Daten so lange fest */
-        fun nasLost(e: Exception) {
-            Log.w("MyIPTV-Nas", "Aufnahme: NAS-Verbindung unterbrochen: ${e.message}")
-            runCatching { out?.close() }
-            out = null
-            task.note = "NAS nicht erreichbar – neuer Versuch …"
-            Thread.sleep(5000)
-        }
+        /** bis zu dieser Stelle des Zwischenspeichers wird aufgenommen (festgelegt, sobald die Aufnahmezeit um ist) */
+        var endOffset = Long.MAX_VALUE
+        /** Rest bis dahin schreiben – danach aufgeben (NAS weiter nicht erreichbar) */
+        var giveUpAt = Long.MAX_VALUE
         try {
-            while (!r.stop && !task.cancel && System.currentTimeMillis() < task.recordUntil) {
+            while (true) {
+                val now = System.currentTimeMillis()
+                if (r.stop || task.cancel) {
+                    // beendet: nichts mehr aus dem Zwischenspeicher, nur schon Gelesenes speichern
+                    if (endOffset > off) endOffset = off
+                    giveUpAt = minOf(giveUpAt, now + STOP_DRAIN_MS)
+                } else if (endOffset == Long.MAX_VALUE && now >= task.recordUntil) {
+                    // Aufnahmezeit vorbei: was bis jetzt angekommen ist, kommt noch in die Datei (auch wenn das NAS
+                    // zwischendurch weg war und noch einiges im Zwischenspeicher liegt)
+                    endOffset = synchronized(b.lock) { b.written }
+                    giveUpAt = now + DRAIN_MS
+                }
+                if (off >= endOffset) break
+                if (now > giveUpAt) {
+                    error = "NAS nicht erreichbar"
+                    break
+                }
+                // NAS weg: nichts Neues lesen (der Zwischenspeicher hält es fest), warten und erneut versuchen
+                if (!out.flushIfDue()) {
+                    out.waitRetry { r.stop || task.cancel }
+                    continue
+                }
                 val avail = synchronized(b.lock) {
                     if (b.closed) throw IOException("Zwischenspeicher geschlossen")
                     if (off < b.oldestOffset) off = b.oldestOffset
-                    val a = b.written - off
+                    val a = minOf(b.written, endOffset) - off
                     if (a <= 0L) {
                         if (b.finished) throw b.error ?: IOException("Stream beendet")
                         b.lock.wait(500)
@@ -332,27 +370,6 @@ object LiveRecorder {
                     a
                 }
                 if (avail <= 0L) continue
-                if (out == null) {
-                    try {
-                        out = openOut(fileBytes > 0)
-                        if (nas && fileBytes > 0) {
-                            // nach Abbruch: was ungepuffert verloren ging, ab der wirklichen Dateilänge neu schreiben
-                            val len = Nas.length(partName)
-                            if (len < 0) throw IOException("Länge unbekannt")
-                            if (len < fileBytes) {
-                                off -= fileBytes - len
-                                fileBytes = len
-                                runCatching { input?.close() }
-                                input = null
-                            }
-                        }
-                        task.note = ""
-                    } catch (e: Exception) {
-                        if (!nas) throw e
-                        nasLost(e)
-                        continue
-                    }
-                }
                 val s = (off / seg).toInt()
                 if (input == null || inSeg != s) {
                     runCatching { input?.close() }
@@ -366,15 +383,8 @@ object LiveRecorder {
                     input = null
                     continue
                 }
-                try {
-                    out!!.write(buf, 0, n)
-                } catch (e: IOException) {
-                    if (!nas) throw e
-                    nasLost(e)
-                    continue
-                }
+                fixer.feed(buf, 0, n)
                 off += n
-                fileBytes += n
                 task.done += n
                 b.recSeg = (off / seg).toInt()
             }
@@ -384,24 +394,24 @@ object LiveRecorder {
             error = e.message ?: e.javaClass.simpleName
         } finally {
             runCatching { input?.close() }
-            runCatching { out?.close() } // NAS: schreibt den Rest des Puffers
         }
-        // Aufgenommenes behalten, auch wenn die Aufnahme vorzeitig endete
-        val saved = if (nas) {
-            // NAS kurz weg: bis 1 Minute lang versuchen, die Teil-Datei fertig zu benennen
-            var ok = false
-            for (i in 0 until 12) {
-                val len = Nas.length(partName)
-                if (len == 0L) break
-                if (len > 0 && runCatching { Nas.rename(partName, task.file.name) }.isSuccess) {
-                    ok = true
-                    break
-                }
-                Thread.sleep(5000)
+        // Eingang fertig: Verbindung und Zwischenspeicher frei – die nächste Aufnahme kann schon beginnen
+        releaseInput(r)
+        val deadline = if (giveUpAt == Long.MAX_VALUE) System.currentTimeMillis() + STOP_DRAIN_MS
+        else maxOf(giveUpAt, System.currentTimeMillis() + 60_000L)
+        val saved = try {
+            runCatching { fixer.finish() }
+            if (fixer.jumps() > 0 || fixer.skipped() > 0) {
+                Log.i(TAG, "„${task.name}“: ${fixer.jumps()} Zeitsprünge herausgerechnet, ${fixer.skipped()} Bytes angeschnittener Pakete weggelassen")
             }
-            ok
-        } else {
-            localPart.length() > 0 && localPart.renameTo(task.file)
+            // Rest schreiben; scheitert das (Gerät: Speicher voll), bleibt wenigstens das schon Geschriebene
+            runCatching { out.finish(deadline) }.onFailure { if (error == null) error = it.message ?: it.javaClass.simpleName }
+            out.rename(deadline, c)
+        } catch (e: Exception) {
+            if (error == null) error = e.message ?: e.javaClass.simpleName
+            false
+        } finally {
+            locks?.release()
         }
         if (saved) {
             task.note = ""
@@ -409,14 +419,21 @@ object LiveRecorder {
             // neue Aufnahme: zählt auf der Downloads-Kachel, bis sie in Downloads angeklickt wird
             app?.let { Store.setNewRecording(it, task.file.absolutePath, true) }
         } else {
-            if (nas) Nas.delete(partName) else localPart.delete()
-            task.error = error ?: (if (nas) "NAS nicht erreichbar" else "Nichts aufgenommen")
+            if (out.confirmed == 0L || !nas) {
+                out.deletePart()
+                task.error = error ?: (if (nas) "NAS nicht erreichbar" else "Nichts aufgenommen")
+            } else {
+                // Teil-Datei NICHT löschen: wird fertig benannt, sobald das NAS wieder da ist (recoverParts)
+                task.error = "NAS nicht erreichbar – das Aufgenommene liegt als „${out.partName}“ auf dem NAS und " +
+                    "erscheint hier, sobald es wieder erreichbar ist"
+            }
             task.state = Downloads.State.FAILED
         }
-        finish(r)
+        changed()
     }
 
-    private fun finish(r: Rec) {
+    /** Eingangsseite der Aufnahme freigeben (Verbindung, Zwischenspeicher); die Datei wird ggf. noch fertig geschrieben */
+    private fun releaseInput(r: Rec) {
         val close = synchronized(lock) {
             if (active !== r) return
             active = null
@@ -429,6 +446,198 @@ object LiveRecorder {
         changed()
         // Dienst beenden – außer eine geplante Aufnahme folgt gleich (der Dienst beendet sich sonst selbst)
         app?.let { it.stopService(Intent(it, RecordingService::class.java)) }
+    }
+
+    private const val TAG = "MyIPTV-Rec"
+
+    /** Aufnahmen: „… (20.12.2026, 02.20).ts“, evtl. mit „ (2)“ */
+    private val RECORDING_NAME = Regex("""\(\d{2}\.\d{2}\.\d{4}, \d{2}\.\d{2}\)(?: \(\d+\))?\.ts$""")
+
+    /** schon versuchte Teil-Dateien (Name → Zeit), damit nicht bei jeder Ordnerliste erneut */
+    private val recoverTried = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
+     * Aufnahme-Teil-Dateien auf dem NAS, die nicht mehr wachsen (NAS war beim Abschluss nicht erreichbar, App
+     * beendet), fertig benennen – dann erscheinen sie in „Downloads“. Nur „….ts.part“ mit Aufnahme-Namen, seit
+     * 30 Minuten unverändert und von keinem laufenden Download/keiner laufenden Aufnahme. Nicht im Main-Thread.
+     */
+    fun recoverParts(c: Context, list: List<Nas.Entry>) {
+        val now = System.currentTimeMillis()
+        val busy = Downloads.tasks.filter {
+            it.state == Downloads.State.RUNNING || it.state == Downloads.State.QUEUED || it.state == Downloads.State.PAUSED
+        }.mapTo(HashSet()) { it.file.name + ".part" }
+        val names = list.mapTo(HashSet()) { it.name }
+        for (e in list) {
+            if (!e.name.endsWith(".ts.part") || e.name in busy || e.size <= 0L) continue
+            if (e.modified <= 0L || now - e.modified < 30 * 60_000L) continue
+            val finalName = e.name.removeSuffix(".part")
+            if (!RECORDING_NAME.containsMatchIn(finalName)) continue
+            val tried = recoverTried[e.name]
+            if (tried != null && now - tried < 10 * 60_000L) continue
+            recoverTried[e.name] = now
+            var target = finalName
+            var n = 2
+            while (target in names) {
+                target = finalName.removeSuffix(".ts") + " ($n).ts"
+                n++
+            }
+            try {
+                Nas.rename(e.name, target)
+                Log.i(TAG, "Liegengebliebene Aufnahme fertig benannt: $target")
+                Store.setNewRecording(c, File(Nas.ROOT, target).absolutePath, true)
+            } catch (x: Exception) {
+                Log.w(TAG, "Teil-Datei ${e.name} nicht umbenannt: ${x.message}")
+            }
+        }
+    }
+
+    /** WakeLock + WLAN-Sperre für das Fertigschreiben (der Aufnahme-Dienst endet vorher) */
+    private class WakeLocks(c: Context, tag: String) {
+        private val wake = (c.getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, tag).apply { setReferenceCounted(false); acquire(6 * 3600_000L) }
+
+        @Suppress("DEPRECATION")
+        private val wifi = runCatching {
+            (c.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
+                .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, tag).apply { setReferenceCounted(false); acquire() }
+        }.getOrNull()
+
+        fun release() {
+            runCatching { if (wifi?.isHeld == true) wifi.release() }
+            runCatching { if (wake.isHeld) wake.release() }
+        }
+    }
+
+    /**
+     * Ausgabe einer Aufnahme: sammelt bis [FLUSH_BYTES] und schreibt dann in einem Stück. Auf dem NAS gilt erst als
+     * geschrieben, was das NAS bestätigt hat: Reißt die Verbindung ab, bleibt das Gesammelte hier, und nach dem
+     * Wiederverbinden geht es ab der wirklichen Dateilänge weiter – nichts doppelt, nichts verloren.
+     */
+    private class RecOutput(private val nas: Boolean, private val task: Downloads.Task) {
+        val partName = task.file.name + ".part"
+        private val localPart = File(task.file.parentFile, partName)
+        private var pending = ByteArray(2 * FLUSH_BYTES)
+        private var size = 0
+        /** so viel steht (bestätigt) in der Teil-Datei */
+        var confirmed = 0L
+            private set
+        private var stream: OutputStream? = null
+        /** Teil-Datei angelegt → danach nur noch anhängen */
+        private var created = false
+        private var failures = 0
+        private var ok = true
+        private var lastWrite = System.currentTimeMillis()
+
+        fun add(b: ByteArray, off: Int, len: Int) {
+            if (size + len > pending.size) pending = pending.copyOf(maxOf(pending.size * 2, size + len))
+            System.arraycopy(b, off, pending, size, len)
+            size += len
+        }
+
+        /** schreiben, wenn genug gesammelt ist (oder seit 5 s nichts); false = NAS gerade nicht erreichbar */
+        fun flushIfDue(): Boolean {
+            if (!ok) return false
+            if (size >= FLUSH_BYTES || (size > 0 && System.currentTimeMillis() - lastWrite > 5000)) return flush()
+            return true
+        }
+
+        /** nach einem Fehlschlag: etwas warten (abbrechbar), dann neu verbinden und schreiben */
+        fun waitRetry(stop: () -> Boolean) {
+            val until = System.currentTimeMillis() + minOf(2000L shl minOf(failures, 3), 15_000L)
+            while (System.currentTimeMillis() < until && !stop()) Thread.sleep(500)
+            flush()
+        }
+
+        fun flush(): Boolean {
+            if (size == 0) {
+                ok = true
+                return true
+            }
+            try {
+                val s = stream ?: open()
+                s.write(pending, 0, size)
+                confirmed += size
+                size = 0
+                lastWrite = System.currentTimeMillis()
+                if (failures > 0) Log.i("MyIPTV-Nas", "Aufnahme: NAS wieder erreichbar")
+                failures = 0
+                ok = true
+                task.note = ""
+                return true
+            } catch (e: IOException) {
+                if (!nas) throw e
+                Log.w("MyIPTV-Nas", "Aufnahme: NAS nicht erreichbar (${failures + 1}.): ${e.message}")
+                runCatching { stream?.close() }
+                stream = null
+                failures++
+                ok = false
+                task.note = "NAS nicht erreichbar – neuer Versuch …"
+                // ab dem 2. Fehlschlag die alten NAS-Verbindungen verwerfen (nach Standby/Ruhezustand oft tot)
+                if (failures >= 2) Nas.reconnect()
+                return false
+            }
+        }
+
+        private fun open(): OutputStream {
+            if (!nas) {
+                return FileOutputStream(localPart, created).also {
+                    created = true
+                    stream = it
+                }
+            }
+            val s = Nas.openOutput(partName, created)
+            if (created) {
+                // was beim Abbruch doch noch ankam, nicht doppelt schreiben
+                val len = Nas.length(partName)
+                if (len < 0) {
+                    runCatching { s.close() }
+                    throw IOException("Länge der Teil-Datei unbekannt")
+                }
+                if (len > confirmed) {
+                    val skip = minOf(len - confirmed, size.toLong()).toInt()
+                    System.arraycopy(pending, skip, pending, 0, size - skip)
+                    size -= skip
+                    confirmed += skip
+                } else if (len < confirmed) {
+                    Log.w("MyIPTV-Nas", "Aufnahme: NAS hat ${confirmed - len} Bytes verloren")
+                    confirmed = len
+                }
+            }
+            created = true
+            stream = s
+            return s
+        }
+
+        /** Rest schreiben (bis [deadline] immer wieder versuchen) und schließen */
+        fun finish(deadline: Long) {
+            while (size > 0 && !flush()) {
+                if (System.currentTimeMillis() > deadline) break
+                Thread.sleep(5000)
+            }
+            runCatching { stream?.close() } // schreibt auf dem NAS den Rest
+            stream = null
+        }
+
+        /** Teil-Datei fertig benennen (NAS: bis [deadline] immer wieder versuchen); false = nichts gespeichert */
+        fun rename(deadline: Long, c: Context?): Boolean {
+            if (!nas) return localPart.length() > 0 && localPart.renameTo(task.file)
+            while (true) {
+                val len = Nas.length(partName)
+                if (len == 0L) return false
+                if (len > 0) {
+                    // Name inzwischen vergeben (Ordnerliste beim Start nicht lesbar)? Dann einen freien nehmen
+                    val names = c?.let { Nas.list(it, force = true) }
+                    if (names != null && names.any { it.name == task.file.name }) task.file = uniqueNasFile(task.file)
+                    if (runCatching { Nas.rename(partName, task.file.name) }.isSuccess) return true
+                }
+                if (System.currentTimeMillis() > deadline) return false
+                Thread.sleep(5000)
+            }
+        }
+
+        fun deletePart() {
+            if (nas) runCatching { Nas.delete(partName) } else localPart.delete()
+        }
     }
 }
 

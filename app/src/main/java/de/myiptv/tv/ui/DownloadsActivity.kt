@@ -259,7 +259,7 @@ class DownloadsActivity : AppCompatActivity() {
             while (isActive) {
                 refresh()
                 // läuft ein Download, jede Sekunde (Fortschritt), sonst nur gelegentlich nachsehen
-                val busy = Downloads.tasks.any {
+                val busy = TsRepair.anyRunning() || Downloads.tasks.any {
                     it.state == Downloads.State.RUNNING || it.state == Downloads.State.QUEUED
                 }
                 delay(if (busy) 1.seconds else 5.seconds)
@@ -438,7 +438,8 @@ class DownloadsActivity : AppCompatActivity() {
             // gemerkter Originaltitel (mit ? : usw.); ältere Downloads haben nur den Dateinamen
             val title = Store.downloadTitle(this, file.nameWithoutExtension.replace(Regex(" \\(\\d+\\)$"), ""))
                 ?: file.nameWithoutExtension
-            val badge = Formatter.formatShortFileSize(this, file.length())
+            // wird gerade repariert (Zeitstempel): Fortschritt statt Größe
+            val badge = TsRepair.job(file)?.label ?: Formatter.formatShortFileSize(this, file.length())
             val c = if (isRecording(file, title)) CAT_REC else kindOf(title)
             list.add(Row(title, badge, Store.downloadIcon(this, title), null, file, cat = c, time = timeOf(title, file.lastModified())))
         }
@@ -560,8 +561,49 @@ class DownloadsActivity : AppCompatActivity() {
             return
         }
         lastFilePos = rows.indexOf(row)
+        TsRepair.job(file)?.let { job ->
+            repairRunning(row, job)
+            return
+        }
         // Live-Aufnahme: beim Anbieter gibt es keinen gleichnamigen Film → keine Infoseite, sondern ein Menü
         if (isRecording(file, row.title)) recordingMenu(row, file) else showDetails(row, file)
+    }
+
+    /** Aufnahme wird gerade repariert: Stand zeigen, abbrechen möglich (abspielen erst danach) */
+    private fun repairRunning(row: Row, job: TsRepair.Job) {
+        AlertDialog.Builder(this)
+            .setTitle(row.title)
+            .setMessage(
+                (if (job.writing) "Die Zeitstempel werden gerade korrigiert" else "Die Aufnahme wird gerade geprüft") +
+                    " (${job.percent} %). Abspielen geht, sobald das fertig ist.",
+            )
+            .setPositiveButton("OK", null)
+            .setNegativeButton("Reparatur abbrechen") { _, _ ->
+                job.cancel = true
+                Toast.makeText(this, "Reparatur wird abgebrochen", Toast.LENGTH_SHORT).show()
+            }
+            .showFocused()
+    }
+
+    /** Reparatur der Zeitstempel erklären und starten (Spulen/Länge falsch) */
+    private fun confirmRepair(row: Row, file: File) {
+        AlertDialog.Builder(this)
+            .setTitle("🛠 Länge und Spulen reparieren")
+            .setMessage(
+                "Hilft, wenn die Aufnahme eine falsche Länge zeigt (z. B. 20 Std.) oder beim Spulen hängen bleibt: " +
+                    "Während der Aufnahme war die Verbindung zum Anbieter unterbrochen, danach springen die Zeitmarken.\n\n" +
+                    "Die Datei wird erst geprüft und dann an Ort und Stelle korrigiert – je nach Größe einige Minuten, " +
+                    "im Hintergrund. Der Fortschritt steht hier an der Kachel.",
+            )
+            .setPositiveButton("Reparieren") { _, _ ->
+                if (TsRepair.start(this, file, row.title)) {
+                    Toast.makeText(this, "🛠 Reparatur läuft – Fortschritt an der Kachel", Toast.LENGTH_LONG).show()
+                }
+                refreshKeepFocus(rows.indexOf(row))
+            }
+            .setNegativeButton("Abbrechen") { _, _ -> recordingMenu(row, file) }
+            .setOnCancelListener { recordingMenu(row, file) }
+            .showFocused()
     }
 
     /** Fertige Aufnahme: Abspielen, Löschen, Details. Zurück aus Nachfrage/Details führt hierher zurück. */
@@ -574,6 +616,7 @@ class DownloadsActivity : AppCompatActivity() {
         if (TvCast.available(this)) actions += "📺 Auf Fernseher abspielen (DLNA)" to { castToTv(row, file) }
         actions += "🗑 Löschen" to { confirmDelete(row, file, pos) { recordingMenu(row, file) } }
         actions += "ℹ Details" to { recordingDetails(row, file) }
+        actions += "🛠 Länge/Spulen reparieren" to { confirmRepair(row, file) }
         AlertDialog.Builder(this)
             .setTitle(row.title)
             .setItems(actions.map { it.first }.toTypedArray()) { _, which -> actions[which].second() }

@@ -162,7 +162,13 @@ object Downloads {
         }
         // NAS (nur wenn eingerichtet und erreichbar); halbfertige .part-Dateien fallen über die Endung heraus
         if (Nas.enabled(c)) {
-            Nas.list(c)?.filter { it.name.substringAfterLast('.', "").lowercase() in VIDEO_EXT }
+            var list = Nas.list(c)
+            // liegengebliebene Aufnahmen (NAS war beim Abschluss weg) fertig benennen – dann gleich mit anzeigen
+            if (list != null && list.any { it.name.endsWith(".ts.part") }) {
+                de.myiptv.tv.ui.LiveRecorder.recoverParts(c, list)
+                list = Nas.list(c) ?: list
+            }
+            list?.filter { it.name.substringAfterLast('.', "").lowercase() in VIDEO_EXT }
                 ?.sortedBy { it.name.lowercase() }
                 ?.forEach { out.add(NasFile(it.name, it.size, it.modified)) }
         }
