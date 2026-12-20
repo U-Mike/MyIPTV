@@ -257,6 +257,8 @@ class GuideActivity : AppCompatActivity() {
                     val byKey = HashMap<String, MutableList<StreamItem>>()
                     for (item in all) {
                         if (item.adult || item.folder || isSeparator(item.name) || item.group !in shown) continue
+                        // Game Pass lässt sich nicht abspielen – die Sport-Reiter durchsuchen ihn nicht
+                        if (GAME_PASS.containsMatchIn(item.name)) continue
                         byKey.getOrPut(channelKey(item.name).ifEmpty { item.id }) { ArrayList() }.add(item)
                     }
                     fun sport(v: List<StreamItem>) = v.any { i ->
@@ -299,8 +301,14 @@ class GuideActivity : AppCompatActivity() {
             }
         }
 
-        /** Sender, die schon dem Namen nach NFL zeigen (NFL Network, RedZone, Game Pass) */
-        private val NFL_NAME = Regex("(?i)\\bNFL\\b|RED\\s?ZONE|GAME\\s?PASS")
+        /** Sender, die schon dem Namen nach NFL zeigen (NFL Network, RedZone) */
+        private val NFL_NAME = Regex("(?i)\\bNFL\\b|RED\\s?ZONE")
+
+        /**
+         * NFL Game Pass lässt sich nicht abspielen (Nutzer 20.12.2026): Sender mit „Game Pass“ im Namen werden in den
+         * Sport-Reitern nicht durchsucht (auch nicht vorgeladen), Sendungen mit „Game Pass“ im Titel nicht vorgeschlagen.
+         */
+        private val GAME_PASS = Regex("(?i)GAME[\\s-]?PASS")
 
         /** Sender, die NFL übertragen könnten – nur deren Programm wird durchsucht */
         private val NFL_BROADCASTER = Regex(
@@ -1129,7 +1137,7 @@ class GuideActivity : AppCompatActivity() {
     /**
      * Sender, deren Programm für den NFL-Reiter durchsucht wird – nur aus sichtbaren (nicht versteckten)
      * Kategorien, ohne Erwachsene: alle mit „NFL“ im Namen und die möglichen Überträger (Sky Sport, RTL,
-     * DAZN, ESPN …). NFL-Sender zuerst, dann die deutschen Hauptüberträger.
+     * DAZN, ESPN …). NFL-Sender zuerst, dann die deutschen Hauptüberträger. Ohne Game Pass ([GAME_PASS]).
      */
     private fun candidates(
         s: SportTab,
@@ -1142,8 +1150,11 @@ class GuideActivity : AppCompatActivity() {
         val catName = cats.associate { it.id to it.name }
         val out = ArrayList<List<StreamItem>>()
         for (list in everywhere.values) {
-            // nur Sender aus nicht versteckten Kategorien (Nutzerwunsch)
-            val usable = list.filter { it.group in shown && !BrowseActivity.ADULT.containsMatchIn(catName[it.group] ?: "") }
+            // nur Sender aus nicht versteckten Kategorien (Nutzerwunsch); Game Pass lässt sich nicht abspielen
+            val usable = list.filter {
+                it.group in shown && !BrowseActivity.ADULT.containsMatchIn(catName[it.group] ?: "") &&
+                    !GAME_PASS.containsMatchIn(it.name)
+            }
             if (usable.isEmpty()) continue
             val named = usable.any { s.isNamed(it.name) }
             val likely = usable.any {
@@ -1187,10 +1198,13 @@ class GuideActivity : AppCompatActivity() {
         val named = variants.any { s.isNamed(it.name) }
         // nur Live-Übertragungen (keine Wiederholungen, Magazine, Zusammenfassungen) – bei mehreren Tagen Programm
         // sind das Hunderte Sendungen: nicht im Hauptthread prüfen
+        // Sendungen mit „Game Pass“ im Titel lassen sich nicht abspielen (Nutzer 20.12.2026)
         suspend fun hits(list: List<EpgEntry>, now: Long) = withContext(Dispatchers.Default) {
-            list.filter { it.endMs > now && (named || s.isContent(it)) && s.isLive(it) }
+            list.filter {
+                it.endMs > now && (named || s.isContent(it)) && s.isLive(it) && !GAME_PASS.containsMatchIn(it.title)
+            }
         }
-        // Event-Sender: Spiel und Anstoss stehen im Namen („NFL GAME PASS - BEARS @ LIONS (26.11 18:57)“)
+        // Event-Sender: Spiel und Anstoss stehen im Namen („… BEARS @ LIONS (26.11 18:57)“)
         if (named) {
             val first = variants.first()
             val start = eventStart(first.name)
