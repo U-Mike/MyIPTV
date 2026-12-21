@@ -1171,9 +1171,12 @@ class HomeActivity : AppCompatActivity() {
             else -> "eingetragen – ändern …"
         })
         items += 1 to ("📛  Name dieses Geräts: " + RecShare.deviceName(this))
+        items += 4 to ("⏺  Dieses Gerät nimmt auf: " + when (RecShare.role(this)) {
+            RecShare.Role.ALL -> "für alle Geräte"
+            RecShare.Role.OWN -> "nur für sich"
+            RecShare.Role.NONE -> "nein, nur planen und abspielen"
+        })
         if (on) {
-            // Aufnahmen, die andere Geräte hier planen lassen (z. B. vom Pocket TV aus für den 4K-Stick)
-            items += 4 to ("📥  Aufnahme-Aufträge anderer Geräte annehmen: " + if (RecShare.acceptsOrders(this)) "an" else "aus")
             items += 2 to ("🔄  " + shareStatusLine() + " – jetzt abgleichen")
             items += 3 to "🗑  Schlüssel entfernen (auf allen Geräten)"
         }
@@ -1185,17 +1188,7 @@ class HomeActivity : AppCompatActivity() {
                     1 -> shareNameForm()
                     2 -> shareRefreshNow()
                     3 -> confirmShareRemove()
-                    4 -> {
-                        val accept = !RecShare.acceptsOrders(this)
-                        RecShare.setAcceptsOrders(this, accept)
-                        Toast.makeText(
-                            this,
-                            if (accept) "📥 Andere Geräte können hier Aufnahmen planen – im Standby sieht dieses Gerät alle 15 Minuten nach"
-                            else "Andere Geräte können hier keine Aufnahmen mehr planen",
-                            Toast.LENGTH_LONG,
-                        ).show()
-                        shareMenu(4)
-                    }
+                    4 -> shareRoleMenu()
                 }
             }
             .backToSettings(MENU_SHARE)
@@ -1203,6 +1196,32 @@ class HomeActivity : AppCompatActivity() {
         openDialog = dialog
         dialog.show3d()
         focusEntry(dialog, items.indexOfFirst { it.first == selected }.coerceAtLeast(0))
+    }
+
+    /** Welches Gerät aufnimmt ([RecShare.Role]); die Wahl gilt sofort, zurück ins Menü „Aufnahmen teilen“ */
+    private fun shareRoleMenu() {
+        val roles = arrayOf(RecShare.Role.ALL, RecShare.Role.OWN, RecShare.Role.NONE)
+        val labels = arrayOf(
+            "Für alle Geräte (nimmt ihre Aufträge an)", "Nur für sich selbst", "Nein, nur planen und abspielen",
+        )
+        val current = roles.indexOf(RecShare.role(this))
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Dieses Gerät nimmt auf")
+            .setSingleChoiceItems(labels, current) { d, which ->
+                RecShare.setRole(this, roles[which])
+                if (roles[which] == RecShare.Role.ALL) {
+                    Toast.makeText(
+                        this, "Im Standby sieht dieses Gerät jetzt alle 15 Minuten nach Aufträgen", Toast.LENGTH_LONG,
+                    ).show()
+                }
+                d.dismiss()
+                shareMenu(4)
+            }
+            .setOnCancelListener { shareMenu(4) }
+            .create()
+        openDialog = dialog
+        dialog.show3d()
+        focusEntry(dialog, current)
     }
 
     /** z. B. „Stand 18:02: 1 anderes Gerät, 2 Aufnahmen“ */

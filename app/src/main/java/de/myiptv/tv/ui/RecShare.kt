@@ -45,6 +45,7 @@ import java.util.concurrent.Executors
  *   Vorrang. Die Antwort („auslassen“/„beenden“) steht in der Datei des fragenden Geräts – das aufnehmende liest sie
  *   beim Start der Aufnahme und währenddessen alle 30 s ([RecordingService]).
  * - Aufträge (Nutzerwunsch 18.12.2026): auf einem Gerät eine Aufnahme für ein anderes planen bzw. dort löschen.
+ *   Welches Gerät aufnimmt, legt seine Rolle fest ([Role]: vorgegeben ist der Fire TV Stick 4K).
  *   Der Auftrag steht in der Datei des Auftraggebers; das Zielgerät holt ihn ab – im Heimnetz sofort über den
  *   Abgleich ([lanFile]/[mergeLan]), sonst über GitHub, im Standby alle [POLL_MS] ([RecSharePollReceiver]) –,
  *   führt ihn aus und meldet das Ergebnis in seiner Datei.
@@ -161,6 +162,8 @@ object RecShare {
         val id: String, val name: String, val t: Long, val entries: List<Entry>, val answers: List<Answer>,
         /** nimmt Aufträge an */
         val accepts: Boolean,
+        /** [Role.key]; leer = ältere Version, die noch keine Rollen kennt */
+        val role: String,
         /** Zugänge, die dort eingerichtet sind (Prüfsummen) */
         val accts: Set<String>,
         val orders: List<Order>,
@@ -315,19 +318,39 @@ object RecShare {
         }
     }
 
-    @Volatile private var acceptsDefault: Boolean? = null
+    /** Was dieses Gerät aufnimmt */
+    enum class Role(val key: String) {
+        /** Aufnahmegerät: für sich und im Auftrag der anderen Geräte */
+        ALL("all"),
 
-    /**
-     * Nimmt dieses Gerät Aufträge anderer an (holt sie dann auch im Standby alle 15 Min. ab)? Vorgabe: ja – außer
-     * auf dem Pocket TV (Akku, oft unterwegs).
-     */
-    fun acceptsOrders(c: Context): Boolean {
-        val def = acceptsDefault ?: (!TvCast.available(c)).also { acceptsDefault = it }
-        return prefs(c).getBoolean("accepts", def)
+        /** nur für sich selbst */
+        OWN("own"),
+
+        /** gar nicht – nur planen (Auftrag an das Aufnahmegerät) und abspielen */
+        NONE("none"),
     }
 
-    fun setAcceptsOrders(c: Context, on: Boolean) {
-        prefs(c).edit { putBoolean("accepts", on) }
+    @Volatile private var defaultRole: Role? = null
+
+    /**
+     * Rolle dieses Geräts. Vorgabe (Nutzerwunsch 21.12.2026): Aufgenommen wird nur auf dem Fire TV Stick 4K (aufs NAS);
+     * der Pocket TV darf für sich selbst aufnehmen, alle anderen sind nur zum Planen und Abspielen da.
+     */
+    fun role(c: Context): Role {
+        val set = prefs(c).getString("role", null)
+        Role.entries.firstOrNull { it.key == set }?.let { return it }
+        return defaultRole ?: when {
+            Build.MODEL.equals("AFTMM", ignoreCase = true) -> Role.ALL
+            TvCast.available(c) -> Role.OWN
+            else -> Role.NONE
+        }.also { defaultRole = it }
+    }
+
+    /** nimmt dieses Gerät Aufträge anderer an (holt sie dann auch im Standby alle 15 Min. ab)? */
+    fun acceptsOrders(c: Context): Boolean = role(c) == Role.ALL
+
+    fun setRole(c: Context, role: Role) {
+        prefs(c).edit { putString("role", role.key) }
         schedulePoll(c)
         publishSoon()
     }
@@ -595,9 +618,13 @@ object RecShare {
     fun accepts(dev: String): Boolean = others[dev]?.accepts == true
 
     /** Geräte, die für den Zugang von [url] Aufträge annehmen: Kennung → Name (gleiche Namen mit Kennung unterschieden) */
-    fun targetsFor(url: String): List<Pair<String, String>> {
+    fun targetsFor(c: Context, url: String): List<Pair<String, String>> {
         val acct = acctOf(url)
-        val list = others.values.filter { it.accepts && acct in it.accts }.sortedBy { it.name.lowercase() }
+        val fit = others.values.filter { it.accepts && acct in it.accts }
+        // Bis v1.1.19 nahm fast jedes Gerät Aufträge an. Sobald ein Aufnahmegerät mit Rolle bekannt ist (oder dieses
+        // Gerät selbst eines ist), zählen die nicht mehr, auch wenn sie noch nicht aktualisiert sind.
+        val fixed = fit.filter { it.role == Role.ALL.key }
+        val list = (if (fixed.isNotEmpty() || acceptsOrders(c)) fixed else fit).sortedBy { it.name.lowercase() }
         return list.map { d ->
             d.id to if (list.count { it.name == d.name } > 1) "${d.name} (${d.id.take(4)})" else d.name
         }
@@ -818,7 +845,7 @@ object RecShare {
                     if (o.ref.isNotEmpty() && o.ref !in doneMap) doneMap[o.ref] = now
                     // Löschen geht immer (eigene, früher angenommene Aufträge), Planen nur, wenn eingeschaltet
                     val r = if (accepting || o.action == DEL) execute(c, o)
-                    else Outcome(o.oid, false, "Annehmen ist dort ausgeschaltet (Einstellungen → Aufnahmen teilen)", 0L, now)
+                    else Outcome(o.oid, false, "Dieses Gerät nimmt nicht für andere auf (Einstellungen → Aufnahmen teilen)", 0L, now)
                     Log.i(TAG, "Auftrag von „${d.name}“ (${o.action} „${o.title}“): " + if (r.ok) "ausgeführt" else "abgelehnt – ${r.why}")
                     if (r.ok && o.action == ADD) {
                         notifyUser("⏺ „${d.name}“ hat hier eine Aufnahme geplant: „${cleanTitle(o.title)}“")
@@ -1125,7 +1152,8 @@ object RecShare {
         }
         return Device(
             id, name, o.optLong("t"), list, array("answers") { answerOf(it) },
-            o.optBoolean("accepts"), strings("accts"), array("orders") { orderOf(it) }, array("results") { resultOf(it) },
+            o.optBoolean("accepts"), o.optString("role"), strings("accts"), array("orders") { orderOf(it) },
+            array("results") { resultOf(it) },
             array("missed") { MissedRecordings.entryOf(it) }, strings("dismissed"),
         )
     }
@@ -1185,7 +1213,7 @@ object RecShare {
             )
         }
         val o = JSONObject().put("app", "MyIPTV").put("v", 2).put("id", deviceId(c)).put("name", deviceName(c))
-            .put("accepts", acceptsOrders(c)).put("accts", JSONArray(ownAccts(c)))
+            .put("accepts", acceptsOrders(c)).put("role", role(c).key).put("accts", JSONArray(ownAccts(c)))
             .put("plans", plans)
         LiveRecorder.active?.let { r ->
             o.put(

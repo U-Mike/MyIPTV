@@ -1276,6 +1276,11 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun buildRecordDialog(item: StreamItem, epg: List<de.myiptv.tv.data.EpgEntry>) {
+        // dieses Gerät nimmt nicht selbst auf: Auftrag an das Aufnahmegerät
+        if (RecShare.role(this) == RecShare.Role.NONE) {
+            withRecorder(urlOf(item)) { id, name -> if (current == item) buildOrderDialog(item, epg, id, name) }
+            return
+        }
         run {
             val b = timeshift ?: return
             val now = System.currentTimeMillis()
@@ -1308,6 +1313,58 @@ class PlayerActivity : AppCompatActivity() {
                 .setItems(options.map { it.first }.toTypedArray()) { _, which -> options[which].second() }
                 .show3d()
         }
+    }
+
+    /** Was das Aufnahmegerät [dev] ([name]) aufnehmen soll: laufende Sendung oder eine feste Dauer ab jetzt */
+    private fun buildOrderDialog(item: StreamItem, epg: List<de.myiptv.tv.data.EpgEntry>, dev: String, name: String) {
+        val now = System.currentTimeMillis()
+        val show = epg.firstOrNull { it.startMs <= now && it.endMs > now }
+        val options = ArrayList<Pair<String, () -> Unit>>()
+        if (show != null) {
+            options += "📺  „${show.title}“  ${LiveRecorder.timeText(show.startMs)}–${LiveRecorder.timeText(show.endMs)}" to {
+                confirmOrder(item, dev, name, show)
+            }
+        }
+        for ((label, mins) in listOf("30 Minuten" to 30, "1 Stunde" to 60, "2 Stunden" to 120, "3 Stunden" to 180)) {
+            options += "⏺  Ab jetzt $label" to {
+                val from = System.currentTimeMillis()
+                confirmOrder(item, dev, name, de.myiptv.tv.data.EpgEntry("", "", from, from + mins * 60_000L))
+            }
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Auf „$name“ aufnehmen – ${item.displayName}")
+            .setItems(options.map { it.first }.toTypedArray()) { _, which -> options[which].second() }
+            .show3d()
+    }
+
+    /** Auftrag bestätigen – nur ein Stream erlaubt: Die Wiedergabe hier endet, damit das andere Gerät aufnehmen kann */
+    private fun confirmOrder(item: StreamItem, dev: String, name: String, show: de.myiptv.tv.data.EpgEntry) {
+        AlertDialog.Builder(this)
+            .setTitle("⏺ Auf „$name“ aufnehmen")
+            .setMessage(
+                (if (show.title.isEmpty()) item.displayName else "„${show.title}“") + " bis ${LiveRecorder.timeText(show.endMs)}.\n\n" +
+                    "Dein Zugang erlaubt nur einen Stream, deshalb endet die Wiedergabe hier. Die Aufnahme beginnt, sobald " +
+                    "der Auftrag dort ankommt: zu Hause meist sofort, im Standby spätestens nach 15 Minuten.",
+            )
+            .setPositiveButton("Aufnehmen") { _, _ ->
+                val channel = item.displayName
+                val error = RecShare.orderAdd(
+                    this, dev, name, urlOf(item), channel, RecTitles.title(channel, show.title, show.startMs), item.icon,
+                    show.startMs, show.endMs, show.title, show.description,
+                )
+                if (error != null) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Aufnahme nicht möglich")
+                        .setMessage(error)
+                        .setPositiveButton("OK", null)
+                        .showFocused()
+                } else {
+                    Toast.makeText(this, "⏺ Auftrag an „$name“ geschickt – Wiedergabe beendet", Toast.LENGTH_LONG).show()
+                    finish()
+                }
+            }
+            .setNegativeButton("Weiterschauen", null)
+            .showFocused()
     }
 
     /** [showStart] > 0: Sendungsbeginn – Hinweis, falls der Anfang nicht mehr zwischengespeichert war */

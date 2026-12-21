@@ -858,8 +858,8 @@ class GuideActivity : AppCompatActivity() {
             }
             foreign != null -> foreignOptions(foreign, options)
             else -> {
-                // andere Geräte, die für diesen Zugang Aufträge annehmen (z. B. der Fire TV Stick 4K)
-                val targets = RecShare.targetsFor(url)
+                // Aufnahmegeräte, die für diesen Zugang Aufträge annehmen (der Fire TV Stick 4K)
+                val targets = RecShare.targetsFor(this, url)
                 val local: Pair<String, () -> Unit> = when {
                     targets.isEmpty() -> if (running) "⏺  Jetzt aufnehmen (bis ${clock(e.endMs)})" else "⏺  Aufnahme planen"
                     running -> "⏺  Jetzt auf diesem Gerät aufnehmen (bis ${clock(e.endMs)})"
@@ -870,13 +870,22 @@ class GuideActivity : AppCompatActivity() {
                         orderRecording(id, name, row, e, running)
                     }
                 }
-                // nimmt dieses Gerät selbst keine Aufträge an (Pocket TV), nimmt meist ein anderes auf: das zuerst
-                if (RecShare.acceptsOrders(this)) {
-                    options += local
-                    options += remote
-                } else {
-                    options += remote
-                    options += local
+                when (RecShare.role(this)) {
+                    RecShare.Role.ALL -> {
+                        options += local
+                        options += remote
+                    }
+                    // Pocket TV: meist nimmt der Stick auf, er darf es aber auch selbst
+                    RecShare.Role.OWN -> {
+                        options += remote
+                        options += local
+                    }
+                    // nur planen und abspielen: das Aufnahmegerät bekommt den Auftrag (nicht bekannt: erst nachsehen)
+                    RecShare.Role.NONE -> if (remote.isNotEmpty()) options += remote else {
+                        options += (if (running) "⏺  Jetzt aufnehmen (bis ${clock(e.endMs)})" else "⏺  Aufnahme planen") to {
+                            withRecorder(url) { id, name -> orderRecording(id, name, row, e, running) }
+                        }
+                    }
                 }
             }
         }
