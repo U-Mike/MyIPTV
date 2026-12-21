@@ -161,6 +161,28 @@ object Nas {
         }
     }
 
+    /** Warum das Schreiben auf dem NAS nicht ging, in Worten (für die Meldung einer gescheiterten Aufnahme) */
+    fun explain(e: Throwable?): String {
+        var x = e
+        while (x != null) {
+            val msg = x.message ?: ""
+            when {
+                x is SmbException && x.ntStatus == STATUS_DISK_FULL -> return "Der Speicher auf dem NAS ist voll."
+                msg.contains("Logon failure", true) || msg.contains("LOGON_FAILURE", true) ->
+                    return "Das NAS lehnt Benutzername oder Passwort ab."
+                msg.contains("BAD_NETWORK_NAME", true) || msg.contains("network name cannot be found", true) ->
+                    return "Die Freigabe auf dem NAS gibt es nicht."
+                msg.contains("ACCESS_DENIED", true) || msg.contains("Access is denied", true) ->
+                    return "Auf dem NAS fehlt das Schreibrecht im Ordner."
+            }
+            x = x.cause.takeIf { it !== x }
+        }
+        return "Das NAS war nicht erreichbar."
+    }
+
+    /** STATUS_DISK_FULL (kennt jcifs nicht mit Namen) */
+    private const val STATUS_DISK_FULL = 0xC000007F.toInt()
+
     /** Ordnerinhalt (zwischengespeichert), null = NAS nicht erreichbar/nicht eingerichtet */
     fun list(c: Context, force: Boolean = false): List<Entry>? {
         app = c.applicationContext

@@ -48,6 +48,8 @@ import java.util.concurrent.Executors
  *   Der Auftrag steht in der Datei des Auftraggebers; das Zielgerät holt ihn ab – im Heimnetz sofort über den
  *   Abgleich ([lanFile]/[mergeLan]), sonst über GitHub, im Standby alle [POLL_MS] ([RecSharePollReceiver]) –,
  *   führt ihn aus und meldet das Ergebnis in seiner Datei.
+ * - Wird aus einer Aufnahme nichts (Nutzerwunsch 21.12.2026), steht der Grund in der Datei des Geräts und damit in
+ *   „Downloads“ aller Geräte; meldet sich ein Gerät gar nicht, sagt [missed] das selbst.
  * - Downloads halten vor einer Aufnahme (auch einer eigenen) an und laufen danach weiter ([guard]).
  * Jedes Gerät schreibt nur seine eigene Datei (keine Schreibkonflikte). In den Dateien stehen KEINE Zugangsdaten:
  * Sender als Stream-Nummer, Zugang als Prüfsumme aus Server und Benutzer ([keyOf]); das Zielgerät baut die
@@ -73,11 +75,23 @@ object RecShare {
     const val POLL_MS = 15L * 60 * 1000
     private const val POLL_REQUEST = 0x5EC0
 
-    /** eigene Antworten/Ergebnisse so lange in der Datei behalten */
+    /** eigene Antworten so lange in der Datei behalten */
     private const val ANSWER_KEEP_MS = 24L * 60 * 60 * 1000
 
-    /** ausgeführte Aufträge so lange merken (nie doppelt ausführen) */
-    private const val DONE_KEEP_MS = 7L * 24 * 60 * 60 * 1000
+    /**
+     * Ergebnisse ausgeführter Aufträge länger: Der Auftraggeber kann tagelang aus sein – fehlte das Ergebnis dann,
+     * hielte er den Auftrag für nie abgeholt
+     */
+    private const val RESULT_KEEP_MS = 30L * 24 * 60 * 60 * 1000
+
+    /** ausgeführte Aufträge so lange merken (nie doppelt ausführen, auch wenn der Auftraggeber lange aus ist) */
+    private const val DONE_KEEP_MS = 60L * 24 * 60 * 60 * 1000
+
+    /** so lange nach dem Ende einer Aufnahme darf ihr Gerät noch brauchen, das zu melden (mehr als einmal [POLL_MS]) */
+    private const val REPORT_MS = 20L * 60 * 1000
+
+    /** Pause zwischen zwei Kontakten, ab der sie als getrennt gelten ([lastOnline]) */
+    private const val ONLINE_GAP_MS = 5L * 60 * 1000
 
     /** geplante Aufnahme ohne Lebenszeichen des Geräts gilt so lange nach ihrem Beginn als laufend */
     private const val START_GRACE_MS = 3L * 60 * 1000
@@ -149,6 +163,10 @@ object RecShare {
         val accts: Set<String>,
         val orders: List<Order>,
         val results: List<Outcome>,
+        /** Aufnahmen, aus denen dort nichts wurde, mit Grund */
+        val missed: List<MissedRecordings.Entry>,
+        /** dort aus „Downloads“ entfernte Einträge */
+        val dismissed: Set<String>,
     )
 
     @android.annotation.SuppressLint("StaticFieldLeak") // nur der Application-Context
@@ -160,7 +178,10 @@ object RecShare {
     private val ownLock = Any()
     private val processLock = Any()
 
-    /** eigene Aufträge/Antworten: Lesen-Ändern-Schreiben aus mehreren Threads (Oberfläche, Lesen im Hintergrund) */
+    /**
+     * eigene Aufträge/Antworten/Ergebnisse: Lesen-Ändern-Schreiben aus mehreren Threads (Oberfläche, Lesen und Hochladen
+     * im Hintergrund). Auch das erste Laden: Sonst konnte beim App-Start ein eben erledigter Auftrag wieder auftauchen.
+     */
     private val ordersLock = Any()
 
     /** Stand der anderen Geräte (Kennung → Datei): das Neuere aus GitHub und Heimnetz */
@@ -410,8 +431,9 @@ object RecShare {
     private fun Outcome.json(): JSONObject =
         JSONObject().put("oid", oid).put("ok", ok).put("why", why).put("pid", pid).put("t", t)
 
-    private fun myAnswers(c: Context): List<Answer> =
+    private fun myAnswers(c: Context): List<Answer> = answersCache ?: synchronized(ordersLock) {
         answersCache ?: loadArray(c, "answers").map { answerOf(it) }.also { answersCache = it }
+    }
 
     private fun saveAnswers(c: Context, list: List<Answer>) {
         answersCache = list
@@ -419,8 +441,9 @@ object RecShare {
     }
 
     /** eigene, noch offene Aufträge an andere Geräte */
-    private fun myOrders(c: Context): List<Order> =
+    private fun myOrders(c: Context): List<Order> = ordersCache ?: synchronized(ordersLock) {
         ordersCache ?: loadArray(c, "orders").map { orderOf(it) }.also { ordersCache = it }
+    }
 
     private fun saveOrders(c: Context, list: List<Order>) {
         ordersCache = list
@@ -433,10 +456,11 @@ object RecShare {
     }
 
     /** Ergebnisse der Aufträge, die dieses Gerät ausgeführt hat */
-    private fun myResults(c: Context): List<Outcome> =
+    private fun myResults(c: Context): List<Outcome> = resultsCache ?: synchronized(ordersLock) {
         resultsCache ?: loadArray(c, "results").map { resultOf(it) }.also { resultsCache = it }
+    }
 
-    private fun saveResults(c: Context, list: List<Outcome>) {
+    private fun saveResults(c: Context, list: List<Outcome>) = synchronized(ordersLock) {
         resultsCache = list
         saveArray(c, "results", list.map { it.json() })
     }
@@ -493,6 +517,60 @@ object RecShare {
             }
         }
         return list
+    }
+
+    /** auf einem anderen Gerät aus „Downloads“ entfernt */
+    fun dismissedElsewhere(): Set<String> = others.values.flatMapTo(HashSet()) { it.dismissed }
+
+    /**
+     * Aufnahmen, aus denen auf anderen Geräten nichts wurde ([MissedRecordings.all]): deren eigene Einträge – und was
+     * sich nur von hier aus sehen lässt, weil das Gerät sich nicht (mehr) meldet: nicht bestätigte eigene Aufträge
+     * und Aufnahmen, von denen seit ihrem Beginn bzw. Ende nichts zu hören war. Meldet es sich doch noch, gilt das.
+     */
+    fun missed(c: Context): List<MissedRecordings.Item> {
+        val now = System.currentTimeMillis()
+        val out = ArrayList<MissedRecordings.Item>()
+        val old = now - MissedRecordings.KEEP_MS
+        for (d in others.values) for (m in d.missed) if (m.end > old) out += MissedRecordings.Item(m, d.name)
+        for (o in myOrders(c)) {
+            if (o.action != ADD) continue
+            val end = o.showEnd + LiveRecorder.POST_PAD_MS
+            val target = others[o.dev]
+            // erst behaupten, wenn seit dem Ende nachgesehen wurde (sonst könnte die Antwort nur noch nicht da sein)
+            if (end > now || end <= old || (lastFetch < end && (target == null || target.t < end))) continue
+            val name = target?.name ?: o.devName
+            out += MissedRecordings.Item(
+                MissedRecordings.Entry(
+                    "o:" + o.oid, MissedRecordings.MISSED, o.title, o.icon, o.show, o.showEnd,
+                    "„$name“ hat den Auftrag (${MissedRecordings.clock(o.t, o.show)}) nicht bestätigt. Vermutlich war das " +
+                        "Gerät aus, ohne Internet oder ist im Standby nicht aufgewacht.",
+                ),
+                name,
+            )
+        }
+        for (d in others.values) for (e in d.entries) {
+            if (e.end <= old || lastFetch < e.end + REPORT_MS || d.t >= (if (e.running) e.end else e.start)) continue
+            val why = if (e.running) "„${d.name}“ hat die Aufnahme begonnen, ihr Ende aber nicht gemeldet. Vielleicht ist das " +
+                "Gerät zwischendurch ausgegangen oder war ohne Internet."
+            else "„${d.name}“ hatte die Aufnahme geplant, sich seitdem aber nicht gemeldet. Vermutlich war das Gerät aus, " +
+                "ohne Internet oder ist im Standby nicht aufgewacht."
+            out += MissedRecordings.Item(
+                MissedRecordings.Entry(
+                    MissedRecordings.idOf(d.id, e.pid, e.showStart),
+                    if (e.running) MissedRecordings.FAILED else MissedRecordings.MISSED,
+                    e.title, e.icon, e.showStart, e.showEnd, why,
+                ),
+                d.name,
+            )
+        }
+        return out
+    }
+
+    /** Eintrag eines nicht bestätigten Auftrags ([missed]) wurde entfernt: Auftrag vergessen */
+    fun dropOrder(c: Context, oid: String) {
+        if (myOrders(c).none { it.oid == oid }) return
+        editOrders(c) { list -> list.filter { it.oid != oid } }
+        publishSoon()
     }
 
     fun deviceCount(): Int = others.size
@@ -660,6 +738,7 @@ object RecShare {
             showStart, showEnd, showTitle, desc, 0L,
         )
         editOrders(c) { it + o }
+        MissedRecordings.replanned(c, title)
         sendOrders()
         return null
     }
@@ -720,6 +799,8 @@ object RecShare {
             for (d in others.values) {
                 for (o in d.orders) {
                     if (o.dev != me) continue
+                    // uralter Auftrag eines Geräts, das seitdem aus ist: nichts mehr zu tun, auch nichts zu melden
+                    if (o.action == ADD && now - o.showEnd > MissedRecordings.KEEP_MS) continue
                     val doneMap = done ?: doneOrders(c).also { done = it }
                     if (o.oid in doneMap) continue
                     // zurückgezogen: den alten Auftrag nie mehr ausführen (falls noch nicht geschehen)
@@ -732,7 +813,7 @@ object RecShare {
                         notifyUser("⏺ „${d.name}“ hat hier eine Aufnahme geplant: „${cleanTitle(o.title)}“")
                     }
                     doneMap[o.oid] = now
-                    val list = results ?: myResults(c).filter { now - it.t < ANSWER_KEEP_MS }.toMutableList().also { results = it }
+                    val list = results ?: myResults(c).filter { now - it.t < RESULT_KEEP_MS }.toMutableList().also { results = it }
                     list += r
                 }
             }
@@ -741,7 +822,10 @@ object RecShare {
                 saveResults(c, it)
                 changed = true
             }
-            // eigene Aufträge: Ergebnis da (oder steht die Sendung schon in der Liste des Ziels)? sonst nach Ablauf verwerfen
+            // auf einem anderen Gerät aus „Downloads“ entfernt: hier auch
+            MissedRecordings.dropDismissed(c, dismissedElsewhere())
+            // eigene Aufträge: Ergebnis da (oder steht die Sendung schon in der Liste des Ziels)? Sonst stehen lassen,
+            // auch nach der Sendung – „Downloads“ zeigt dann „nicht bestätigt“ ([missed]), und das Ziel kann noch antworten
             val finished = HashSet<String>()
             for (o in myOrders(c)) {
                 val target = others[o.dev]
@@ -749,17 +833,29 @@ object RecShare {
                 val r = target?.results?.firstOrNull { it.oid == o.oid }
                 val planned = o.action == ADD &&
                     target?.entries?.any { it.acct == o.acct && it.sid == o.sid && it.showStart == o.show } == true
+                val end = o.showEnd + LiveRecorder.POST_PAD_MS
                 when {
-                    r != null && !r.ok -> notifyUser(
-                        "„$name“ hat " + (if (o.action == ADD) "die Aufnahme „${cleanTitle(o.title)}“ nicht angenommen"
-                        else "„${cleanTitle(o.title)}“ nicht gelöscht") + ": " + r.why.trimEnd('.'),
-                    )
+                    r != null && !r.ok -> {
+                        // die Meldung ist schnell übersehen – der Grund bleibt in „Downloads“ stehen
+                        if (o.action == ADD) MissedRecordings.add(
+                            c,
+                            MissedRecordings.Entry(
+                                "o:" + o.oid, if (r.t >= end) MissedRecordings.MISSED else MissedRecordings.REJECTED,
+                                o.title, o.icon, o.show, o.showEnd, "„$name“: " + r.why.trimEnd('.') + ".",
+                            ),
+                        )
+                        notifyUser(
+                            if (o.action == ADD && r.t >= end) "⚠ „${cleanTitle(o.title)}“ wurde nicht aufgenommen – Grund in „Downloads“"
+                            else "„$name“ hat " + (if (o.action == ADD) "die Aufnahme „${cleanTitle(o.title)}“ nicht angenommen"
+                            else "„${cleanTitle(o.title)}“ nicht gelöscht") + ": " + r.why.trimEnd('.'),
+                        )
+                    }
                     r != null || planned -> {
-                        if (o.action == ADD) notifyUser("✔ „$name“ hat die Aufnahme „${cleanTitle(o.title)}“ übernommen")
+                        // (nach der Sendung zählt nur noch, was daraus geworden ist)
+                        if (o.action == ADD && end > now) notifyUser("✔ „$name“ hat die Aufnahme „${cleanTitle(o.title)}“ übernommen")
                     }
                     else -> {
-                        val expired = if (o.action == ADD) o.showEnd + LiveRecorder.POST_PAD_MS <= now
-                        else now - o.t > ANSWER_KEEP_MS
+                        val expired = if (o.action == ADD) now - end > MissedRecordings.KEEP_MS else now - o.t > ANSWER_KEEP_MS
                         if (!expired) continue
                     }
                 }
@@ -785,7 +881,20 @@ object RecShare {
         fun fail(why: String) = Outcome(o.oid, false, why, 0L, now)
         return when (o.action) {
             ADD -> {
-                if (o.showEnd + LiveRecorder.POST_PAD_MS <= now) return fail("Die Sendung ist schon vorbei")
+                if (o.showEnd + LiveRecorder.POST_PAD_MS <= now) {
+                    val online = lastOnline(c)
+                    val why = "Der Auftrag (${MissedRecordings.clock(o.t, o.show)}) kam hier erst nach der Sendung an " +
+                        "(${MissedRecordings.clock(now, o.show)})" +
+                        if (online > 0L) ". Davor war das Gerät zuletzt online: ${MissedRecordings.clock(online, o.show)}" else ""
+                    // auch hier in „Downloads“ – wer am Stick nachsieht, findet dort denselben Grund
+                    MissedRecordings.add(
+                        c,
+                        MissedRecordings.Entry(
+                            "o:" + o.oid, MissedRecordings.MISSED, o.title, o.icon, o.show, o.showEnd, "$why.",
+                        ),
+                    )
+                    return fail(why)
+                }
                 val url = urlFor(c, o.acct, o.sid) ?: return fail("Dieser Zugang ist dort nicht eingerichtet")
                 val error = RecordingPlans.add(c, o.ch, o.title, o.icon, url, o.show, o.showEnd)
                 if (error != null) return fail(error.substringBefore("\n\n"))
@@ -928,9 +1037,30 @@ object RecShare {
             if (changed) rebuildOthers()
         }
         lastFetch = System.currentTimeMillis()
+        noteOnline(c, lastFetch)
         tokenProblem = null
         lastError = null
         return changed
+    }
+
+    /** gelungenen Kontakt merken – auch über Neustarts, für [lastOnline] */
+    private fun noteOnline(c: Context, now: Long) {
+        val p = prefs(c)
+        val last = p.getLong("online", 0L)
+        p.edit {
+            if (now - last > ONLINE_GAP_MS) putLong("online_before", last)
+            putLong("online", now)
+        }
+    }
+
+    /**
+     * Wann hatte dieses Gerät vor der jetzigen Wachphase zuletzt Kontakt zu GitHub (0 = unbekannt)? Zeigt bei einer
+     * verpassten Aufnahme, ob es im Standby noch alle 15 Min. nachgesehen hat.
+     */
+    fun lastOnline(c: Context): Long {
+        val p = prefs(c)
+        val last = p.getLong("online", 0L)
+        return if (System.currentTimeMillis() - last > ONLINE_GAP_MS) last else p.getLong("online_before", 0L)
     }
 
     private fun failNull(why: String): Boolean? {
@@ -977,11 +1107,14 @@ object RecShare {
             val a = o.optJSONArray(key) ?: return emptyList()
             return (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(parse) }
         }
-        val accts = HashSet<String>()
-        o.optJSONArray("accts")?.let { a -> for (i in 0 until a.length()) accts += a.optString(i) }
+        fun strings(key: String): Set<String> {
+            val a = o.optJSONArray(key) ?: return emptySet()
+            return (0 until a.length()).mapTo(HashSet()) { a.optString(it) }
+        }
         return Device(
             id, name, o.optLong("t"), list, array("answers") { answerOf(it) },
-            o.optBoolean("accepts"), accts, array("orders") { orderOf(it) }, array("results") { resultOf(it) },
+            o.optBoolean("accepts"), strings("accts"), array("orders") { orderOf(it) }, array("results") { resultOf(it) },
+            array("missed") { MissedRecordings.entryOf(it) }, strings("dismissed"),
         )
     }
 
@@ -1002,6 +1135,14 @@ object RecShare {
     }
 
     private val publishRunnable = Runnable { io.execute { safely { publishWithRetry() } } }
+
+    /** eigenen Stand sofort schreiben (blockierend, höchstens drei Versuche) – solange das Gerät wach gehalten wird */
+    fun publishNow(c: Context) {
+        for (i in 0 until 3) {
+            if (publish(c) != PUB_RETRY) return
+            Thread.sleep(3_000L)
+        }
+    }
 
     private fun publishWithRetry() {
         val c = app ?: return
@@ -1044,7 +1185,11 @@ object RecShare {
         }
         o.put("answers", JSONArray().also { a -> myAnswers(c).filter { now - it.t < ANSWER_KEEP_MS }.forEach { a.put(it.json()) } })
         o.put("orders", JSONArray().also { a -> myOrders(c).forEach { a.put(it.json()) } })
-        o.put("results", JSONArray().also { a -> myResults(c).filter { now - it.t < ANSWER_KEEP_MS }.forEach { a.put(it.json()) } })
+        o.put("results", JSONArray().also { a -> myResults(c).filter { now - it.t < RESULT_KEEP_MS }.forEach { a.put(it.json()) } })
+        // (eigene Aufträge an andere Geräte nicht: Warum daraus nichts wurde, geht nur dieses Gerät etwas an)
+        val myOrder = "o:" + deviceId(c) + "-"
+        o.put("missed", JSONArray().also { a -> MissedRecordings.own(c).filter { !it.id.startsWith(myOrder) }.forEach { a.put(it.json()) } })
+        o.put("dismissed", JSONArray().also { a -> MissedRecordings.dismissed(c).sorted().forEach { a.put(it) } })
         return o
     }
 
@@ -1322,6 +1467,9 @@ class RecSharePollReceiver : BroadcastReceiver() {
         }.getOrNull()
         Thread({
             try {
+                // Sicherheitsnetz: Wecker geplanter Aufnahmen neu stellen – ging einer verloren, beginnt die Aufnahme
+                // jetzt, und eine verpasste steht gleich mit Grund in der geteilten Liste
+                runCatching { RecordingPlans.rearmAll(app) }
                 RecShare.pollNow(app)
             } catch (e: Exception) {
                 Log.w("MyIPTV-Share", "Abholen: $e")

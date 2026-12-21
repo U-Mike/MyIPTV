@@ -76,6 +76,8 @@ class DownloadsActivity : AppCompatActivity() {
         val time: Long = 0L,
         /** Aufnahme eines ANDEREN Geräts bzw. eigener Auftrag dorthin (geteilte Liste, [RecShare]) */
         val foreign: RecShare.Entry? = null,
+        /** Aufnahme, aus der nichts wurde – hier oder auf einem anderen Gerät */
+        val missed: MissedRecordings.Item? = null,
     ) {
         /** Aufnahme: schon gesehener Anteil 0..1 (Balken wie bei Filmen), null = keiner */
         var progress: Float? = null
@@ -412,7 +414,7 @@ class DownloadsActivity : AppCompatActivity() {
                 // vor einer Aufnahme angehalten (läuft danach von selbst weiter)
                 Downloads.State.PAUSED -> if (RecShare.isHeld(t)) "⏸ wartet: Aufnahme"
                     else if (t.total > 0) "⏸ ${(t.done * 100) / t.total} %" else "⏸ " + Formatter.formatShortFileSize(this, t.done)
-                Downloads.State.FAILED -> if (t.error.startsWith(LiveRecorder.SKIPPED)) "Ausgelassen" else "Fehler"
+                Downloads.State.FAILED -> "Fehler"
                 Downloads.State.CANCELLED -> "Abgebrochen"
                 Downloads.State.DONE -> continue // erscheint unten als Datei
             }
@@ -433,6 +435,11 @@ class DownloadsActivity : AppCompatActivity() {
                     LiveRecorder.timeText(f.showStart)
             } + " · " + f.deviceName
             list.add(Row(f.title, badge, f.icon, null, null, null, CAT_REC, f.showStart, foreign = f))
+        }
+        // verpasste und gescheiterte Aufnahmen aller Geräte – bleiben mit Grund stehen, bis sie entfernt werden
+        for (m in MissedRecordings.all(this)) {
+            val badge = "⚠ " + MissedRecordings.label(m.entry.kind) + if (m.device.isEmpty()) "" else " · " + m.device
+            list.add(Row(m.entry.title, badge, m.entry.icon, null, null, null, CAT_REC, m.entry.start, missed = m))
         }
         for (file in Downloads.files(this)) {
             // gemerkter Originaltitel (mit ? : usw.); ältere Downloads haben nur den Dateinamen
@@ -513,6 +520,18 @@ class DownloadsActivity : AppCompatActivity() {
             foreignClick(row, f, pos)
             return
         }
+        row.missed?.let { m ->
+            AlertDialog.Builder(this)
+                .setTitle(row.title)
+                .setMessage(MissedRecordings.headline(m.entry.kind) + ":\n" + m.entry.reason + "\n\nEintrag entfernen?")
+                .setPositiveButton("Entfernen") { _, _ ->
+                    MissedRecordings.dismiss(this, m.entry.id)
+                    refreshKeepFocus(pos)
+                }
+                .setNegativeButton("Abbrechen", null)
+                .showFocused()
+            return
+        }
         row.plan?.let { plan ->
             AlertDialog.Builder(this)
                 .setTitle(row.title)
@@ -528,33 +547,19 @@ class DownloadsActivity : AppCompatActivity() {
         if (file == null) {
             if (task == null) return
             if (task.isRecording) {
-                if (task.state == Downloads.State.RUNNING) {
-                    // laufende Aufnahme: beenden? Aufgenommenes bleibt als Datei
-                    AlertDialog.Builder(this)
-                        .setTitle(row.title)
-                        .setMessage("Aufnahme läuft bis ${LiveRecorder.timeText(task.recordUntil)}. Jetzt beenden?\nDas bisher Aufgenommene bleibt gespeichert.")
-                        .setPositiveButton("Beenden") { _, _ ->
-                            task.cancel = true
-                            Toast.makeText(this, "⏹ Aufnahme wird beendet", Toast.LENGTH_SHORT).show()
-                            refreshKeepFocus(pos)
-                        }
-                        .setNegativeButton("Weiter aufnehmen", null)
-                        .showFocused()
-                } else {
-                    // gescheiterte (oder auf Wunsch eines anderen Geräts ausgelassene) Aufnahme: Eintrag entfernen
-                    val why = if (task.error.startsWith(LiveRecorder.SKIPPED)) task.error
-                    else "Aufnahme fehlgeschlagen" + (if (task.error.isNotBlank()) ":\n${task.error}" else "")
-                    AlertDialog.Builder(this)
-                        .setTitle(row.title)
-                        .setMessage("$why\n\nEintrag entfernen?")
-                        .setPositiveButton("Entfernen") { _, _ ->
-                            Downloads.tasks.remove(task)
-                            Thread { Downloads.deletePart(task) }.start() // NAS: Netzzugriff
-                            refreshKeepFocus(pos)
-                        }
-                        .setNegativeButton("Abbrechen", null)
-                        .showFocused()
-                }
+                // laufende Aufnahme: beenden? Aufgenommenes bleibt als Datei (gescheiterte stehen in MissedRecordings)
+                if (task.state != Downloads.State.RUNNING) return
+                val note = if (task.note.isBlank()) "" else "⚠ ${task.note}\n\n"
+                AlertDialog.Builder(this)
+                    .setTitle(row.title)
+                    .setMessage("${note}Aufnahme läuft bis ${LiveRecorder.timeText(task.recordUntil)}. Jetzt beenden?\nDas bisher Aufgenommene bleibt gespeichert.")
+                    .setPositiveButton("Beenden") { _, _ ->
+                        task.cancel = true
+                        Toast.makeText(this, "⏹ Aufnahme wird beendet", Toast.LENGTH_SHORT).show()
+                        refreshKeepFocus(pos)
+                    }
+                    .setNegativeButton("Weiter aufnehmen", null)
+                    .showFocused()
                 return
             }
             taskMenu(row, task)

@@ -6,13 +6,17 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.PowerManager
+import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
  * Geplante Aufnahmen (aus der Programmübersicht). Gespeichert in eigenen Prefs, zur Startzeit weckt der
- * AlarmManager den [RecordingService], der die Aufnahme ohne Player beginnt ([LiveRecorder.startPlanned]).
+ * AlarmManager über [RecordingAlarmReceiver] den [RecordingService], der die Aufnahme ohne Player beginnt
+ * ([LiveRecorder.startPlanned]). Wird nichts daraus, steht der Grund in „Downloads“ ([MissedRecordings]).
  * Nur ein Stream erlaubt → überschneidende Aufnahmen verschiedener Sender werden abgelehnt.
  */
 object RecordingPlans {
@@ -113,6 +117,7 @@ object RecordingPlans {
         val plan = Plan(System.currentTimeMillis(), channel, title, icon, url, start, end, showStart)
         save(c, list + plan)
         arm(c, plan)
+        MissedRecordings.replanned(c, title)
         return null
     }
 
@@ -121,7 +126,7 @@ object RecordingPlans {
         val list = plans(c)
         val p = list.firstOrNull { it.id == id } ?: return
         save(c, list - p)
-        alarmManager(c).cancel(pending(c, p.id))
+        disarm(c, p.id)
     }
 
     /** Plan ansehen, ohne ihn herauszunehmen (Rückfrage bei den anderen Geräten vor dem Start, [RecShare]) */
@@ -133,43 +138,146 @@ object RecordingPlans {
         val list = plans(c)
         val p = list.firstOrNull { it.id == id } ?: return null
         save(c, list - p)
+        disarm(c, p.id)
         return p
     }
 
-    /** Wecker neu stellen (App-Start, nach Neustart des Geräts); vergangene Pläne verwerfen, schon begonnene sofort starten */
+    /**
+     * Wecker neu stellen (App-Start, Neustart des Geräts, im Standby alle 15 Min. mit [RecSharePollReceiver]): schon
+     * begonnene Sendungen sofort starten, vergangene mit Grund vermerken – vorher verschwanden sie ohne ein Wort.
+     */
+    // synchronisiert: läuft auch im Hintergrund-Thread des Abholens, während der Dienst einen Plan herausnimmt
+    @Synchronized
     fun rearmAll(c: Context) {
+        MissedRecordings.checkInterrupted(c)
         val now = System.currentTimeMillis()
-        val list = plans(c)
-        val keep = list.filter { it.end > now }
-        if (keep.size != list.size) save(c, keep)
+        val (gone, keep) = plans(c).partition { it.end <= now }
+        if (gone.isNotEmpty()) {
+            save(c, keep)
+            for (p in gone) {
+                disarm(c, p.id)
+                MissedRecordings.missed(c, p)
+            }
+        }
         keep.forEach { arm(c, it) }
     }
 
     private fun alarmManager(c: Context) = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
-    private fun intent(c: Context, id: Long) =
+    private fun serviceIntent(c: Context, id: Long) =
         Intent(c, RecordingService::class.java).setAction(RecordingService.ACTION_PLAN).putExtra(RecordingService.EXTRA_ID, id)
 
-    private fun pending(c: Context, id: Long): PendingIntent {
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        val i = intent(c, id)
-        return if (Build.VERSION.SDK_INT >= 26) PendingIntent.getForegroundService(c, id.toInt(), i, flags)
-        else PendingIntent.getService(c, id.toInt(), i, flags)
+    /** Wecker, der den Dienst selbst startet (so bis v1.1.17) – nur noch Rückfall in [startService]; null = keiner gestellt */
+    private fun servicePending(c: Context, id: Long, flag: Int): PendingIntent? {
+        val flags = flag or PendingIntent.FLAG_IMMUTABLE
+        return if (Build.VERSION.SDK_INT >= 26) PendingIntent.getForegroundService(c, id.toInt(), serviceIntent(c, id), flags)
+        else PendingIntent.getService(c, id.toInt(), serviceIntent(c, id), flags)
     }
+
+    /** Wecker für Plan [id]; [spare] = der zweite, kurz danach */
+    private fun pending(c: Context, id: Long, spare: Boolean = false): PendingIntent = PendingIntent.getBroadcast(
+        c, id.toInt(),
+        Intent(c, RecordingAlarmReceiver::class.java)
+            .setAction(if (spare) ACTION_ALARM_SPARE else ACTION_ALARM)
+            .putExtra(RecordingService.EXTRA_ID, id)
+            .addFlags(Intent.FLAG_RECEIVER_FOREGROUND),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
 
     private fun arm(c: Context, p: Plan) {
         val am = alarmManager(c)
         val at = maxOf(p.start, System.currentTimeMillis() + 1_000L)
         val pi = pending(c, p.id)
+        disarmOld(c, p.id)
         try {
             if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
             } else {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+                armSpare(c, p.id, at + SPARE_MS)
             }
         } catch (_: SecurityException) {
             am.set(AlarmManager.RTC_WAKEUP, at, pi)
         }
+    }
+
+    /**
+     * Zweiter Wecker, als Uhr-Wecker: Den ersten darf Android im Ruhezustand bis zu 9 Min. verschieben, wenn die App
+     * kurz vorher schon geweckt hat (Aufträge abholen). Der Vorlauf der Aufnahme deckt den Abstand.
+     */
+    private fun armSpare(c: Context, id: Long, at: Long) {
+        runCatching {
+            val show = PendingIntent.getActivity(c, 0, Intent(c, HomeActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+            alarmManager(c).setAlarmClock(AlarmManager.AlarmClockInfo(at, show), pending(c, id, spare = true))
+        }
+    }
+
+    private fun disarm(c: Context, id: Long) {
+        alarmManager(c).cancel(pending(c, id))
+        alarmManager(c).cancel(pending(c, id, spare = true))
+        disarmOld(c, id)
+    }
+
+    /** vor dem Update (bis v1.1.17) gestellten Wecker löschen, sonst weckten beide */
+    private fun disarmOld(c: Context, id: Long) {
+        servicePending(c, id, PendingIntent.FLAG_NO_CREATE)?.let {
+            alarmManager(c).cancel(it)
+            it.cancel()
+        }
+    }
+
+    /** vom Wecker: Dienst starten, der Plan [id] aufnimmt */
+    internal fun startService(c: Context, id: Long) {
+        try {
+            ContextCompat.startForegroundService(c, serviceIntent(c, id))
+        } catch (e: Exception) {
+            // Android lässt den Start aus dem Hintergrund gerade nicht zu: der Wecker soll den Dienst selbst starten
+            Log.w("MyIPTV-Rec", "Aufnahme-Dienst nicht gestartet: $e")
+            val pi = servicePending(c, id, PendingIntent.FLAG_UPDATE_CURRENT) ?: return
+            runCatching { alarmManager(c).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 1_000L, pi) }
+        }
+    }
+
+    private const val ACTION_ALARM = "de.myiptv.tv.RECORD_ALARM"
+    private const val ACTION_ALARM_SPARE = "de.myiptv.tv.RECORD_ALARM_SPARE"
+
+    /** Abstand des zweiten Weckers (kürzer als der Vorlauf [LiveRecorder.PRE_PAD_MS]) */
+    private const val SPARE_MS = 30_000L
+}
+
+/**
+ * Wecker einer geplanten Aufnahme. Bewusst ein Empfänger und nicht gleich der Dienst: Android hält das Gerät nach
+ * einem Wecker nur wach, solange onReceive läuft – ein direkt gestarteter Dienst konnte erst anlaufen, wenn das Gerät
+ * das nächste Mal aufwachte. [RecordingWake] überbrückt die Zeit, bis [RecordingService] selbst wach hält.
+ */
+class RecordingAlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext
+        val id = intent.getLongExtra(RecordingService.EXTRA_ID, 0L)
+        // zweiter Wecker, Aufnahme läuft schon (oder Plan gelöscht)
+        if (RecordingPlans.peek(app, id) == null) return
+        RecordingWake.hold(app)
+        RecordingPlans.startService(app, id)
+    }
+}
+
+/** hält das Gerät vom Wecker bis zum Start des [RecordingService] wach (höchstens [HOLD_MS]) */
+internal object RecordingWake {
+    private const val HOLD_MS = 2 * 60_000L
+    private var lock: PowerManager.WakeLock? = null
+
+    @Synchronized
+    fun hold(c: Context) {
+        val l = lock ?: (c.getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MyIPTV:Wecker")
+            .apply { setReferenceCounted(false) }
+            .also { lock = it }
+        l.acquire(HOLD_MS)
+    }
+
+    @Synchronized
+    fun release() {
+        runCatching { lock?.let { if (it.isHeld) it.release() } }
     }
 }
 

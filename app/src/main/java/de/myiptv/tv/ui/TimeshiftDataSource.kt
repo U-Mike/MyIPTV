@@ -60,6 +60,10 @@ class TimeshiftBuffer(private val upstream: DataSource, val url: String, parent:
         private set
     var error: IOException? = null
         private set
+
+    /** letzter Fehler der Verbindung zum Anbieter; null = sie steht (bzw. es kam noch keiner) */
+    @Volatile var upstreamError: IOException? = null
+        private set
     /** Stück, das der Player gerade liest – das und neuere werden nie gelöscht */
     var readerSeg = 0
 
@@ -82,6 +86,7 @@ class TimeshiftBuffer(private val upstream: DataSource, val url: String, parent:
             while (!closed) {
                 try {
                     upstream.open(DataSpec(Uri.parse(url)))
+                    upstreamError = null
                     while (!closed) {
                         val n = upstream.read(buf, 0, buf.size)
                         if (n == C.RESULT_END_OF_INPUT) break
@@ -111,6 +116,7 @@ class TimeshiftBuffer(private val upstream: DataSource, val url: String, parent:
                     }
                     if (!keepAlive) break
                 } catch (e: IOException) {
+                    upstreamError = e
                     // ohne Aufnahme (oder Speicher voll) wie bisher aufhören – der Player verbindet selbst neu
                     if (!keepAlive || closed || dir.usableSpace < MIN_FREE / 4) throw e
                 }

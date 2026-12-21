@@ -131,6 +131,10 @@
             android:name=".ui.RecordingService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <!-- Wecker geplanter Aufnahmen: hält das Gerät wach, bis der Dienst läuft -->
+        <receiver
+            android:name=".ui.RecordingAlarmReceiver"
+            android:exported="false" />
         <receiver
             android:name=".ui.RecordingBootReceiver"
             android:exported="true">

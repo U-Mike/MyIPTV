@@ -20,6 +20,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import de.myiptv.tv.R
 import android.util.Log
 import de.myiptv.tv.data.Downloads
@@ -61,6 +62,9 @@ object LiveRecorder {
 
         /** aus diesem Plan gestartet (0 = von Hand) – andere Geräte können sie darüber beenden lassen ([RecShare]) */
         @Volatile var planId = 0L
+
+        /** Kennung in [MissedRecordings], falls nichts daraus wird */
+        var missId = ""
 
         /** eigentlich aufgenommener Zeitraum ohne Vor-/Nachlauf (Sendungsbeginn bzw. Start „ab hier“) */
         var coreStart = System.currentTimeMillis()
@@ -112,6 +116,8 @@ object LiveRecorder {
         b: TimeshiftBuffer, fromOffset: Long, endWall: Long, dir: File, playerAttached: Boolean = true,
         /** > 0: eine Sendung mit diesem Beginn wird aufgenommen (Ende mit Nachlauf) */
         showStart: Long = 0L,
+        /** Plan, aus dem die Aufnahme beginnt (0 = von Hand) */
+        planId: Long = 0L,
     ): Boolean {
         val rec = synchronized(lock) {
             if (active != null || b.closed) return false
@@ -129,13 +135,16 @@ object LiveRecorder {
             b.keepAlive = true
             val r = Rec(channel, title, b.url, b, task)
             r.playerAttached = playerAttached
+            r.planId = planId
             if (showStart > 0L) {
                 r.coreStart = showStart
                 r.padded = true
             }
+            r.missId = MissedRecordings.idOf(RecShare.deviceId(c), planId, r.coreStart)
             if (!playerAttached) b.detachReader()
             active = r
             Downloads.tasks.add(task)
+            MissedRecordings.begin(c, r.missId, title, icon, r.coreStart, r.coreEnd)
             r.thread = Thread({ write(r, from) }, "Aufnahme").apply { start() }
             r
         }
@@ -154,7 +163,11 @@ object LiveRecorder {
      */
     fun startPlanned(c: Context, p: RecordingPlans.Plan): Boolean {
         val now = System.currentTimeMillis()
-        if (p.end <= now) return false
+        if (p.end <= now) {
+            // der Wecker kam erst nach der Sendung
+            MissedRecordings.missed(c, p)
+            return false
+        }
         active?.let { r ->
             if (r.url == p.url) {
                 // läuft schon (z. B. von Hand gestartet): nur verlängern
@@ -165,14 +178,14 @@ object LiveRecorder {
             }
             // anderer Sender: ist der nur noch im Nachlauf (bzw. endet gleich), hat die geplante Sendung Vorrang
             if (r.endWall - now > POST_PAD_MS + PRE_PAD_MS) {
-                failed(p, "Gleichzeitig lief die Aufnahme „${r.title}“ (nur ein Stream erlaubt)")
+                MissedRecordings.failed(c, p, "Gleichzeitig lief die Aufnahme „${r.title}“ (nur ein Stream erlaubt).")
                 return false
             }
             stop()
         }
         val dir = targetDir(c)
         if (dir == null) {
-            failed(p, "Download-Ordner nicht erreichbar (SD-Karte?)")
+            MissedRecordings.failed(c, p, "Der Download-Ordner war nicht erreichbar (SD-Karte?).")
             return false
         }
         val h = host
@@ -194,42 +207,24 @@ object LiveRecorder {
         val from = if (fromPlayer != null) {
             b.offsetAt(android.os.SystemClock.elapsedRealtime() - (now - p.start))
         } else 0L
-        val ok = start(c, p.channel, p.title, p.icon, b, from, p.end, dir, playerAttached = fromPlayer != null, showStart = p.showStart)
+        val ok = start(
+            c, p.channel, p.title, p.icon, b, from, p.end, dir,
+            playerAttached = fromPlayer != null, showStart = p.showStart, planId = p.id,
+        )
         if (!ok) {
             if (fromPlayer == null) Thread { b.close() }.start()
-            failed(p, "Aufnahme konnte nicht gestartet werden")
+            MissedRecordings.failed(c, p, "Die Aufnahme ließ sich nicht starten.")
             return false
         }
-        active?.let { r ->
-            r.planId = p.id
-            changed() // Plan-Kennung steht jetzt fest → auch in der geteilten Liste
-            h?.afterTakeover(r)
-        }
+        active?.let { h?.afterTakeover(it) }
         return true
     }
-
-    /** Geplante Aufnahme auf Wunsch eines anderen Geräts ausgelassen ([RecShare]): in „Downloads“ vermerken */
-    fun skipped(p: RecordingPlans.Plan, by: String) = failed(p, "$SKIPPED – auf „$by“ wurde weitergeschaut")
-
-    /** Anfang der Meldung einer ausgelassenen Aufnahme (Downloads zeigt dann „Ausgelassen“ statt „Fehler“) */
-    const val SKIPPED = "Ausgelassen"
 
     /** Download-Ordner ohne Nachfrage (geplante Aufnahme, niemand da zum Auswählen) */
     private fun targetDir(c: Context): File? {
         Downloads.fireTvDir(c)?.let { return it }
         val path = Store.downloadDir(c) ?: return c.getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES)?.also { it.mkdirs() }
         return File(path).takeIf { it.isDirectory && it.canWrite() }
-    }
-
-    /** gescheiterte geplante Aufnahme in „Downloads“ als Fehler zeigen */
-    private fun failed(p: RecordingPlans.Plan, why: String) {
-        val t = Downloads.Task(p.title, p.url, File(p.title)).apply {
-            recordUntil = p.end
-            error = why
-            state = Downloads.State.FAILED
-        }
-        Downloads.tasks.add(t)
-        changed()
     }
 
     /**
@@ -303,6 +298,13 @@ object LiveRecorder {
     /** in Stücken dieser Größe aufs NAS (bzw. in die Datei) schreiben */
     private const val FLUSH_BYTES = 1024 * 1024
 
+    /** kommt so lange nichts vom Sender, steht das bei der laufenden Aufnahme */
+    private const val SILENT_MS = 20_000L
+    private const val SILENT_NOTE = "Vom Sender kommt gerade nichts – neuer Versuch …"
+
+    /** vor Ablauf dieser Zeit beendet und nichts gespeichert: war so gewollt, kein Fehler des Senders */
+    private const val STOPPED_EARLY_MS = 60_000L
+
     private fun write(r: Rec, from: Long) {
         val b = r.buffer
         val task = r.task
@@ -332,6 +334,9 @@ object LiveRecorder {
         var inSeg = -1
         var error: String? = null
         val buf = ByteArray(256 * 1024)
+        val begun = System.currentTimeMillis()
+        /** wann zuletzt etwas vom Sender kam */
+        var lastData = begun
         /** bis zu dieser Stelle des Zwischenspeichers wird aufgenommen (festgelegt, sobald die Aufnahmezeit um ist) */
         var endOffset = Long.MAX_VALUE
         /** Rest bis dahin schreiben – danach aufgeben (NAS weiter nicht erreichbar) */
@@ -339,6 +344,7 @@ object LiveRecorder {
         try {
             while (true) {
                 val now = System.currentTimeMillis()
+                if (c != null) MissedRecordings.alive(c, r.missId, nas && out.confirmed > 0L)
                 if (r.stop || task.cancel) {
                     // beendet: nichts mehr aus dem Zwischenspeicher, nur schon Gelesenes speichern
                     if (endOffset > off) endOffset = off
@@ -369,7 +375,12 @@ object LiveRecorder {
                     }
                     a
                 }
-                if (avail <= 0L) continue
+                if (avail <= 0L) {
+                    if (now - lastData > SILENT_MS && task.note.isEmpty()) task.note = SILENT_NOTE
+                    continue
+                }
+                lastData = now
+                if (task.note == SILENT_NOTE) task.note = ""
                 val s = (off / seg).toInt()
                 if (input == null || inSeg != s) {
                     runCatching { input?.close() }
@@ -410,26 +421,75 @@ object LiveRecorder {
         } catch (e: Exception) {
             if (error == null) error = e.message ?: e.javaClass.simpleName
             false
-        } finally {
-            locks?.release()
         }
         if (saved) {
             task.note = ""
             task.state = Downloads.State.DONE
             // neue Aufnahme: zählt auf der Downloads-Kachel, bis sie in Downloads angeklickt wird
-            app?.let { Store.setNewRecording(it, task.file.absolutePath, true) }
+            app?.let {
+                Store.setNewRecording(it, task.file.absolutePath, true)
+                MissedRecordings.done(it, r.missId)
+            }
         } else {
-            if (out.confirmed == 0L || !nas) {
-                out.deletePart()
-                task.error = error ?: (if (nas) "NAS nicht erreichbar" else "Nichts aufgenommen")
-            } else {
-                // Teil-Datei NICHT löschen: wird fertig benannt, sobald das NAS wieder da ist (recoverParts)
-                task.error = "NAS nicht erreichbar – das Aufgenommene liegt als „${out.partName}“ auf dem NAS und " +
-                    "erscheint hier, sobald es wieder erreichbar ist"
+            // liegt schon etwas auf dem NAS: Teil-Datei NICHT löschen, sie wird fertig benannt, sobald das NAS wieder
+            // da ist (recoverParts)
+            val part = if (nas && out.confirmed > 0L) out.partName else ""
+            if (part.isEmpty()) out.deletePart()
+            val early = (r.stop || task.cancel) && System.currentTimeMillis() - begun < STOPPED_EARLY_MS
+            task.error = when {
+                part.isNotEmpty() -> Nas.explain(out.lastError) + " Das Aufgenommene liegt dort als „$part“ und " +
+                    "erscheint hier von selbst, sobald das NAS wieder antwortet."
+                early -> "Beendet, bevor etwas gespeichert war."
+                // Sender und NAS auseinanderhalten (Nutzerwunsch 21.12.2026): Kam vom Sender nichts, stand hier
+                // trotzdem „NAS nicht erreichbar“
+                noSpace(b.upstreamError) || noSpace(out.lastError) -> "Der Speicher im Gerät ist voll."
+                task.done == 0L -> "Vom Sender kam nichts: " + providerText(b.upstreamError)
+                out.added == 0L -> "Vom Sender kam kein Fernsehsignal, sondern unbekannte Daten."
+                nas && out.lastError != null -> Nas.explain(out.lastError)
+                out.lastError != null -> "Speichern im Gerät ging nicht."
+                else -> "Die Aufnahme wurde unterbrochen" + (error?.let { " ($it)" } ?: "") + "."
             }
             task.state = Downloads.State.FAILED
+            // bleibt mit Grund in „Downloads“, auch nach einem Neustart der App und auf den anderen Geräten
+            app?.let {
+                MissedRecordings.fail(it, r.missId, r.coreEnd, task.error, part)
+                Downloads.tasks.remove(task)
+            }
         }
         changed()
+        // erst schlafen lassen, wenn die anderen Geräte Bescheid wissen – sonst stünde die Aufnahme dort bis zum
+        // nächsten Aufwachen als laufend. In eigenem Thread: auf das Ende von diesem wartet stop() im Main-Thread
+        Thread({
+            if (c != null) runCatching { RecShare.publishNow(c) }
+            locks?.release()
+        }, "Aufnahme melden").start()
+    }
+
+    private fun noSpace(e: Throwable?): Boolean =
+        generateSequence(e) { it.cause }.take(6).any { it.message?.contains("ENOSPC") == true }
+
+    /** Warum vom Anbieter nichts kam, in Worten – bewusst ohne die Meldung selbst (die Adresse enthält Zugangsdaten) */
+    private fun providerText(e: Throwable?): String {
+        var x = e
+        while (x != null) {
+            when (x) {
+                is HttpDataSource.InvalidResponseCodeException -> {
+                    val code = x.responseCode
+                    return when (code) {
+                        404 -> "Der Anbieter hat diesen Sender nicht (HTTP 404)."
+                        in 400..499 -> "Der Anbieter hat abgelehnt (HTTP $code). Entweder lief über den Zugang schon ein anderer Stream, " +
+                            "oder dieser Sender ist gesperrt."
+                        else -> "Störung beim Anbieter (HTTP $code)."
+                    }
+                }
+                is java.net.UnknownHostException -> return "Der Anbieter war nicht zu finden, vermutlich fehlte das Internet."
+                is java.net.SocketTimeoutException -> return "Der Anbieter hat nicht geantwortet."
+                is java.net.SocketException -> return "Keine Verbindung zum Anbieter."
+            }
+            x = x.cause.takeIf { it !== x }
+        }
+        return if (e == null) "Die Verbindung zum Anbieter stand, er hat aber keine Daten geschickt."
+        else "Fehler in der Verbindung zum Anbieter (${e.javaClass.simpleName})."
     }
 
     /** Eingangsseite der Aufnahme freigeben (Verbindung, Zwischenspeicher); die Datei wird ggf. noch fertig geschrieben */
@@ -485,6 +545,7 @@ object LiveRecorder {
                 Nas.rename(e.name, target)
                 Log.i(TAG, "Liegengebliebene Aufnahme fertig benannt: $target")
                 Store.setNewRecording(c, File(Nas.ROOT, target).absolutePath, true)
+                MissedRecordings.recovered(c, e.name)
             } catch (x: Exception) {
                 Log.w(TAG, "Teil-Datei ${e.name} nicht umbenannt: ${x.message}")
             }
@@ -521,6 +582,12 @@ object LiveRecorder {
         /** so viel steht (bestätigt) in der Teil-Datei */
         var confirmed = 0L
             private set
+        /** so viel kam vom Sender (nur gültige Pakete) */
+        var added = 0L
+            private set
+        /** letzter Fehler beim Schreiben, null = zuletzt ging es */
+        var lastError: Exception? = null
+            private set
         private var stream: OutputStream? = null
         /** Teil-Datei angelegt → danach nur noch anhängen */
         private var created = false
@@ -532,6 +599,7 @@ object LiveRecorder {
             if (size + len > pending.size) pending = pending.copyOf(maxOf(pending.size * 2, size + len))
             System.arraycopy(b, off, pending, size, len)
             size += len
+            added += len
         }
 
         /** schreiben, wenn genug gesammelt ist (oder seit 5 s nichts); false = NAS gerade nicht erreichbar */
@@ -559,12 +627,16 @@ object LiveRecorder {
                 confirmed += size
                 size = 0
                 lastWrite = System.currentTimeMillis()
-                if (failures > 0) Log.i("MyIPTV-Nas", "Aufnahme: NAS wieder erreichbar")
+                if (failures > 0) {
+                    Log.i("MyIPTV-Nas", "Aufnahme: NAS wieder erreichbar")
+                    task.note = ""
+                }
                 failures = 0
                 ok = true
-                task.note = ""
+                lastError = null
                 return true
             } catch (e: IOException) {
+                lastError = e
                 if (!nas) throw e
                 Log.w("MyIPTV-Nas", "Aufnahme: NAS nicht erreichbar (${failures + 1}.): ${e.message}")
                 runCatching { stream?.close() }
@@ -621,6 +693,8 @@ object LiveRecorder {
         /** Teil-Datei fertig benennen (NAS: bis [deadline] immer wieder versuchen); false = nichts gespeichert */
         fun rename(deadline: Long, c: Context?): Boolean {
             if (!nas) return localPart.length() > 0 && localPart.renameTo(task.file)
+            // nie etwas zu speichern gehabt: nicht erst 20 Minuten auf eine Datei warten, die es nicht gibt
+            if (!created) return false
             while (true) {
                 val len = Nas.length(partName)
                 if (len == 0L) return false
@@ -628,7 +702,12 @@ object LiveRecorder {
                     // Name inzwischen vergeben (Ordnerliste beim Start nicht lesbar)? Dann einen freien nehmen
                     val names = c?.let { Nas.list(it, force = true) }
                     if (names != null && names.any { it.name == task.file.name }) task.file = uniqueNasFile(task.file)
-                    if (runCatching { Nas.rename(partName, task.file.name) }.isSuccess) return true
+                    try {
+                        Nas.rename(partName, task.file.name)
+                        return true
+                    } catch (e: Exception) {
+                        lastError = e
+                    }
                 }
                 if (System.currentTimeMillis() > deadline) return false
                 Thread.sleep(5000)
@@ -636,7 +715,8 @@ object LiveRecorder {
         }
 
         fun deletePart() {
-            if (nas) runCatching { Nas.delete(partName) } else localPart.delete()
+            if (!nas) localPart.delete()
+            else if (created) runCatching { Nas.delete(partName) }
         }
     }
 }
@@ -699,13 +779,15 @@ class RecordingService : Service() {
         RecShare.start(this)
         // Wecker einer geplanten Aufnahme
         if (intent?.action == ACTION_PLAN) {
+            // ab hier hält der Dienst das Gerät wach, die Sperre des Weckers hat ihren Zweck erfüllt
+            holdLocks()
+            RecordingWake.release()
             val id = intent.getLongExtra(EXTRA_ID, 0L)
             val plan = RecordingPlans.peek(this, id)
             if (plan != null && RecShare.enabled(this)) {
                 // erst nachsehen, ob ein anderes Gerät sie auslassen ließ (dort wird weitergeschaut) – übers Netz,
-                // daher im Hintergrund; so lange wach bleiben. Ohne Antwort/ohne Netz: wie geplant aufnehmen.
+                // daher im Hintergrund. Ohne Antwort/ohne Netz: wie geplant aufnehmen.
                 // Der Plan bleibt so lange in der Liste (für die anderen Geräte sichtbar).
-                holdLocks()
                 checking++
                 val app = applicationContext
                 Thread({
@@ -716,7 +798,7 @@ class RecordingService : Service() {
                         RecordingPlans.take(this, id)?.let { p ->
                             if (by != null) {
                                 Log.i("MyIPTV-Share", "Aufnahme „${p.title}“ ausgelassen – auf „$by“ wird weitergeschaut")
-                                LiveRecorder.skipped(p, by)
+                                MissedRecordings.skipped(this, p, by)
                             } else {
                                 LiveRecorder.startPlanned(this, p)
                             }
