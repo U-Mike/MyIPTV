@@ -49,12 +49,32 @@ object LiveRecorder {
     const val POST_PAD_MS = 5 * 60_000L
 
     class Rec(
-        val channel: String,
+        channel: String,
         val title: String,
-        val url: String,
-        val buffer: TimeshiftBuffer,
+        url: String,
+        buffer: TimeshiftBuffer,
         val task: Downloads.Task,
+        /** kommt vom gewählten Sender nichts: von diesen aufnehmen ([switchSource]) */
+        val alts: List<RecordingPlans.Alt> = emptyList(),
     ) {
+        /** gewählter Sender (bleibt, auch wenn auf einen Ausweichsender gewechselt wurde) */
+        val chosenUrl = url
+
+        /** Sender, von dem gerade aufgenommen (bzw. es versucht) wird, mit seinem Zwischenspeicher */
+        @Volatile var url = url
+            internal set
+        @Volatile var buffer = buffer
+            internal set
+
+        /**
+         * Sender in der geteilten Liste ([RecShare]): anfangs der gewählte, ein Ausweichsender erst, wenn von ihm auch
+         * etwas kommt – sonst ginge jeder Versuch als Änderung an die anderen Geräte
+         */
+        @Volatile var sharedUrl = url
+            internal set
+        @Volatile var sharedChannel = channel
+            internal set
+
         @Volatile var playerAttached = true
         @Volatile var stop = false
         var thread: Thread? = null
@@ -74,6 +94,9 @@ object LiveRecorder {
 
         /** Gehört diese Sendung zur Aufnahme? (nicht schon wegen Vor-/Nachlauf die Nachbarsendungen) */
         fun covers(startMs: Long, endMs: Long): Boolean = endMs > coreStart && startMs < coreEnd
+
+        /** ist einer dieser Sender der gewählte oder der, von dem gerade aufgenommen wird? */
+        fun isOn(urls: List<String>): Boolean = url in urls || chosenUrl in urls
     }
 
     /** Der Player, solange er offen ist – gibt für eine geplante Aufnahme die (einzige) Verbindung ab. */
@@ -83,6 +106,9 @@ object LiveRecorder {
 
         /** Aufnahme läuft: Player schaltet auf den aufgenommenen Sender (oder schließt sich) */
         fun afterTakeover(rec: Rec)
+
+        /** Nutzer sah der Aufnahme zu, sie ist auf den Ausweichsender [channel] gewechselt: Player schaltet mit um */
+        fun afterSwitch(rec: Rec, channel: String)
     }
 
     var host: Host? = null
@@ -118,6 +144,7 @@ object LiveRecorder {
         showStart: Long = 0L,
         /** Plan, aus dem die Aufnahme beginnt (0 = von Hand) */
         planId: Long = 0L,
+        alts: List<RecordingPlans.Alt> = emptyList(),
     ): Boolean {
         val rec = synchronized(lock) {
             if (active != null || b.closed) return false
@@ -133,7 +160,7 @@ object LiveRecorder {
                 f
             }
             b.keepAlive = true
-            val r = Rec(channel, title, b.url, b, task)
+            val r = Rec(channel, title, b.url, b, task, alts)
             r.playerAttached = playerAttached
             r.planId = planId
             if (showStart > 0L) {
@@ -150,7 +177,7 @@ object LiveRecorder {
         }
         // Bild in „Downloads“ (Senderlogo) und Originaltitel (Doppelpunkt usw.) merken
         Store.setDownloadIcon(c, rec.title, icon)
-        Store.setDownloadTitle(c, rec.title)
+        Store.setDownloadTitle(c, rec.title, RecTitles.fileName(rec.title))
         val a = c.applicationContext
         ContextCompat.startForegroundService(a, Intent(a, RecordingService::class.java))
         changed()
@@ -190,26 +217,14 @@ object LiveRecorder {
         }
         val h = host
         val fromPlayer = h?.takeover(p.url)
-        val b = fromPlayer ?: TimeshiftBuffer(
-            androidx.media3.datasource.DefaultHttpDataSource.Factory()
-                .setUserAgent(de.myiptv.tv.data.Http.UA)
-                .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(15000)
-                .setReadTimeoutMs(20000)
-                .createDataSource(),
-            p.url, File(c.cacheDir, "timeshift").apply { mkdirs() },
-        ).also {
-            it.keepAlive = true // auch die erste Verbindung wiederholen (WLAN nach dem Aufwachen noch nicht da)
-            it.detachReader()
-            it.start()
-        }
+        val b = fromPlayer ?: ownBuffer(c, p.url).also { it.start() }
         // Anfang der Sendung, falls der Player ihn schon zwischengespeichert hat
         val from = if (fromPlayer != null) {
             b.offsetAt(android.os.SystemClock.elapsedRealtime() - (now - p.start))
         } else 0L
         val ok = start(
             c, p.channel, p.title, p.icon, b, from, p.end, dir,
-            playerAttached = fromPlayer != null, showStart = p.showStart, planId = p.id,
+            playerAttached = fromPlayer != null, showStart = p.showStart, planId = p.id, alts = p.alts,
         )
         if (!ok) {
             if (fromPlayer == null) Thread { b.close() }.start()
@@ -218,6 +233,20 @@ object LiveRecorder {
         }
         active?.let { h?.afterTakeover(it) }
         return true
+    }
+
+    /** Zwischenspeicher mit eigener Verbindung, ohne Player (noch nicht gestartet) */
+    private fun ownBuffer(c: Context, url: String) = TimeshiftBuffer(
+        androidx.media3.datasource.DefaultHttpDataSource.Factory()
+            .setUserAgent(de.myiptv.tv.data.Http.UA)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15000)
+            .setReadTimeoutMs(20000)
+            .createDataSource(),
+        url, File(c.cacheDir, "timeshift").apply { mkdirs() },
+    ).also {
+        it.keepAlive = true // auch die erste Verbindung wiederholen (WLAN nach dem Aufwachen noch nicht da)
+        it.detachReader()
     }
 
     /** Download-Ordner ohne Nachfrage (geplante Aufnahme, niemand da zum Auswählen) */
@@ -266,7 +295,7 @@ object LiveRecorder {
     }
 
     private fun uniqueFile(dir: File, title: String): File {
-        val safe = title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(120).ifBlank { "Aufnahme" }
+        val safe = RecTitles.fileName(title)
         var file = File(dir, "$safe.ts")
         var n = 2
         while (file.exists() || File(dir, file.name + ".part").exists()) {
@@ -305,8 +334,30 @@ object LiveRecorder {
     /** vor Ablauf dieser Zeit beendet und nichts gespeichert: war so gewollt, kein Fehler des Senders */
     private const val STOPPED_EARLY_MS = 60_000L
 
+    // Ausweichsender (Nutzerwunsch 21.12.2026): Nur wenn vom gewählten Sender noch GAR nichts kam, geht es mit einem
+    // anderen weiter. Danach bleibt die Aufnahme bei dem Sender, der liefert – zwei verschiedene Streams in einer Datei
+    // könnte der Player nicht abspielen.
+    /** so lange wird der gewählte Sender mindestens versucht … */
+    private const val FIRST_TRY_MS = 90_000L
+
+    /** … und mindestens bis so lange nach Beginn der Sendung (Event-Sender senden oft erst, wenn es losgeht) */
+    private const val PATIENCE_MS = 60_000L
+    private const val EVENT_PATIENCE_MS = 5 * 60_000L
+
+    /** danach reihum: ein Ausweichsender, wieder der gewählte, der nächste Ausweichsender … */
+    private const val ALT_TRY_MS = 45_000L
+
+    /** kommen gerade die ersten Daten, höchstens so lange länger warten */
+    private const val ARRIVING_MS = 20_000L
+
+    /** hat der Zwischenspeicher aufgehört, so oft hintereinander einen neuen öffnen */
+    private const val MAX_REOPEN = 5
+
+    /** Pause zwischen zwei Verbindungen – der Anbieter erlaubt nur eine und gibt sie nicht sofort frei */
+    private const val SWITCH_GAP_MS = 2_000L
+
     private fun write(r: Rec, from: Long) {
-        val b = r.buffer
+        var b = r.buffer
         val task = r.task
         val seg = TimeshiftBuffer.SEGMENT_BYTES
         val c = app
@@ -328,7 +379,8 @@ object LiveRecorder {
         // Zeitstempel durchgehend machen und angeschnittene Pakete weglassen: Reißt die Verbindung zum Anbieter ab,
         // startet er den Stream oft neu – die Zeitstempel springen, und der Player zeigte dann eine falsche Länge
         // (20 Std.) und blieb beim Spulen hängen (Aufnahme vom 20.12.2026)
-        val fixer = TsFix.Stream { pb, po, _, _ -> out.add(pb, po, TsFix.PACKET) }
+        fun newFixer() = TsFix.Stream { pb, po, _, _ -> out.add(pb, po, TsFix.PACKET) }
+        var fixer = newFixer()
         var off = from
         var input: FileInputStream? = null
         var inSeg = -1
@@ -337,6 +389,16 @@ object LiveRecorder {
         val begun = System.currentTimeMillis()
         /** wann zuletzt etwas vom Sender kam */
         var lastData = begun
+        val chosen = RecordingPlans.Alt(r.sharedChannel, r.url)
+        val patience = if (RecTitles.isEvent(chosen.channel)) EVENT_PATIENCE_MS else PATIENCE_MS
+        /** Sender, von dem gerade versucht wird, seit wann, und wie oft schon gewechselt wurde */
+        var source = chosen
+        var sourceSince = begun
+        var switches = 0
+        /** warum vom gewählten Sender nichts kam (beim ersten Wechsel) */
+        var chosenError = ""
+        /** so oft hintereinander selbst neu verbunden, ohne dass etwas kam */
+        var reopened = 0
         /** bis zu dieser Stelle des Zwischenspeichers wird aufgenommen (festgelegt, sobald die Aufnahmezeit um ist) */
         var endOffset = Long.MAX_VALUE
         /** Rest bis dahin schreiben – danach aufgeben (NAS weiter nicht erreichbar) */
@@ -355,6 +417,30 @@ object LiveRecorder {
                     endOffset = synchronized(b.lock) { b.written }
                     giveUpAt = now + DRAIN_MS
                 }
+                if (r.alts.isNotEmpty() && out.added == 0L && endOffset == Long.MAX_VALUE) {
+                    // ohne Netz liegt es nicht am Sender: warten, die Zeit zählt erst danach
+                    if (offline(b.upstreamError)) sourceSince = now
+                    var until = sourceSince + if (switches == 0) FIRST_TRY_MS else ALT_TRY_MS
+                    if (switches == 0) until = maxOf(until, r.coreStart + patience)
+                    val arriving = task.done > 0L && now - lastData < 5_000L && now < until + ARRIVING_MS
+                    if (now >= until && !arriving) {
+                        if (switches == 0) chosenError = nothingText(task.done, b.upstreamError)
+                        source = if (switches % 2 == 0) r.alts[switches / 2 % r.alts.size] else chosen
+                        switches++
+                        Log.i(TAG, "„${task.name}“: vom Sender kommt nichts, weiter mit „${source.channel}“")
+                        val next = switchSource(r, source) ?: continue // inzwischen beendet
+                        runCatching { input?.close() }
+                        input = null
+                        inSeg = -1
+                        b = next
+                        off = 0L
+                        fixer = newFixer()
+                        task.done = 0L
+                        lastData = System.currentTimeMillis()
+                        sourceSince = lastData
+                        continue
+                    }
+                }
                 if (off >= endOffset) break
                 if (now > giveUpAt) {
                     error = "NAS nicht erreichbar"
@@ -370,16 +456,28 @@ object LiveRecorder {
                     if (off < b.oldestOffset) off = b.oldestOffset
                     val a = minOf(b.written, endOffset) - off
                     if (a <= 0L) {
-                        if (b.finished) throw b.error ?: IOException("Stream beendet")
+                        if (b.finished) return@synchronized -1L
                         b.lock.wait(500)
                     }
                     a
+                }
+                if (avail < 0L) {
+                    // Der Zwischenspeicher hat aufgehört: Verbindung des Players war schon beendet, als die Aufnahme ihn
+                    // übernahm, oder der Gerätespeicher war voll. Alles darin ist gelesen – selbst neu verbinden.
+                    if (reopened++ >= MAX_REOPEN) throw b.error ?: IOException("Stream beendet")
+                    b = switchSource(r, source, announce = false) ?: continue
+                    runCatching { input?.close() }
+                    input = null
+                    inSeg = -1
+                    off = 0L
+                    continue
                 }
                 if (avail <= 0L) {
                     if (now - lastData > SILENT_MS && task.note.isEmpty()) task.note = SILENT_NOTE
                     continue
                 }
                 lastData = now
+                reopened = 0
                 if (task.note == SILENT_NOTE) task.note = ""
                 val s = (off / seg).toInt()
                 if (input == null || inSeg != s) {
@@ -398,6 +496,13 @@ object LiveRecorder {
                 off += n
                 task.done += n
                 b.recSeg = (off / seg).toInt()
+                // vom Ausweichsender kommt etwas: dabei bleibt es, und so steht es jetzt auch auf den anderen Geräten
+                if (r.sharedUrl != r.url && out.added > 0L) {
+                    r.sharedUrl = source.url
+                    r.sharedChannel = source.channel
+                    task.source = if (source.url == chosen.url) "" else source.channel
+                    changed()
+                }
             }
         } catch (e: InterruptedException) {
             error = "unterbrochen"
@@ -427,6 +532,7 @@ object LiveRecorder {
             task.state = Downloads.State.DONE
             // neue Aufnahme: zählt auf der Downloads-Kachel, bis sie in Downloads angeklickt wird
             app?.let {
+                if (task.source.isNotEmpty()) Store.setRecordingSource(it, r.title, task.source)
                 Store.setNewRecording(it, task.file.absolutePath, true)
                 MissedRecordings.done(it, r.missId)
             }
@@ -443,8 +549,9 @@ object LiveRecorder {
                 // Sender und NAS auseinanderhalten (Nutzerwunsch 21.12.2026): Kam vom Sender nichts, stand hier
                 // trotzdem „NAS nicht erreichbar“
                 noSpace(b.upstreamError) || noSpace(out.lastError) -> "Der Speicher im Gerät ist voll."
-                task.done == 0L -> "Vom Sender kam nichts: " + providerText(b.upstreamError)
-                out.added == 0L -> "Vom Sender kam kein Fernsehsignal, sondern unbekannte Daten."
+                out.added == 0L && switches > 0 -> chosenError + " Auch von den Ausweichsendern kam nichts (" +
+                    r.alts.take((switches + 1) / 2).joinToString { it.channel } + ")."
+                out.added == 0L -> nothingText(task.done, b.upstreamError)
                 nas && out.lastError != null -> Nas.explain(out.lastError)
                 out.lastError != null -> "Speichern im Gerät ging nicht."
                 else -> "Die Aufnahme wurde unterbrochen" + (error?.let { " ($it)" } ?: "") + "."
@@ -464,6 +571,43 @@ object LiveRecorder {
             locks?.release()
         }, "Aufnahme melden").start()
     }
+
+    /**
+     * Aufnahme [r] auf den Sender [to] umstellen (im Schreib-Thread): alte Verbindung schließen – der Zugang erlaubt nur
+     * eine –, kurz warten, neue öffnen. [announce]: anderer Sender, ein zusehender Player soll mit umschalten.
+     * null = die Aufnahme wurde inzwischen beendet.
+     */
+    private fun switchSource(r: Rec, to: RecordingPlans.Alt, announce: Boolean = true): TimeshiftBuffer? {
+        val b = ownBuffer(app ?: return null, to.url)
+        val old = r.buffer
+        val watched = synchronized(lock) {
+            if (active !== r) return null
+            r.url = to.url
+            r.buffer = b
+            r.playerAttached.also { r.playerAttached = false }
+        }
+        // Player zuerst: er soll nicht versuchen, den alten Sender mit einer eigenen Verbindung wieder zu öffnen
+        if (watched && announce) main.post { if (active === r && r.url == to.url) host?.afterSwitch(r, to.channel) }
+        old.keepAlive = false
+        old.close()
+        Thread.sleep(SWITCH_GAP_MS)
+        synchronized(lock) {
+            if (active !== r) return null
+            b.recSeg = 0 // nichts löschen, bevor es in der Datei steht
+            b.start()
+        }
+        changed()
+        return b
+    }
+
+    /** kein Netz (Server nicht zu finden) – dann liegt es nicht am Sender */
+    private fun offline(e: Throwable?): Boolean =
+        generateSequence(e) { it.cause }.take(6).any { it is java.net.UnknownHostException }
+
+    /** warum von einem Sender nichts Brauchbares kam; [bytes] = so viel kam an */
+    private fun nothingText(bytes: Long, e: Throwable?): String =
+        if (bytes == 0L) "Vom Sender kam nichts: " + providerText(e)
+        else "Vom Sender kam kein Fernsehsignal, sondern unbekannte Daten."
 
     private fun noSpace(e: Throwable?): Boolean =
         generateSequence(e) { it.cause }.take(6).any { it.message?.contains("ENOSPC") == true }
@@ -510,9 +654,6 @@ object LiveRecorder {
 
     private const val TAG = "MyIPTV-Rec"
 
-    /** Aufnahmen: „… (20.12.2026, 02.20).ts“, evtl. mit „ (2)“ */
-    private val RECORDING_NAME = Regex("""\(\d{2}\.\d{2}\.\d{4}, \d{2}\.\d{2}\)(?: \(\d+\))?\.ts$""")
-
     /** schon versuchte Teil-Dateien (Name → Zeit), damit nicht bei jeder Ordnerliste erneut */
     private val recoverTried = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
@@ -531,7 +672,7 @@ object LiveRecorder {
             if (!e.name.endsWith(".ts.part") || e.name in busy || e.size <= 0L) continue
             if (e.modified <= 0L || now - e.modified < 30 * 60_000L) continue
             val finalName = e.name.removeSuffix(".part")
-            if (!RECORDING_NAME.containsMatchIn(finalName)) continue
+            if (!RecTitles.isRecordingName(finalName)) continue
             val tried = recoverTried[e.name]
             if (tried != null && now - tried < 10 * 60_000L) continue
             recoverTried[e.name] = now

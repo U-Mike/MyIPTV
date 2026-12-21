@@ -46,8 +46,6 @@ class DownloadsActivity : AppCompatActivity() {
 
     companion object {
         private const val COLUMNS = 5
-        private val RECORDING_TITLE = Regex("""\((\d{2}\.\d{2}\.\d{4}, \d{2}\.\d{2})\)(?: \(\d+\))?$""")
-
         /** Folge einer Serie (ältere Downloads ohne gemerkte Art): „S01E02“, „S1 E2“ */
         private val EPISODE = Regex("""\bS\d{1,2}\s?E\d{1,3}\b""", RegexOption.IGNORE_CASE)
 
@@ -443,11 +441,10 @@ class DownloadsActivity : AppCompatActivity() {
         }
         for (file in Downloads.files(this)) {
             // gemerkter Originaltitel (mit ? : usw.); ältere Downloads haben nur den Dateinamen
-            val title = Store.downloadTitle(this, file.nameWithoutExtension.replace(Regex(" \\(\\d+\\)$"), ""))
-                ?: file.nameWithoutExtension
+            val title = RecTitles.titleOf(this, file)
             // wird gerade repariert (Zeitstempel): Fortschritt statt Größe
             val badge = TsRepair.job(file)?.label ?: Formatter.formatShortFileSize(this, file.length())
-            val c = if (isRecording(file, title)) CAT_REC else kindOf(title)
+            val c = if (RecTitles.isRecording(file, title)) CAT_REC else kindOf(title)
             list.add(Row(title, badge, Store.downloadIcon(this, title), null, file, cat = c, time = timeOf(title, file.lastModified())))
         }
         // Sendungen chronologisch nach Sendezeit (Aufnahmen, laufende und geplante zusammen); sonst wie bisher
@@ -462,12 +459,7 @@ class DownloadsActivity : AppCompatActivity() {
     }
 
     /** Sendezeit aus dem Titel einer Aufnahme („… (15.12.2026, 20.15)“), sonst [fallback] */
-    private fun timeOf(title: String, fallback: Long): Long {
-        val m = RECORDING_TITLE.find(title) ?: return fallback
-        return runCatching {
-            java.text.SimpleDateFormat("dd.MM.yyyy, HH.mm", java.util.Locale.GERMANY).parse(m.groupValues[1])?.time
-        }.getOrNull() ?: fallback
-    }
+    private fun timeOf(title: String, fallback: Long): Long = RecTitles.startOf(title) ?: fallback
 
     /** Aufnahme eines anderen Geräts: Info, dazu je nach Stand zurückziehen, beenden oder löschen lassen */
     private fun foreignClick(row: Row, f: RecShare.Entry, pos: Int) {
@@ -535,7 +527,10 @@ class DownloadsActivity : AppCompatActivity() {
         row.plan?.let { plan ->
             AlertDialog.Builder(this)
                 .setTitle(row.title)
-                .setMessage("Geplante Aufnahme löschen?")
+                .setMessage(
+                    (if (plan.alts.isEmpty()) "" else "Kommt vom Sender nichts, wird ersatzweise aufgenommen von: " +
+                        plan.alts.joinToString { it.channel } + ".\n\n") + "Geplante Aufnahme löschen?",
+                )
                 .setPositiveButton("Löschen") { _, _ ->
                     RecordingPlans.remove(this, plan.id)
                     refreshKeepFocus(pos)
@@ -549,7 +544,8 @@ class DownloadsActivity : AppCompatActivity() {
             if (task.isRecording) {
                 // laufende Aufnahme: beenden? Aufgenommenes bleibt als Datei (gescheiterte stehen in MissedRecordings)
                 if (task.state != Downloads.State.RUNNING) return
-                val note = if (task.note.isBlank()) "" else "⚠ ${task.note}\n\n"
+                val note = (if (task.source.isBlank()) "" else "Vom gewählten Sender kam nichts, aufgenommen wird von „${task.source}“.\n\n") +
+                    if (task.note.isBlank()) "" else "⚠ ${task.note}\n\n"
                 AlertDialog.Builder(this)
                     .setTitle(row.title)
                     .setMessage("${note}Aufnahme läuft bis ${LiveRecorder.timeText(task.recordUntil)}. Jetzt beenden?\nDas bisher Aufgenommene bleibt gespeichert.")
@@ -571,7 +567,7 @@ class DownloadsActivity : AppCompatActivity() {
             return
         }
         // Live-Aufnahme: beim Anbieter gibt es keinen gleichnamigen Film → keine Infoseite, sondern ein Menü
-        if (isRecording(file, row.title)) recordingMenu(row, file) else showDetails(row, file)
+        if (RecTitles.isRecording(file, row.title)) recordingMenu(row, file) else showDetails(row, file)
     }
 
     /** Aufnahme wird gerade repariert: Stand zeigen, abbrechen möglich (abspielen erst danach) */
@@ -623,7 +619,7 @@ class DownloadsActivity : AppCompatActivity() {
         actions += "ℹ Details" to { recordingDetails(row, file) }
         actions += "🛠 Länge/Spulen reparieren" to { confirmRepair(row, file) }
         AlertDialog.Builder(this)
-            .setTitle(row.title)
+            .setTitle(RecTitles.display(row.title))
             .setItems(actions.map { it.first }.toTypedArray()) { _, which -> actions[which].second() }
             .show3d()
     }
@@ -632,14 +628,16 @@ class DownloadsActivity : AppCompatActivity() {
     private fun recordingDetails(row: Row, file: File) {
         val info = Store.recordingInfo(this, row.title)
         val day = java.text.SimpleDateFormat("EEEE, dd.MM.yyyy", java.util.Locale.GERMANY)
-        // Titel: „Sender – Sendung (15.12.2026, 20.15)“ oder „Sender (15.12.2026, 20.15)“
-        val bare = RECORDING_TITLE.replace(row.title, "").trim()
+        // Titel: „Sender – Sendung (15.12.2026, 20.15)“ oder „Sender (15.12.2026, 20.15)“; Event-Sender heißen wie
+        // das Spiel, da steht der Name nur einmal
+        val bare = RecTitles.bare(RecTitles.display(row.title))
         val channel = bare.substringBefore(" – ").trim()
         val show = info?.show?.takeIf { it.isNotBlank() } ?: bare.substringAfter(" – ", "").trim()
         val start = info?.start?.takeIf { it > 0 } ?: timeOf(row.title, 0L)
         val lines = ArrayList<String>()
-        lines += "Sender: $channel"
+        if (show != channel) lines += "Sender: $channel"
         if (show.isNotEmpty()) lines += "Sendung: $show"
+        info?.source?.takeIf { it.isNotBlank() }?.let { lines += "Aufgenommen von: $it – vom gewählten Sender kam nichts" }
         if (start > 0) {
             val end = info?.end?.takeIf { it > start }
             lines += "Sendezeit: " + day.format(java.util.Date(start)) + ", " + LiveRecorder.timeText(start) +
@@ -652,7 +650,7 @@ class DownloadsActivity : AppCompatActivity() {
         val desc = info?.description?.trim().orEmpty()
         val text = lines.joinToString("\n") + if (desc.isNotEmpty()) "\n\n$desc" else ""
         AlertDialog.Builder(this)
-            .setTitle(row.title)
+            .setTitle(RecTitles.display(row.title))
             .setMessage(text)
             .setPositiveButton("▶ Abspielen") { _, _ -> playFile(row, file) }
             .setOnCancelListener { recordingMenu(row, file) }
@@ -728,10 +726,6 @@ class DownloadsActivity : AppCompatActivity() {
         )
     }
 
-    /** von [LiveRecorder] aufgenommen: .ts mit Datum/Uhrzeit am Ende des Titels, z. B. „ZDF – heute (15.12.2026, 19.00)“ */
-    private fun isRecording(file: File, title: String): Boolean =
-        file.extension.equals("ts", ignoreCase = true) && RECORDING_TITLE.containsMatchIn(title)
-
     private fun castToTv(row: Row, file: File) {
         val item = StreamItem(Kind.MOVIE, file.absolutePath, row.title, url = Uri.fromFile(file).toString())
         TvCast.cast(this, row.title, item.url, live = false, startMs = Store.position(this, null, item))
@@ -785,7 +779,7 @@ class DownloadsActivity : AppCompatActivity() {
             if (rowHeight > 0 && h.itemView.layoutParams.height != rowHeight) {
                 h.itemView.layoutParams = h.itemView.layoutParams.apply { height = rowHeight }
             }
-            h.name.text = Titles.clean(row.title)
+            h.name.text = Titles.clean(RecTitles.display(row.title))
             h.badge.text = row.badge
             h.badge.visibility = View.VISIBLE
             h.watched.visibility = if (row.watched) View.VISIBLE else View.GONE

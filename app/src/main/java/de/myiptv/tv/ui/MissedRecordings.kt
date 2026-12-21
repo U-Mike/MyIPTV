@@ -13,10 +13,10 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Aufnahmen, aus denen nichts geworden ist – mit Grund (Nutzerwunsch 21.12.2026). Eine auf dem 4K-Stick geplante
- * Sendung fehlte am Morgen (der Sender hatte nichts geschickt), und auf den anderen Geräten stand nichts dazu: Nicht
- * abgeholte Aufträge und verpasste Pläne verschwanden still, gescheiterte Aufnahmen standen nur auf dem Gerät selbst,
- * nur bis zum nächsten App-Start und mit falschem Grund („NAS nicht erreichbar“) in „Downloads“.
+ * Aufnahmen, aus denen nichts geworden ist – mit Grund (Nutzerwunsch 21.12.2026: eine geplante Sendung schien morgens
+ * zu fehlen, und nirgends stand etwas dazu – sie war da, aber falsch einsortiert, siehe [RecTitles]). Vorher
+ * verschwanden nicht abgeholte Aufträge und verpasste Pläne still, gescheiterte Aufnahmen standen nur auf dem Gerät
+ * selbst, nur bis zum nächsten App-Start und oft mit falschem Grund („NAS nicht erreichbar“) in „Downloads“.
  *
  * Jetzt endet jede geplante oder begonnene Aufnahme als Datei oder als Eintrag hier. Einträge bleiben, bis der Nutzer
  * sie entfernt (höchstens [KEEP_MS] nach der Sendung), und gehen über [RecShare] an die anderen Geräte – der Grund

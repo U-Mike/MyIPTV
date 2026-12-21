@@ -450,12 +450,17 @@ object Store {
 
     fun downloadTitle(c: Context, fileName: String): String? = prefs(c).getString(titlePref(fileName), null)
 
-    fun setDownloadTitle(c: Context, title: String) {
-        prefs(c).edit { putString(titlePref(title), title) }
+    /** [fileName]: Name der Datei, falls er für den Titel gekürzt werden musste */
+    fun setDownloadTitle(c: Context, title: String, fileName: String = title) {
+        prefs(c).edit { putString(titlePref(fileName), title) }
     }
 
     // ---- Aufnahmen: Sendung laut Programm (für „Details“ in Downloads), Schlüssel wie beim Titel ----
-    class RecordingInfo(val show: String, val description: String, val start: Long, val end: Long)
+    class RecordingInfo(
+        val show: String, val description: String, val start: Long, val end: Long,
+        /** Ausweichsender, von dem die Aufnahme wirklich stammt; leer = vom gewählten */
+        val source: String = "",
+    )
 
     private fun recInfoPref(title: String) = "rec_info_" + title.lowercase().filter { it.isLetterOrDigit() }
 
@@ -464,11 +469,17 @@ object Store {
         prefs(c).edit { putString(recInfoPref(title), o.toString()) }
     }
 
+    /** Vom gewählten Sender kam nichts, aufgenommen wurde vom Ausweichsender [channel] */
+    fun setRecordingSource(c: Context, title: String, channel: String) {
+        val o = runCatching { JSONObject(prefs(c).getString(recInfoPref(title), null) ?: "{}") }.getOrDefault(JSONObject())
+        prefs(c).edit { putString(recInfoPref(title), o.put("c", channel).toString()) }
+    }
+
     fun recordingInfo(c: Context, title: String): RecordingInfo? {
         val raw = prefs(c).getString(recInfoPref(title), null) ?: return null
         return runCatching {
             val o = JSONObject(raw)
-            RecordingInfo(o.optString("t"), o.optString("d"), o.optLong("s"), o.optLong("e"))
+            RecordingInfo(o.optString("t"), o.optString("d"), o.optLong("s"), o.optLong("e"), o.optString("c"))
         }.getOrNull()
     }
 

@@ -48,12 +48,6 @@ object TsRepair {
         return Uri.parse(item.url).path?.let { File(it) }
     }
 
-    /** Aufnahme von [LiveRecorder]: .ts mit Datum/Uhrzeit am Ende des Titels, z. B. „ZDF – heute (15.12.2026, 19.00)“ */
-    fun isRecording(file: File, title: String): Boolean =
-        file.extension.equals("ts", ignoreCase = true) && RECORDING_TITLE.containsMatchIn(title)
-
-    private val RECORDING_TITLE = Regex("""\((\d{2}\.\d{2}\.\d{4}, \d{2}\.\d{2})\)(?: \(\d+\))?$""")
-
     /**
      * Länge, die der Player meldet, ist für diese Aufnahme unmöglich (Zeitstempel springen): länger als die Sendung
      * samt Vor-/Nachlauf plus eine Stunde – ohne bekannte Sendezeit länger als 10 Stunden.

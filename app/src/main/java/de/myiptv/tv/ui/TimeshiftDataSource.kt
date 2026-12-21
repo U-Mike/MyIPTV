@@ -200,6 +200,9 @@ class TimeshiftBuffer(private val upstream: DataSource, val url: String, parent:
     /** Ankunftszeit des ältesten noch vorhandenen Bytes */
     fun oldestTime(): Long = synchronized(lock) { timeAt(oldestOffset) }
 
+    /** Verbindung steht noch bzw. wird weiter versucht */
+    fun alive(): Boolean = synchronized(lock) { !finished && !closed }
+
     /** Player liest nicht mehr (Aufnahme läuft allein weiter) */
     fun detachReader() = synchronized(lock) { readerSeg = Int.MAX_VALUE }
 

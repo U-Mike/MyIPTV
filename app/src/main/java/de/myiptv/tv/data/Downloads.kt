@@ -40,6 +40,9 @@ object Downloads {
 
         /** Live-Aufnahme: geplantes Ende (System.currentTimeMillis), 0 = normaler Download */
         @Volatile var recordUntil: Long = 0L
+
+        /** Live-Aufnahme: Ausweichsender, von dem gerade aufgenommen wird; leer = vom gewählten */
+        @Volatile var source: String = ""
         val isRecording: Boolean get() = recordUntil > 0L
     }
 

@@ -307,7 +307,8 @@ class PlayerActivity : AppCompatActivity() {
     private val recHost = object : LiveRecorder.Host {
         override fun takeover(url: String): TimeshiftBuffer? {
             val b = timeshift
-            if (b != null && b.url == url) return b
+            // (Verbindung schon abgebrochen, z. B. Event-Sender vor dem Anstoss: die Aufnahme verbindet selbst)
+            if (b != null && b.url == url && b.alive()) return b
             // eigenen Stream sofort beenden – nur eine Verbindung erlaubt
             savePosition()
             handler.removeCallbacks(retryRunnable)
@@ -318,16 +319,21 @@ class PlayerActivity : AppCompatActivity() {
             return null
         }
 
-        override fun afterTakeover(rec: LiveRecorder.Rec) {
+        override fun afterTakeover(rec: LiveRecorder.Rec) =
+            showRecorded(rec, "⏺ Geplante Aufnahme beginnt: ${rec.title}")
+
+        override fun afterSwitch(rec: LiveRecorder.Rec, channel: String) =
+            showRecorded(rec, "⏺ Vom Sender kommt nichts – die Aufnahme versucht es mit „$channel“")
+
+        /** auf den Sender der Aufnahme schalten; steht er nicht in der Senderliste, endet die Wiedergabe */
+        private fun showRecorded(rec: LiveRecorder.Rec, text: String) {
             val idx = items.indexOfFirst { it.kind == Kind.LIVE && urlOf(it) == rec.url }
             if (idx >= 0) {
                 if (idx != index || timeshift == null) play(idx)
-                Toast.makeCentered(this@PlayerActivity, "⏺ Geplante Aufnahme beginnt: ${rec.title}", Toast.LENGTH_LONG).show()
+                Toast.makeCentered(this@PlayerActivity, text, Toast.LENGTH_LONG).show()
             } else {
                 Toast.makeText(
-                    this@PlayerActivity,
-                    "⏺ Geplante Aufnahme beginnt: ${rec.title} – Wiedergabe beendet (nur ein Stream erlaubt)",
-                    Toast.LENGTH_LONG,
+                    this@PlayerActivity, "$text – Wiedergabe beendet (nur ein Stream erlaubt)", Toast.LENGTH_LONG,
                 ).show()
                 finish()
             }
@@ -1274,7 +1280,6 @@ class PlayerActivity : AppCompatActivity() {
             val b = timeshift ?: return
             val now = System.currentTimeMillis()
             val show = epg.firstOrNull { it.startMs <= now && it.endMs > now }
-            val stamp = java.text.SimpleDateFormat("dd.MM.yyyy, HH.mm", Locale.GERMANY)
             val channel = item.displayName
             // Byte-Stelle zu einer Uhrzeit (Wanduhr) im Zwischenspeicher; Älteres gibt es nicht mehr → älteste Stelle
             fun offsetOfWall(wall: Long): Long =
@@ -1283,7 +1288,7 @@ class PlayerActivity : AppCompatActivity() {
             if (show != null) {
                 val end = show.endMs + LiveRecorder.POST_PAD_MS
                 options += "📺  „${show.title}“  ${LiveRecorder.timeText(show.startMs)}–${LiveRecorder.timeText(show.endMs)}" to {
-                    val recTitle = "$channel – ${show.title} (${stamp.format(java.util.Date(show.startMs))})"
+                    val recTitle = RecTitles.title(channel, show.title, show.startMs)
                     // Sendung laut Programm merken – „Details“ in Downloads zeigt sie
                     Store.setRecordingInfo(this, recTitle, show.title, show.description, show.startMs, show.endMs)
                     startRecording(b, recTitle, offsetOfWall(show.startMs - LiveRecorder.PRE_PAD_MS), end, show.startMs)
@@ -1293,7 +1298,7 @@ class PlayerActivity : AppCompatActivity() {
                 options += "⏺  Ab hier $label" to {
                     val from = livePosition()
                     startRecording(
-                        b, "$channel (${stamp.format(java.util.Date(System.currentTimeMillis()))})",
+                        b, RecTitles.title(channel, "", System.currentTimeMillis()),
                         b.offsetAt(from), System.currentTimeMillis() + mins * 60_000L, 0L,
                     )
                 }
@@ -1369,7 +1374,7 @@ class PlayerActivity : AppCompatActivity() {
         if (items.isEmpty()) return
         val item = current
         val file = TsRepair.fileOf(item) ?: return
-        if (repairOffered == item.url || !TsRepair.isRecording(file, item.name)) return
+        if (repairOffered == item.url || !RecTitles.isRecording(file, item.name)) return
         val dur = p.duration
         if (dur == C.TIME_UNSET || !TsRepair.implausible(this, item.name, dur)) return
         repairOffered = item.url

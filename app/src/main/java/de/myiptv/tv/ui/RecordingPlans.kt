@@ -20,6 +20,12 @@ import org.json.JSONObject
  * Nur ein Stream erlaubt → überschneidende Aufnahmen verschiedener Sender werden abgelehnt.
  */
 object RecordingPlans {
+    /**
+     * Ausweichsender: Kommt vom geplanten Sender in den ersten Minuten nichts, nimmt [LiveRecorder] von diesem auf
+     * (andere Fassung desselben Senders oder anderer Sender mit demselben Spiel).
+     */
+    data class Alt(val channel: String, val url: String)
+
     data class Plan(
         val id: Long,
         val channel: String,
@@ -32,6 +38,7 @@ object RecordingPlans {
         val end: Long,
         /** Sendungsbeginn (zum Wiedererkennen in der Programmübersicht) */
         val showStart: Long,
+        val alts: List<Alt> = emptyList(),
     )
 
     private const val PREFS = "recordings"
@@ -49,12 +56,17 @@ object RecordingPlans {
                 Plan(
                     o.getLong("id"), o.optString("channel"), o.optString("title"), o.optString("icon"),
                     o.getString("url"), o.getLong("start"), o.getLong("end"), o.optLong("showStart"),
+                    altsOf(o.optJSONArray("alts")),
                 )
             }.sortedBy { it.start }
         } catch (_: Exception) {
             emptyList()
         }
     }
+
+    private fun altsOf(a: JSONArray?): List<Alt> =
+        if (a == null) emptyList()
+        else (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { Alt(it.optString("channel"), it.optString("url")) }
 
     /** Adressen aller geplanten Aufnahmen (zwischengespeichert – wird beim Zeichnen von Listen oft gefragt) */
     @Volatile private var urlCache: Set<String>? = null
@@ -68,10 +80,13 @@ object RecordingPlans {
         LiveRecorder.notifyChanged()
         val a = JSONArray()
         for (p in list) {
+            val alts = JSONArray()
+            for (x in p.alts) alts.put(JSONObject().put("channel", x.channel).put("url", x.url))
             a.put(
                 JSONObject()
                     .put("id", p.id).put("channel", p.channel).put("title", p.title).put("icon", p.icon)
-                    .put("url", p.url).put("start", p.start).put("end", p.end).put("showStart", p.showStart),
+                    .put("url", p.url).put("start", p.start).put("end", p.end).put("showStart", p.showStart)
+                    .put("alts", alts),
             )
         }
         prefs(c).edit { putString(KEY, a.toString()) }
@@ -83,10 +98,14 @@ object RecordingPlans {
 
     /**
      * Aufnahme planen. Rückgabe: null = geplant, sonst der Grund, warum nicht (Überschneidung mit anderem Sender).
+     * [alts]: Sender, auf die sie ausweichen darf, wenn vom gewählten nichts kommt.
      */
     // synchronisiert: Aufträge anderer Geräte (RecShare) planen aus einem Hintergrund-Thread
     @Synchronized
-    fun add(c: Context, channel: String, title: String, icon: String, url: String, showStart: Long, showEnd: Long): String? {
+    fun add(
+        c: Context, channel: String, title: String, icon: String, url: String, showStart: Long, showEnd: Long,
+        alts: List<Alt> = emptyList(),
+    ): String? {
         val start = showStart - LiveRecorder.PRE_PAD_MS
         val end = showEnd + LiveRecorder.POST_PAD_MS
         val list = plans(c)
@@ -114,7 +133,7 @@ object RecordingPlans {
                     "Dein Zugang erlaubt nur einen Sender gleichzeitig – plane solche Sendungen auf demselben Gerät."
             }
         }
-        val plan = Plan(System.currentTimeMillis(), channel, title, icon, url, start, end, showStart)
+        val plan = Plan(System.currentTimeMillis(), channel, title, icon, url, start, end, showStart, alts)
         save(c, list + plan)
         arm(c, plan)
         MissedRecordings.replanned(c, title)

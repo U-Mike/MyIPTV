@@ -150,6 +150,8 @@ object RecShare {
         val acct: String, val sid: String, val ch: String, val title: String, val icon: String,
         val show: Long, val showEnd: Long, val showTitle: String, val desc: String, val pid: Long,
         val ref: String = "",
+        /** Ausweichsender desselben Zugangs ([RecordingPlans.Alt]): Stream-Nummer und Name */
+        val alts: List<Pair<String, String>> = emptyList(),
     )
 
     /** Ergebnis eines ausgeführten Auftrags (in der Datei des Zielgeräts) */
@@ -365,7 +367,7 @@ object RecShare {
         url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
 
     /** Kennung einer laufenden Aufnahme (Sender + Beginn) */
-    fun rkOf(r: LiveRecorder.Rec): String = sidOf(r.url) + "@" + r.coreStart
+    fun rkOf(r: LiveRecorder.Rec): String = sidOf(r.sharedUrl) + "@" + r.coreStart
 
     /** Live-Adresse eines Xtream-Profils für Stream [sid] (Zugangsdaten nur hier im Gerät) */
     private fun liveUrl(p: de.myiptv.tv.data.Profile, sid: String): String =
@@ -418,12 +420,19 @@ object RecShare {
         o.optString("acct"), o.optString("sid"), o.optString("ch"), o.optString("title"), o.optString("icon"),
         o.optLong("show"), o.optLong("showEnd"), o.optString("st"), o.optString("desc"), o.optLong("pid"),
         o.optString("ref"),
+        o.optJSONArray("alts")?.let { a ->
+            (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { it.optString("sid") to it.optString("ch") }
+        } ?: emptyList(),
     )
 
-    private fun Order.json(): JSONObject = JSONObject().put("oid", oid).put("dev", dev).put("name", devName)
-        .put("do", action).put("t", t).put("acct", acct).put("sid", sid).put("ch", ch).put("title", title)
-        .put("icon", icon).put("show", show).put("showEnd", showEnd).put("st", showTitle).put("desc", desc)
-        .put("pid", pid).put("ref", ref)
+    private fun Order.json(): JSONObject {
+        val a = JSONArray()
+        for ((s, name) in alts) a.put(JSONObject().put("sid", s).put("ch", name))
+        return JSONObject().put("oid", oid).put("dev", dev).put("name", devName)
+            .put("do", action).put("t", t).put("acct", acct).put("sid", sid).put("ch", ch).put("title", title)
+            .put("icon", icon).put("show", show).put("showEnd", showEnd).put("st", showTitle).put("desc", desc)
+            .put("pid", pid).put("ref", ref).put("alts", a)
+    }
 
     private fun resultOf(o: JSONObject) =
         Outcome(o.optString("oid"), o.optBoolean("ok"), o.optString("why"), o.optLong("pid"), o.optLong("t"))
@@ -711,6 +720,7 @@ object RecShare {
     fun orderAdd(
         c: Context, dev: String, devName: String, url: String, channel: String, title: String, icon: String,
         showStart: Long, showEnd: Long, showTitle: String, desc: String,
+        alts: List<RecordingPlans.Alt> = emptyList(),
     ): String? {
         val start = showStart - LiveRecorder.PRE_PAD_MS
         val end = showEnd + LiveRecorder.POST_PAD_MS
@@ -736,6 +746,7 @@ object RecShare {
         val o = Order(
             deviceId(c) + "-" + now, dev, devName, ADD, now, acct, sidOf(url), channel, title, icon,
             showStart, showEnd, showTitle, desc, 0L,
+            alts = alts.filter { acctOf(it.url) == acct }.map { sidOf(it.url) to it.channel },
         )
         editOrders(c) { it + o }
         MissedRecordings.replanned(c, title)
@@ -896,7 +907,8 @@ object RecShare {
                     return fail(why)
                 }
                 val url = urlFor(c, o.acct, o.sid) ?: return fail("Dieser Zugang ist dort nicht eingerichtet")
-                val error = RecordingPlans.add(c, o.ch, o.title, o.icon, url, o.show, o.showEnd)
+                val alts = o.alts.mapNotNull { (sid, name) -> urlFor(c, o.acct, sid)?.let { RecordingPlans.Alt(name, it) } }
+                val error = RecordingPlans.add(c, o.ch, o.title, o.icon, url, o.show, o.showEnd, alts)
                 if (error != null) return fail(error.substringBefore("\n\n"))
                 // Sendung laut Programm merken – „Details“ in Downloads zeigt sie
                 if (o.showTitle.isNotEmpty()) Store.setRecordingInfo(c, o.title, o.showTitle, o.desc, o.show, o.showEnd)
@@ -912,7 +924,7 @@ object RecShare {
                 }
                 // schon begonnen: dann ist es kein Plan mehr – beenden geht über „Aufnahme beenden“
                 val r = LiveRecorder.active
-                if (r != null && url != null && r.url == url && r.coreStart == o.show) {
+                if (r != null && url != null && r.isOn(listOf(url)) && r.coreStart == o.show) {
                     return fail("Die Aufnahme läuft schon")
                 }
                 Outcome(o.oid, true, "", 0L, now) // nicht (mehr) geplant: auch gut
@@ -1178,7 +1190,7 @@ object RecShare {
         LiveRecorder.active?.let { r ->
             o.put(
                 "rec",
-                entryJson(r.url, r.channel, r.title, Store.downloadIcon(c, r.title), r.coreStart,
+                entryJson(r.sharedUrl, r.sharedChannel, r.title, Store.downloadIcon(c, r.title), r.coreStart,
                     r.endWall, r.coreStart, r.coreEnd)
                     .put("pid", r.planId).put("rk", rkOf(r)),
             )

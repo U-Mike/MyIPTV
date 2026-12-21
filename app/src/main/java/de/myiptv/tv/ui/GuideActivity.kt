@@ -133,6 +133,10 @@ class GuideActivity : AppCompatActivity() {
 
         private fun floorStep(t: Long): Long = t - t % STEP_MS
 
+        /** höchstens so viele Ausweichsender je Aufnahme, zunächst je Sender so viele Fassungen ([alternatives]) */
+        private const val MAX_ALTS = 6
+        private const val ALT_VARIANTS = 2
+
         // ------------------------------------------------ Reiter „NFL“ (ganz links, nur auf Wunsch)
         private const val NFL_TAB = "🏈 NFL"
 
@@ -557,6 +561,9 @@ class GuideActivity : AppCompatActivity() {
         val eventMs: Long,
     ) {
         var candidates: List<List<StreamItem>> = emptyList()
+
+        /** alle Treffer, auch dasselbe Spiel auf weiteren Sendern (in [found] steht es nur einmal) – für [alternatives] */
+        val all = ArrayList<Found>()
         val found = ArrayList<Found>()
         val keys = HashMap<String, Found>()
 
@@ -686,7 +693,7 @@ class GuideActivity : AppCompatActivity() {
         if (urls.any { "$it|${e.startMs}" in planKeys }) s = s or RecDots.PLAN
         val r = LiveRecorder.active
         // nur die aufgenommene Sendung selbst – Vor-/Nachlauf ragt in die Nachbarsendungen, die zählen nicht
-        if (r != null && r.url in urls && r.covers(e.startMs, e.endMs) && e.endMs > now) s = s or RecDots.REC
+        if (r != null && r.isOn(urls) && r.covers(e.startMs, e.endMs) && e.endMs > now) s = s or RecDots.REC
         if (foreignAll.isNotEmpty()) {
             for (u in urls) {
                 val k = RecShare.keyOf(u)
@@ -746,7 +753,7 @@ class GuideActivity : AppCompatActivity() {
                         for (h in row.hits) {
                             val start = h.startMs
                             if (urls.any { "$it|$start" in planKeys }) s = s or RecDots.PLAN
-                            if (rec != null && rec.url in urls && rec.covers(start, start + 60_000L)) s = s or RecDots.REC
+                            if (rec != null && rec.isOn(urls) && rec.covers(start, start + 60_000L)) s = s or RecDots.REC
                         }
                     }
                 } else {
@@ -834,7 +841,7 @@ class GuideActivity : AppCompatActivity() {
         // geplant/aufgenommen kann auch eine andere Fassung desselben Senders sein
         val urls = urlsOf(row.variants)
         val plan = urls.firstNotNullOfOrNull { RecordingPlans.find(this, it, e.startMs) }
-        val active = LiveRecorder.active?.takeIf { it.url in urls && it.covers(e.startMs, e.endMs) && e.endMs > now }
+        val active = LiveRecorder.active?.takeIf { it.isOn(urls) && it.covers(e.startMs, e.endMs) && e.endMs > now }
         // auf einem anderen Gerät geplant/aufgenommen bzw. dorthin beauftragt (Ring)
         val foreign = foreignOf(urls, e)
         val options = ArrayList<Pair<String, () -> Unit>>()
@@ -857,10 +864,10 @@ class GuideActivity : AppCompatActivity() {
                     targets.isEmpty() -> if (running) "⏺  Jetzt aufnehmen (bis ${clock(e.endMs)})" else "⏺  Aufnahme planen"
                     running -> "⏺  Jetzt auf diesem Gerät aufnehmen (bis ${clock(e.endMs)})"
                     else -> "⏺  Auf diesem Gerät aufnehmen"
-                } to { planRecording(row.item, channel, url, e, running) }
+                } to { planRecording(row, e, running) }
                 val remote = targets.map { (id, name) ->
                     (if (running) "⏺  Jetzt auf „$name“ aufnehmen (bis ${clock(e.endMs)})" else "⏺  Auf „$name“ aufnehmen") to {
-                        orderRecording(id, name, row.item, channel, url, e, running)
+                        orderRecording(id, name, row, e, running)
                     }
                 }
                 // nimmt dieses Gerät selbst keine Aufträge an (Pocket TV), nimmt meist ein anderes auf: das zuerst
@@ -918,11 +925,70 @@ class GuideActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Andere Sender, die laut Programm dasselbe Spiel zeigen wie [e] auf [row] (nur Sport, soweit die Reiter schon
+     * durchsucht sind) – der beste zuerst: deutscher Kommentar, Hauptsender vor Regionalfassung.
+     */
+    private fun sameGame(row: Row.Channel, e: EpgEntry): List<Found> {
+        val own = row.variants.mapTo(HashSet()) { it.id }
+        fun show(f: Found) = SameGame.Show(f.variants.first().name, f.entry.title, f.entry.description, f.start)
+        val me = show(Found(e, row.variants))
+        val out = ArrayList<Found>()
+        for (s in sportTabs) {
+            if (!s.isContent(e) && row.variants.none { s.isNamed(it.name) }) continue
+            val shows = s.all.map { show(it) }
+            s.all.forEachIndexed { i, f ->
+                if (f.variants.none { it.id in own } && SameGame.same(me, shows[i], s.teamsRe, shows)) out += f
+            }
+        }
+        return out.sortedBy { showRank(it.variants.first().name) }.distinctBy { it.variants.first().id }
+    }
+
+    /**
+     * Ausweichsender für die Aufnahme von [row] (Nutzerwunsch 21.12.2026): Kommt vom gewählten Sender in den ersten
+     * Minuten nichts, nimmt [LiveRecorder] von einem dieser auf. Zuerst andere Fassungen desselben Senders (RTL HD statt
+     * RTL FHD), dann die [others] mit demselben Spiel, dann Regionalfassungen bzw. der Hauptsender.
+     */
+    private fun alternatives(row: Row.Channel, others: List<Found>): List<RecordingPlans.Alt> {
+        val chosen = urlOf(row.item)
+        val out = LinkedHashMap<String, String>()
+        fun add(variants: List<StreamItem>, max: Int) {
+            var n = 0
+            // Fassungen aus sichtbaren Kategorien zuerst
+            for (v in variants.sortedBy { if (it.group in shownIds) 0 else 1 }) {
+                if (n >= max || out.size >= MAX_ALTS) return
+                val url = urlOf(v)
+                if (url == chosen || url in out || url.isBlank() || url.contains(".m3u8", ignoreCase = true)) continue
+                if (GAME_PASS.containsMatchIn(v.name)) continue
+                out[url] = v.displayName
+                n++
+            }
+        }
+        val key = channelKey(row.item.name)
+        add(row.variants, ALT_VARIANTS)
+        for (f in others) add(f.variants, ALT_VARIANTS)
+        mainOf[key]?.let { add(it, ALT_VARIANTS) }
+        regionalOf[key]?.forEach { add(it, 1) }
+        add(row.variants, MAX_ALTS)
+        return out.map { (url, name) -> RecordingPlans.Alt(name, url) }
+    }
+
+    /** Hinweis beim Planen: welcher andere Sender einspringt */
+    private fun spareText(others: List<Found>, alts: List<RecordingPlans.Alt>): String {
+        val urls = others.flatMapTo(HashSet()) { f -> f.variants.map { urlOf(it) } }
+        val a = alts.firstOrNull { it.url in urls } ?: return ""
+        return " · Ersatzsender: ${a.channel}"
+    }
+
     /** Aufnahme auf einem anderen Gerät planen lassen (Auftrag über die geteilte Liste) */
-    private fun orderRecording(dev: String, name: String, item: StreamItem, channel: String, url: String, e: EpgEntry, running: Boolean) {
-        val stamp = java.text.SimpleDateFormat("dd.MM.yyyy, HH.mm", java.util.Locale.GERMANY).format(Date(e.startMs))
-        val recTitle = "$channel – ${e.title} ($stamp)"
-        val error = RecShare.orderAdd(this, dev, name, url, channel, recTitle, item.icon, e.startMs, e.endMs, e.title, e.description)
+    private fun orderRecording(dev: String, name: String, row: Row.Channel, e: EpgEntry, running: Boolean) {
+        val channel = row.item.displayName
+        val recTitle = RecTitles.title(channel, e.title, e.startMs)
+        val others = sameGame(row, e)
+        val alts = alternatives(row, others)
+        val error = RecShare.orderAdd(
+            this, dev, name, urlOf(row.item), channel, recTitle, row.item.icon, e.startMs, e.endMs, e.title, e.description, alts,
+        )
         if (error != null) {
             AlertDialog.Builder(this)
                 .setTitle("Aufnahme nicht möglich")
@@ -934,17 +1000,20 @@ class GuideActivity : AppCompatActivity() {
         val what = if (running) "„${e.title}“ jetzt aufnehmen" else "„${e.title}“, ${dayLabel(e.startMs)} ${clock(e.startMs)}"
         Toast.makeText(
             this,
-            "⏺ Auftrag an „$name“: $what – zu Hause gleich, sonst holt „$name“ ihn innerhalb von 15 Minuten ab",
+            "⏺ Auftrag an „$name“: $what – zu Hause gleich, sonst holt „$name“ ihn innerhalb von 15 Minuten ab" +
+                spareText(others, alts),
             Toast.LENGTH_LONG,
         ).show()
         reloadPlans()
     }
 
-    private fun planRecording(item: StreamItem, channel: String, url: String, e: EpgEntry, running: Boolean) {
+    private fun planRecording(row: Row.Channel, e: EpgEntry, running: Boolean) {
         DownloadPicker.withTargetDir(this, "Es wurde keine Aufnahme geplant.") {
-            val stamp = java.text.SimpleDateFormat("dd.MM.yyyy, HH.mm", java.util.Locale.GERMANY).format(Date(e.startMs))
-            val recTitle = "$channel – ${e.title} ($stamp)"
-            val error = RecordingPlans.add(this, channel, recTitle, item.icon, url, e.startMs, e.endMs)
+            val channel = row.item.displayName
+            val recTitle = RecTitles.title(channel, e.title, e.startMs)
+            val others = sameGame(row, e)
+            val alts = alternatives(row, others)
+            val error = RecordingPlans.add(this, channel, recTitle, row.item.icon, urlOf(row.item), e.startMs, e.endMs, alts)
             // Sendung laut Programm merken – „Details“ in Downloads zeigt sie
             if (error == null) Store.setRecordingInfo(this, recTitle, e.title, e.description, e.startMs, e.endMs)
             if (error != null) {
@@ -957,7 +1026,7 @@ class GuideActivity : AppCompatActivity() {
             }
             val msg = if (running) "⏺ Aufnahme startet – „${e.title}“ bis ${clock(e.endMs + LiveRecorder.POST_PAD_MS)}"
             else "⏺ Aufnahme geplant: „${e.title}“, ${dayLabel(e.startMs)} ${clock(e.startMs)}"
-            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            Toast.makeText(this, msg + spareText(others, alts), Toast.LENGTH_LONG).show()
             reloadPlans()
         }
     }
@@ -1180,6 +1249,7 @@ class GuideActivity : AppCompatActivity() {
                 launch {
                     val hits = sem.withPermit { check(s, variants) }
                     s.checked++
+                    hits.mapTo(s.all) { Found(it, variants) }
                     // Regionalfassung (RTL HD Bayern): unter dem Hauptsender einsortieren
                     if (hits.isNotEmpty()) addHits(s, hits, asMain(hits, variants)) else updateStatus(s)
                 }
