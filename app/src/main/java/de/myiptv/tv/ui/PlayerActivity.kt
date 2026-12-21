@@ -1440,8 +1440,8 @@ class PlayerActivity : AppCompatActivity() {
             .setTitle("⚠ Länge der Aufnahme stimmt nicht")
             .setMessage(
                 "Die Aufnahme meldet ${formatTime(dur)}. Während der Aufnahme war die Verbindung zum Anbieter " +
-                    "unterbrochen, danach springen die Zeitmarken – deshalb klappt Spulen nicht.\n\n" +
-                    "Jetzt reparieren? Dauert je nach Größe einige Minuten und läuft im Hintergrund (Fortschritt in " +
+                    "unterbrochen – deshalb klappt Spulen nicht.\n\n" +
+                    "Jetzt reparieren? Dauert je nach Größe einige Minuten oder länger und läuft im Hintergrund (Fortschritt in " +
                     "„Downloads“). Danach stimmen Länge und Spulen.",
             )
             .setPositiveButton("Reparieren") { _, _ ->

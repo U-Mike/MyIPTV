@@ -84,6 +84,7 @@ class TimeshiftBuffer(private val upstream: DataSource, val url: String, parent:
         try {
             out = FileOutputStream(seg(0))
             while (!closed) {
+                val opened = SystemClock.elapsedRealtime()
                 try {
                     upstream.open(DataSpec(Uri.parse(url)))
                     upstreamError = null
@@ -123,7 +124,9 @@ class TimeshiftBuffer(private val upstream: DataSource, val url: String, parent:
                 // Aufnahme: Verbindung (nur diese eine) kurz schließen und neu aufbauen, Bytes zählen weiter
                 runCatching { upstream.close() }
                 if (closed) break
-                Thread.sleep(2000)
+                // gleich wieder zu Ende (Sender gestört, es kommt nur der Ersatzfilm des Anbieters – TsFix.Filler):
+                // nicht pausenlos neu verbinden
+                Thread.sleep(if (upstreamError == null && SystemClock.elapsedRealtime() - opened < 20_000L) 5000L else 2000L)
             }
         } catch (e: IOException) {
             synchronized(lock) { error = e }

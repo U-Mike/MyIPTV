@@ -575,7 +575,7 @@ class DownloadsActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle(row.title)
             .setMessage(
-                (if (job.writing) "Die Zeitstempel werden gerade korrigiert" else "Die Aufnahme wird gerade geprüft") +
+                (if (job.copying) "Der Ersatzfilm des Anbieters wird gerade entfernt" else if (job.writing) "Die Zeitstempel werden gerade korrigiert" else "Die Aufnahme wird gerade geprüft") +
                     " (${job.percent} %). Abspielen geht, sobald das fertig ist.",
             )
             .setPositiveButton("OK", null)
@@ -591,10 +591,11 @@ class DownloadsActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("🛠 Länge und Spulen reparieren")
             .setMessage(
-                "Hilft, wenn die Aufnahme eine falsche Länge zeigt (z. B. 20 Std.) oder beim Spulen hängen bleibt: " +
-                    "Während der Aufnahme war die Verbindung zum Anbieter unterbrochen, danach springen die Zeitmarken.\n\n" +
-                    "Die Datei wird erst geprüft und dann an Ort und Stelle korrigiert – je nach Größe einige Minuten, " +
-                    "im Hintergrund. Der Fortschritt steht hier an der Kachel.",
+                "Hilft, wenn die Aufnahme eine falsche Länge zeigt oder nach dem Spulen stehen bleibt. Ursache sind " +
+                    "Unterbrechungen beim Anbieter: Die Zeitmarken springen, oder er schickte zwischendurch einen Ersatzfilm.\n\n" +
+                    "Die Datei wird geprüft und korrigiert. Muss ein Ersatzfilm heraus, wird sie neu geschrieben: Das dauert " +
+                    "bei mehreren GB länger und braucht so lange noch einmal so viel freien Platz. " +
+                    "Der Fortschritt steht hier an der Kachel.",
             )
             .setPositiveButton("Reparieren") { _, _ ->
                 if (TsRepair.start(this, file, row.title)) {

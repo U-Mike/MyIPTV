@@ -434,6 +434,193 @@ public final class TsFix {
         }
     }
 
+    // ------------------------------------------------------------------ Ersatzfilm des Anbieters
+
+    /**
+     * Lässt den Ersatzfilm des Anbieters weg. Fällt ein Sender aus (oder hat ein Event noch nicht begonnen), schickt der
+     * Anbieter statt eines Fehlers einen kurzen Film: 2,7 MB, aber laut Zeitmarken 10 Minuten lang, 5 Bilder/s, Ton
+     * 8000 Hz mono – in Sekunden geladen, dann Verbindungsende, und beim Neuverbinden von vorn. In der Aufnahme vom
+     * 21.12.2026 steckte er 8-mal am Anfang und 168-mal in einer Störung (28 Std. falsche Zeit). Der Player bleibt nach
+     * so einem Stück stehen: Er richtet den Ton einmal auf 8000 Hz ein und kann den richtigen danach nicht abspielen.
+     * <p>
+     * Erkannt wird er daran, dass kaum Daten auf viel Zeit kommen: Nach jedem Neubeginn (PCR springt, anderes
+     * Bildformat) werden die Pakete zurückgehalten, bis entweder {@link #ENOUGH} Bytes da sind (echter Sender, etwa
+     * 1–2 s) oder vorher schon {@link #SPAN} Zeit vergangen wäre (Ersatzfilm → alles bis zum nächsten Neubeginn weg).
+     */
+    public static final class Filler implements Visitor {
+        private static final long SPAN = 60 * SECOND;
+        /** weniger als 10 kB je Sekunde (80 kbit/s) – so wenig hat nicht einmal ein Standbild mit Ton */
+        private static final long ENOUGH = 600_000L;
+        private static final long PCR_JUMP = 10 * SECOND;
+        private static final long SHORT = 5 * SECOND;
+
+        private final Visitor out;
+        private boolean holding = true;
+        private boolean dropping;
+        private boolean video;
+        private long firstPcr = -1;
+        private long lastPcr = -1;
+        /** Zeit seit dem Neubeginn laut PCR */
+        private long span;
+        private long bytes;
+        private long format;
+        private long fillerFormat = -1;
+        /** Kennung des Bildformats je Strom (PID) */
+        private final long[] formats = new long[8192];
+        private final ArrayList<byte[]> held = new ArrayList<>();
+        private final ArrayList<Long> heldPos = new ArrayList<>();
+        /** Tabellen (PAT, PMT) direkt vor dem Paket, mit dem ein neuer Abschnitt auffällt – sie gehören schon dazu */
+        private final ArrayList<byte[]> tables = new ArrayList<>();
+        private final ArrayList<Long> tablesPos = new ArrayList<>();
+        /** weggelassene Bytes */
+        public long dropped;
+
+        public Filler(Visitor out) {
+            this.out = out;
+        }
+
+        /** gerade kommt nur der Ersatzfilm */
+        public boolean dropping() {
+            return dropping;
+        }
+
+        @Override
+        public void packet(byte[] b, int o, long pos) throws IOException {
+            boolean fresh = false;
+            long pcr = pcrOf(b, o);
+            if (pcr >= 0 && lastPcr >= 0) {
+                long d = unwrap(pcr, lastPcr) - lastPcr;
+                if (d < -PCR_BACK || d > PCR_JUMP) fresh = true;
+                else span += d;
+            }
+            if (pcr >= 0) lastPcr = pcr;
+            long f = formatOf(b, o);
+            if (f != 0) {
+                int pid = pid(b, o);
+                if (formats[pid] != 0 && formats[pid] != f) fresh = true;
+                formats[pid] = f;
+            }
+            if (fresh) restart();
+            if (pcr >= 0 && firstPcr < 0) firstPcr = pcr;
+            if (f != 0) {
+                format = f;
+                video = true;
+            }
+            if (holding) {
+                add(held, heldPos, b, o, pos);
+                bytes += PACKET;
+                if (bytes >= ENOUGH) {
+                    pass();
+                } else if (video && span >= SPAN) {
+                    drop();
+                }
+            } else if (dropping) {
+                dropped += PACKET;
+                if (isTable(b, o)) {
+                    add(tables, tablesPos, b, o, pos);
+                } else {
+                    tables.clear();
+                    tablesPos.clear();
+                }
+            } else {
+                out.packet(b, o, pos);
+            }
+        }
+
+        /** neuer Abschnitt: über das noch Zurückgehaltene entscheiden, dann von vorn */
+        private void restart() throws IOException {
+            ArrayList<byte[]> t = new ArrayList<>();
+            ArrayList<Long> tp = new ArrayList<>();
+            if (holding) {
+                int i = held.size();
+                while (i > 0 && isTable(held.get(i - 1), 0)) i--;
+                while (held.size() > i) {
+                    t.add(held.remove(i));
+                    tp.add(heldPos.remove(i));
+                }
+                settle();
+            } else if (dropping) {
+                t.addAll(tables);
+                tp.addAll(tablesPos);
+                dropped -= (long) PACKET * t.size();
+            }
+            tables.clear();
+            tablesPos.clear();
+            held.addAll(t);
+            heldPos.addAll(tp);
+            bytes = (long) PACKET * t.size();
+            holding = true;
+            dropping = false;
+            video = false;
+            firstPcr = -1;
+            span = 0;
+        }
+
+        /** zurückgehaltenes Stück, das schon zu Ende ist: Ersatzfilm (auch ein abgebrochener) oder echt? */
+        private void settle() throws IOException {
+            boolean thin = video && span >= SHORT && bytes * SPAN < ENOUGH * span;
+            boolean again = span < SHORT && fillerFormat == format && video;
+            if (thin || again) drop();
+            else pass();
+        }
+
+        private void drop() {
+            dropped += (long) PACKET * held.size();
+            fillerFormat = format;
+            held.clear();
+            heldPos.clear();
+            holding = false;
+            dropping = true;
+        }
+
+        private void pass() throws IOException {
+            holding = false;
+            for (int i = 0; i < held.size(); i++) out.packet(held.get(i), 0, heldPos.get(i));
+            held.clear();
+            heldPos.clear();
+        }
+
+        /** Ende: Zurückgehaltenes ausgeben, wenn es nicht der Ersatzfilm ist */
+        public void finish() throws IOException {
+            if (holding) settle();
+        }
+
+        private static void add(ArrayList<byte[]> list, ArrayList<Long> at, byte[] b, int o, long pos) {
+            byte[] copy = new byte[PACKET];
+            System.arraycopy(b, o, copy, 0, PACKET);
+            list.add(copy);
+            at.add(pos);
+        }
+
+        /** Beginn einer Tabelle (PAT, PMT, Senderliste) – kein Bild, kein Ton, kein Füllpaket */
+        private static boolean isTable(byte[] b, int o) {
+            int pid = pid(b, o);
+            if (pid < 0x20) return true;
+            if (pid == 0x1FFF || (b[o + 1] & 0x40) == 0 || (b[o + 3] & 0x10) == 0) return false;
+            int p = o + 4;
+            if ((b[o + 3] & 0x20) != 0) p += 1 + (b[o + 4] & 0xFF);
+            return p + 4 < o + PACKET && b[p] == 0 && b[p + 1] == 2; // Zeiger 0, Tabelle 2 = PMT
+        }
+
+        /** Kennung des Bildformats, wenn in diesem Paket ein Bild mit Formatangabe (SPS) beginnt, sonst 0 */
+        private static long formatOf(byte[] b, int o) {
+            int p = pesAt(b, o);
+            if (p < 0 || (b[p + 3] & 0xF0) != 0xE0) return 0;
+            int end = o + PACKET;
+            for (int i = p + 9 + (b[p + 8] & 0xFF); i + 16 <= end; i++) {
+                if (b[i] != 0 || b[i + 1] != 0 || b[i + 2] != 1) continue;
+                int h = b[i + 3] & 0xFF;
+                boolean avc = h == 0x67 || h == 0x47 || h == 0x27;
+                if (!avc && !(h == 0x42 && b[i + 4] == 1)) continue;
+                // Profil, Stufe und Bildgröße stehen in den ersten 12 Bytes
+                long x = 1125899906842597L;
+                for (int k = 3; k < 15; k++) x = x * 31 + b[i + k];
+                return x == 0 ? 1 : x;
+            }
+            return 0;
+        }
+    }
+
     // ------------------------------------------------------------------ Aufnehmen
 
     /**
@@ -443,6 +630,7 @@ public final class TsFix {
      */
     public static final class Stream {
         private final Timeline timeline;
+        private final Filler filler;
         private final Sync sync = new Sync();
         private final byte[] buf = new byte[256 * 1024];
         private int n;
@@ -450,6 +638,7 @@ public final class TsFix {
 
         public Stream(PacketSink out) {
             timeline = new Timeline(out);
+            filler = new Filler(timeline);
         }
 
         public void feed(byte[] b, int off, int len) throws IOException {
@@ -459,7 +648,7 @@ public final class TsFix {
                 n += k;
                 off += k;
                 len -= k;
-                int used = scan(buf, n, false, base, sync, timeline);
+                int used = scan(buf, n, false, base, sync, filler);
                 System.arraycopy(buf, used, buf, 0, n - used);
                 n -= used;
                 base += used;
@@ -468,14 +657,25 @@ public final class TsFix {
 
         /** Ende: restliche Pakete ausgeben */
         public void finish() throws IOException {
-            scan(buf, n, true, base, sync, timeline);
+            scan(buf, n, true, base, sync, filler);
             base += n;
             n = 0;
+            filler.finish();
             timeline.finish();
         }
 
         public int jumps() {
             return timeline.jumps;
+        }
+
+        /** so viele Bytes Ersatzfilm wurden weggelassen */
+        public long filler() {
+            return filler.dropped;
+        }
+
+        /** gerade kommt nur der Ersatzfilm */
+        public boolean fillerNow() {
+            return filler.dropping();
         }
 
         public long skipped() {
@@ -490,8 +690,11 @@ public final class TsFix {
         public final long[] pos;
         public final long[] offset;
         public final int jumps;
+        /** Ersatzfilm des Anbieters gefunden: an Ort und Stelle geht nichts, die Datei muss neu geschrieben werden */
+        public final boolean filler;
 
-        Plan(long[] pos, long[] offset, int jumps) {
+        Plan(long[] pos, long[] offset, int jumps, boolean filler) {
+            this.filler = filler;
             this.pos = pos;
             this.offset = offset;
             this.jumps = jumps;
@@ -530,6 +733,7 @@ public final class TsFix {
                 last[0] = off;
             }
         });
+        Filler f = new Filler(t);
         Sync s = new Sync();
         byte[] buf = new byte[CHUNK];
         long pos = 0;
@@ -537,11 +741,14 @@ public final class TsFix {
             int n = readFully(io, pos, buf, (int) Math.min(CHUNK, len - pos));
             if (n <= 0) break;
             boolean eof = pos + n >= len;
-            int used = scan(buf, n, eof, pos, s, t);
+            int used = scan(buf, n, eof, pos, s, f);
             if (used <= 0) break;
             pos += used;
+            if (f.dropped > 0) return new Plan(new long[0], new long[0], 0, true);
             if (p != null && !p.update(pos, len)) throw new IOException("abgebrochen");
         }
+        f.finish();
+        if (f.dropped > 0) return new Plan(new long[0], new long[0], 0, true);
         t.finish();
         long[] ps = new long[changes.size()];
         long[] os = new long[changes.size()];
@@ -549,7 +756,39 @@ public final class TsFix {
             ps[i] = changes.get(i)[0];
             os[i] = changes.get(i)[1];
         }
-        return new Plan(ps, os, t.jumps);
+        return new Plan(ps, os, t.jumps, false);
+    }
+
+    /** Ziel der neu geschriebenen Datei */
+    public interface Sink {
+        void write(byte[] b, int len) throws IOException;
+    }
+
+    /** Datei ohne Ersatzfilm und mit durchgehenden Zeitstempeln neu schreiben; liefert die weggelassenen Bytes */
+    public static long rewrite(RandomIo io, Sink sink, Progress p) throws IOException {
+        final long len = io.length();
+        final byte[] out = new byte[PACKET * 5577]; // knapp 1 MB
+        final int[] n = {0};
+        Stream s = new Stream((b, o, pos, off) -> {
+            System.arraycopy(b, o, out, n[0], PACKET);
+            n[0] += PACKET;
+            if (n[0] == out.length) {
+                sink.write(out, n[0]);
+                n[0] = 0;
+            }
+        });
+        byte[] buf = new byte[CHUNK];
+        long pos = 0;
+        while (pos < len) {
+            int k = readFully(io, pos, buf, (int) Math.min(CHUNK, len - pos));
+            if (k <= 0) throw new IOException("Datei endet zu früh");
+            s.feed(buf, 0, k);
+            pos += k;
+            if (p != null && !p.update(pos, len)) throw new IOException("abgebrochen");
+        }
+        s.finish();
+        if (n[0] > 0) sink.write(out, n[0]);
+        return s.filler();
     }
 
     /** Verschiebungen aus {@code plan} an Ort und Stelle schreiben (ab der ersten Sprungstelle; Größe bleibt gleich) */

@@ -166,6 +166,10 @@ object Downloads {
         // NAS (nur wenn eingerichtet und erreichbar); halbfertige .part-Dateien fallen über die Endung heraus
         if (Nas.enabled(c)) {
             var list = Nas.list(c)
+            if (list != null && list.any { it.name.endsWith(".ts.alt") || it.name.endsWith(".ts.neu") }) {
+                de.myiptv.tv.ui.TsRepair.tidy(list)
+                list = Nas.list(c) ?: list
+            }
             // liegengebliebene Aufnahmen (NAS war beim Abschluss weg) fertig benennen – dann gleich mit anzeigen
             if (list != null && list.any { it.name.endsWith(".ts.part") }) {
                 de.myiptv.tv.ui.LiveRecorder.recoverParts(c, list)

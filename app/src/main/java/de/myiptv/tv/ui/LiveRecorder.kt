@@ -329,6 +329,7 @@ object LiveRecorder {
 
     /** kommt so lange nichts vom Sender, steht das bei der laufenden Aufnahme */
     private const val SILENT_MS = 20_000L
+    private const val FILLER_NOTE = "Der Sender läuft gerade nicht: Der Anbieter schickt nur seinen Ersatzfilm. Der wird nicht aufgenommen."
     private const val SILENT_NOTE = "Vom Sender kommt gerade nichts – neuer Versuch …"
 
     /** vor Ablauf dieser Zeit beendet und nichts gespeichert: war so gewollt, kein Fehler des Senders */
@@ -424,7 +425,7 @@ object LiveRecorder {
                     if (switches == 0) until = maxOf(until, r.coreStart + patience)
                     val arriving = task.done > 0L && now - lastData < 5_000L && now < until + ARRIVING_MS
                     if (now >= until && !arriving) {
-                        if (switches == 0) chosenError = nothingText(task.done, b.upstreamError)
+                        if (switches == 0) chosenError = nothingText(task.done, b.upstreamError, fixer.filler() > 0L)
                         source = if (switches % 2 == 0) r.alts[switches / 2 % r.alts.size] else chosen
                         switches++
                         Log.i(TAG, "„${task.name}“: vom Sender kommt nichts, weiter mit „${source.channel}“")
@@ -493,6 +494,11 @@ object LiveRecorder {
                     continue
                 }
                 fixer.feed(buf, 0, n)
+                if (fixer.fillerNow()) {
+                    if (task.note.isEmpty()) task.note = FILLER_NOTE
+                } else if (task.note == FILLER_NOTE) {
+                    task.note = ""
+                }
                 off += n
                 task.done += n
                 b.recSeg = (off / seg).toInt()
@@ -517,6 +523,7 @@ object LiveRecorder {
         else maxOf(giveUpAt, System.currentTimeMillis() + 60_000L)
         val saved = try {
             runCatching { fixer.finish() }
+            if (fixer.filler() > 0) Log.i(TAG, "„${task.name}“: ${fixer.filler()} Bytes Ersatzfilm des Anbieters weggelassen")
             if (fixer.jumps() > 0 || fixer.skipped() > 0) {
                 Log.i(TAG, "„${task.name}“: ${fixer.jumps()} Zeitsprünge herausgerechnet, ${fixer.skipped()} Bytes angeschnittener Pakete weggelassen")
             }
@@ -551,7 +558,7 @@ object LiveRecorder {
                 noSpace(b.upstreamError) || noSpace(out.lastError) -> "Der Speicher im Gerät ist voll."
                 out.added == 0L && switches > 0 -> chosenError + " Auch von den Ausweichsendern kam nichts (" +
                     r.alts.take((switches + 1) / 2).joinToString { it.channel } + ")."
-                out.added == 0L -> nothingText(task.done, b.upstreamError)
+                out.added == 0L -> nothingText(task.done, b.upstreamError, fixer.filler() > 0L)
                 nas && out.lastError != null -> Nas.explain(out.lastError)
                 out.lastError != null -> "Speichern im Gerät ging nicht."
                 else -> "Die Aufnahme wurde unterbrochen" + (error?.let { " ($it)" } ?: "") + "."
@@ -605,8 +612,9 @@ object LiveRecorder {
         generateSequence(e) { it.cause }.take(6).any { it is java.net.UnknownHostException }
 
     /** warum von einem Sender nichts Brauchbares kam; [bytes] = so viel kam an */
-    private fun nothingText(bytes: Long, e: Throwable?): String =
-        if (bytes == 0L) "Vom Sender kam nichts: " + providerText(e)
+    private fun nothingText(bytes: Long, e: Throwable?, filler: Boolean): String =
+        if (filler) "Der Sender lief nicht: Der Anbieter schickte nur seinen Ersatzfilm."
+        else if (bytes == 0L) "Vom Sender kam nichts: " + providerText(e)
         else "Vom Sender kam kein Fernsehsignal, sondern unbekannte Daten."
 
     private fun noSpace(e: Throwable?): Boolean =
