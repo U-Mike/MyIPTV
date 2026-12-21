@@ -248,6 +248,13 @@ public final class TsFix {
         return q < 0 ? -1 : readTs(b, q);
     }
 
+    /** PTS des Pakets (Beginn einer Einheit) oder -1 */
+    static long pesPts(byte[] b, int o) {
+        int p = pesAt(b, o);
+        int q = p < 0 ? -1 : tsPos(b, o, p, false);
+        return q < 0 ? -1 : readTs(b, q);
+    }
+
     /** alle Zeitstempel des Pakets um {@code offset} (90 kHz) verschieben */
     static void patch(byte[] b, int o, long offset) {
         patch(b, o, offset, PACKET);
@@ -603,7 +610,7 @@ public final class TsFix {
         }
 
         /** Kennung des Bildformats, wenn in diesem Paket ein Bild mit Formatangabe (SPS) beginnt, sonst 0 */
-        private static long formatOf(byte[] b, int o) {
+        static long formatOf(byte[] b, int o) {
             int p = pesAt(b, o);
             if (p < 0 || (b[p + 3] & 0xF0) != 0xE0) return 0;
             int end = o + PACKET;

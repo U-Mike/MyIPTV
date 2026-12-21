@@ -506,6 +506,11 @@ object Store {
 
     fun setPlayerClock(c: Context, on: Boolean) = prefs(c).edit { putBoolean("player_clock", on) }
 
+    /** Vorrat bei Live-TV in Sekunden gegen Abrisse der Verbindung (LiveWatch), 0 = aus; nur dieses Gerät */
+    fun liveReserve(c: Context): Int = prefs(c).getInt("live_reserve", 8)
+
+    fun setLiveReserve(c: Context, seconds: Int) = prefs(c).edit { putInt("live_reserve", seconds) }
+
     /** Tag (yyyy-MM-dd), an dem im Hochland um Dresden Schnee lag – Automatik zeigt dann das Hochland-Bild */
     fun snowDay(c: Context): String? = prefs(c).getString("snow_day", null)
 

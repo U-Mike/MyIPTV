@@ -81,6 +81,7 @@ class HomeActivity : AppCompatActivity() {
         private const val MENU_IDLE = 9
         private const val MENU_UPDATE = 10
         private const val MENU_SHARE = 11
+        private const val MENU_LIVE_RESERVE = 12
 
         /** Pakete der beiden App-Kacheln: TV-Fassung für Google TV zuerst, dann die Fire-TV-Fassung */
         private val PKG_YOUTUBE = listOf("com.google.android.youtube.tv", "com.amazon.firetv.youtube")
@@ -335,6 +336,28 @@ class HomeActivity : AppCompatActivity() {
                 showSettings(MENU_IDLE)
             }
             .backToSettings(MENU_IDLE)
+            .create()
+        openDialog = dialog
+        dialog.show3d()
+        focusEntry(dialog, current)
+    }
+
+    private fun liveReserveLabel(seconds: Int) = if (seconds <= 0) "aus" else "$seconds Sekunden"
+
+    /** Vorrat bei Live-TV gegen Abrisse der Verbindung (je Gerät); gilt ab dem nächsten Einschalten eines Senders */
+    private fun liveReserveMenu() {
+        val choices = listOf(0, 5, 8, 15)
+        val current = choices.indexOf(Store.liveReserve(this)).coerceAtLeast(0)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Vorrat bei Live-TV")
+            .setSingleChoiceItems(
+                choices.map { liveReserveLabel(it).replaceFirstChar(Char::uppercase) }.toTypedArray(), current,
+            ) { d, which ->
+                Store.setLiveReserve(this, choices[which])
+                d.dismiss()
+                showSettings(MENU_LIVE_RESERVE)
+            }
+            .backToSettings(MENU_LIVE_RESERVE)
             .create()
         openDialog = dialog
         dialog.show3d()
@@ -754,6 +777,7 @@ class HomeActivity : AppCompatActivity() {
         items += MENU_IDLE to ("🌙  Ruheansicht: " + idleDelayLabel(idleDelay).let { if (it == "nie") "aus" else "nach $it" })
         items += MENU_LOUDNESS to ("🔊  Lautstärke angleichen: " + if (Store.loudnessNormalize(this)) "an" else "aus")
         items += MENU_PLAYER_CLOCK to ("🕒  Uhrzeit bei Wiedergabe: " + if (Store.playerClock(this)) "an" else "aus")
+        items += MENU_LIVE_RESERVE to ("📡  Vorrat bei Live-TV: " + liveReserveLabel(Store.liveReserve(this)))
         items += MENU_SHARE to ("☁  Aufnahmen teilen: " + when {
             !RecShare.enabled(this) -> "aus"
             RecShare.tokenProblem != null -> "Schlüssel prüfen"
@@ -781,6 +805,7 @@ class HomeActivity : AppCompatActivity() {
                         Store.setPlayerClock(this, !Store.playerClock(this))
                         showSettings(MENU_PLAYER_CLOCK)
                     }
+                    MENU_LIVE_RESERVE -> liveReserveMenu()
                     MENU_3D -> {
                         // umschalten und im Menü auf dem Eintrag bleiben
                         Store.setStereo3d(this, !Store.stereo3d(this))

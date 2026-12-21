@@ -1,5 +1,6 @@
 package de.myiptv.tv.ui
 
+import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.BaseAudioProcessor
@@ -34,6 +35,9 @@ class LoudnessProcessor(private val enabled: () -> Boolean) : BaseAudioProcessor
         private const val TAU_SLOW_SEC = 4f
         private const val FAST_PHASE_SEC = 3f
 
+        /** kürzere Unterbrechung: kein neuer Sender, nur das Tempo hat sich geändert ([LiveWatch] füllt den Vorrat auf) */
+        private const val SAME_MS = 400L
+
         /** zuletzt gemessene Lautheit – der nächste Sender startet damit statt ganz von vorn */
         @Volatile private var lastLevel = TARGET
     }
@@ -44,6 +48,12 @@ class LoudnessProcessor(private val enabled: () -> Boolean) : BaseAudioProcessor
     private var gain = 1f
     private var measuredSec = 0f
     private var block = FloatArray(0)
+
+    /** wann zuletzt Ton kam (elapsedRealtime) */
+    private var lastInputAt = 0L
+
+    /** [measuredSec] vor dem Leeren, bis wieder Ton kommt; -1 = nicht geleert */
+    private var measuredBefore = -1f
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
@@ -56,12 +66,15 @@ class LoudnessProcessor(private val enabled: () -> Boolean) : BaseAudioProcessor
 
     override fun onFlush() {
         // neuer Sender/Spulen: mit der letzten Messung weiter, aber anfangs schnell nachregeln
+        if (measuredBefore < 0f) measuredBefore = measuredSec
         level = lastLevel
         gain = gainFor(level)
         measuredSec = 0f
     }
 
     override fun onReset() {
+        measuredBefore = -1f
+        lastInputAt = 0L
         level = lastLevel
         gain = gainFor(level)
         measuredSec = 0f
@@ -70,6 +83,13 @@ class LoudnessProcessor(private val enabled: () -> Boolean) : BaseAudioProcessor
     override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
+        val now = SystemClock.elapsedRealtime()
+        if (measuredBefore >= 0f) {
+            // derselbe Sender läuft nur in anderem Tempo weiter: ruhig bleiben, sonst schwankte die Lautstärke hörbar
+            if (now - lastInputAt < SAME_MS) measuredSec = measuredBefore
+            measuredBefore = -1f
+        }
+        lastInputAt = now
         val out = replaceOutputBuffer(remaining)
         if (!enabled()) {
             out.put(inputBuffer)

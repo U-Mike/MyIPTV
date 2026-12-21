@@ -21,6 +21,10 @@
     <!-- Player -->
     <string name="player_retry">Verbindung unterbrochen – Versuch %1$d von %2$d …</string>
     <string name="player_retry_server">Server lehnt ab (HTTP %1$d) – Versuch %2$d von %3$d …</string>
+    <string name="player_live_lost">Keine Verbindung zum Sender – neuer Versuch …</string>
+    <string name="player_live_refused">Server lehnt ab (HTTP %1$d) – neuer Versuch …</string>
+    <string name="player_live_filler">Vom Anbieter kommt gerade nur ein Ersatzbild.\nSobald der Sender läuft, geht es von selbst weiter.</string>
+    <string name="player_live_contested">Die Verbindung wird immer wieder getrennt.\nVielleicht läuft über deinen Zugang gerade ein anderes Gerät.\n\nOK = noch einmal versuchen</string>
     <string name="player_failed">Wiedergabe nicht möglich\n%1$s\n(%2$s)</string>
     <string name="info_poster">Filmplakat</string>
     <string name="info_cast">Auf Fernseher abspielen</string>

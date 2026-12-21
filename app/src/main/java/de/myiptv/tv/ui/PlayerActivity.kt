@@ -83,7 +83,10 @@ class PlayerActivity : AppCompatActivity() {
         private const val MAX_RETRIES_LIVE = 8
         private const val MAX_RETRIES_VOD = 5
 
-        /** so lange darf der Stream hängen (Puffern ohne Fortschritt), bevor neu verbunden wird */
+        /**
+         * so lange darf der Stream hängen (Puffern ohne Fortschritt), bevor neu verbunden wird – Filme und HLS-Sender.
+         * Live über den Zwischenspeicher: der verbindet selbst neu ([TimeshiftBuffer]), beobachtet von [LiveWatch].
+         */
         private const val STALL_MS = 20_000L
 
         /** Filme: Wartezeiten vor den Neuversuchen – der Server braucht oft ein paar Sekunden, bis er eine Verbindung freigibt */
@@ -97,6 +100,15 @@ class PlayerActivity : AppCompatActivity() {
         private const val BUFFER_MAX_MS = 180_000
         private const val BUFFER_START_MS = 2_500
         private const val BUFFER_AFTER_STALL_MS = 8_000
+
+        /** Live mit Vorrat: nach einem Hänger schon damit weiter, der Rest wächst beim Zuschauen nach ([LiveWatch]) */
+        private const val LIVE_AFTER_STALL_US = 4_000_000L
+
+        /** Abstand zu „live“ mindestens (ohne Vorrat) */
+        private const val LIVE_LAG_MS = 2_000L
+
+        /** nach einem Abriss so lange darauf achten, ob inzwischen ein anderes Gerät aufnimmt */
+        private const val YIELD_MS = 60_000L
         /** Puffer-Obergrenze: ein Drittel des freien Java-Speichers, zwischen 32 und 80 MB (4K-Stick: Heap nur
          *  192 MB; 100 MB fest → App eingefroren, die Hälfte → 177/192 MB belegt, 15.12.2026) */
         private const val BUFFER_BYTES_MIN = 32 * 1024 * 1024
@@ -118,8 +130,8 @@ class PlayerActivity : AppCompatActivity() {
         /** Taste gedrückt gehalten (Wiederholungen): größere Schritte, um schnell weit zu spulen (Nutzerwunsch) */
         private const val SKIP_HOLD_MS = 30_000L
 
-        /** so nah an „live“ gilt als live */
-        private const val LIVE_EDGE_MS = 8_000L
+        /** höchstens so weit hinter der Live-Stelle ([liveLagMs]) gilt noch als live */
+        private const val LIVE_EDGE_MS = 6_000L
         private const val BAR_HIDE_MS = 4_000L
         private const val LONG_PRESS_MS = 600L
         private val SPEEDS = floatArrayOf(0.1f, 0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
@@ -149,6 +161,9 @@ class PlayerActivity : AppCompatActivity() {
     private var items: List<StreamItem> = emptyList()
     private var index = 0
     private var retries = 0
+
+    /** vor dem ersten Neuversuch lief schon ein Bild */
+    private var hadPicture = false
     private var resumeAt = 0L
     private var readySince = 0L
     private var epgJob: Job? = null
@@ -164,6 +179,16 @@ class PlayerActivity : AppCompatActivity() {
 
     /** angehalten oder gespult worden (und noch nicht wieder bei „live“) */
     private var tsShifted = false
+
+    /** gewünschter Vorrat bei Live-TV (Einstellungen → „Vorrat bei Live-TV“), 0 = aus */
+    @Volatile private var reserveMs = 0L
+
+    /** aufgegeben (Meldung steht im Bild): OK versucht es noch einmal */
+    private var gaveUp = false
+
+    /** Abrisse ([TimeshiftBuffer.drops]) beim letzten Nachsehen; so lange noch auf fremde Aufnahmen achten */
+    private var seenDrops = 0
+    private var yieldUntil = 0L
     private lateinit var directSources: DefaultDataSource.Factory
     private lateinit var timeshiftDir: File
     private val applyLiveSeek = Runnable { applyLiveSeek() }
@@ -286,9 +311,20 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    /** Live über den Zwischenspeicher: Hinweise, wenn gerade nichts kommt, und der Vorrat ([updateStats], jede Sekunde) */
+    private val liveWatch = LiveWatch(object : LiveWatch.Actions {
+        override fun notice(n: LiveWatch.Notice?) = showLiveNotice(n)
+
+        override fun resumeAt(offset: Long) = restartLiveAt(offset)
+
+        override fun stuck() =
+            onError(PlaybackException("Stream hängt", null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT))
+    })
+
     /** Hängt der Stream zu lange beim Puffern, wie bei einem Fehler neu verbinden. */
     private val stallCheck = Runnable {
         val p = player ?: return@Runnable
+        if (timeshift != null) return@Runnable
         if (p.playbackState == Player.STATE_BUFFERING && p.playWhenReady) {
             onError(PlaybackException("Stream hängt", null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT))
         }
@@ -342,7 +378,8 @@ class PlayerActivity : AppCompatActivity() {
 
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
-            progress.visibility = if (playbackState == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
+            progress.visibility =
+                if (playbackState == Player.STATE_BUFFERING && liveWatch.shown == null) View.VISIBLE else View.GONE
             handler.removeCallbacks(stallCheck)
             val now = SystemClock.elapsedRealtime()
             if (playbackState == Player.STATE_BUFFERING) {
@@ -354,7 +391,8 @@ class PlayerActivity : AppCompatActivity() {
                 updateStats()
             }
             if (playbackState == Player.STATE_READY) {
-                errorView.visibility = View.GONE
+                // (der Hinweis auf den Ersatzfilm bleibt stehen, solange er läuft)
+                if (liveWatch.shown == null) errorView.visibility = View.GONE
                 if (readySince == 0L) {
                     readySince = now
                     if (startRequestedAt > 0L) Log.i(TAG, "Start nach ${now - startRequestedAt} ms: ${statsText()}")
@@ -472,6 +510,7 @@ class PlayerActivity : AppCompatActivity() {
         playerView.player = p
         player = p
         LiveRecorder.host = recHost
+        reserveMs = Store.liveReserve(this) * 1000L
         startChecked(index)
         // kurz vor Aufnahmen anderer Geräte fragen (weiterschauen oder aufnehmen lassen)
         handler.postDelayed(shareWatch, SHARE_FIRST_CHECK_MS)
@@ -565,8 +604,12 @@ class PlayerActivity : AppCompatActivity() {
                 mediaPeriodId: androidx.media3.exoplayer.source.MediaSource.MediaPeriodId,
                 bufferedDurationUs: Long
             ) = baseLoad.shouldContinuePreloading(playerId, timeline, mediaPeriodId, bufferedDurationUs)
-            override fun shouldStartPlayback(parameters: androidx.media3.exoplayer.LoadControl.Parameters) =
-                baseLoad.shouldStartPlayback(parameters)
+            override fun shouldStartPlayback(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean {
+                if (volLive && reserveMs > 0L && parameters.rebuffering && parameters.bufferedDurationUs >= LIVE_AFTER_STALL_US) {
+                    return true
+                }
+                return baseLoad.shouldStartPlayback(parameters)
+            }
             private var logged = false
             override fun shouldContinueLoading(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean {
                 if (baseLoad.shouldContinueLoading(parameters)) return true
@@ -580,7 +623,9 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
         val p = ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(sources, AviAudioFix.extractorsFactory()))
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(sources, AviAudioFix.extractorsFactory()).setLoadErrorHandlingPolicy(loadErrors)
+            )
             .setLoadControl(load)
             .build()
         // bevorzugte Tonsprache (zuletzt gewählte, sonst Deutsch); Untertitel in derselben Sprache, falls vorhanden
@@ -589,6 +634,19 @@ class PlayerActivity : AppCompatActivity() {
             .setPreferredAudioLanguage(lang)
             .build()
         return p
+    }
+
+    /**
+     * Meldet der Live-Zwischenspeicher einen Fehler, hat er selbst schon alles versucht: gleich an [onError]. Media3 öffnete
+     * ihn sonst noch einmal – von vorn: Das Bild sprang nach einem Abriss dorthin zurück, wo man eingeschaltet hatte, und
+     * lief von da in Schleife, ohne neue Verbindung (21.12.2026 nachgestellt).
+     */
+    private val loadErrors = object : androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy() {
+        override fun getRetryDelayMsFor(
+            loadErrorInfo: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo
+        ): Long =
+            if (loadErrorInfo.loadEventInfo.dataSpec.uri.scheme == TimeshiftBuffer.SCHEME) C.TIME_UNSET
+            else super.getRetryDelayMsFor(loadErrorInfo)
     }
 
     override fun onStop() {
@@ -704,10 +762,14 @@ class PlayerActivity : AppCompatActivity() {
         val p = player ?: return
         readySince = 0L
         bufferingSince = 0L
+        gaveUp = false
+        liveWatch.reset()
+        seenDrops = 0
+        yieldUntil = 0L
         pendingStart?.let { handler.removeCallbacks(it) }
         pendingStart = null
         if (url.isEmpty()) {
-            showFinalError("keine Adresse")
+            showFinalError(getString(R.string.player_failed, current.name, "keine Adresse"))
             return
         }
         // alte Verbindung sofort beenden; ein Film startet erst kurz danach – der Server lässt nur
@@ -748,9 +810,13 @@ class PlayerActivity : AppCompatActivity() {
         if (isLive && !url.contains(".m3u8", ignoreCase = true)) {
             // derselbe Sender wird gerade aufgenommen: dessen Zwischenspeicher mitnutzen (keine zweite Verbindung)
             val recorded = LiveRecorder.attach(url)
-            val b = recorded ?: TimeshiftBuffer(directSources.createDataSource(), url, timeshiftDir).also { it.start() }
+            val b = recorded ?: TimeshiftBuffer(directSources.createDataSource(), url, timeshiftDir)
+            // Abrisse selbst überbrücken
+            b.viewing = true
+            if (recorded == null) b.start()
             timeshift = b
-            tsBaseOffset = if (recorded != null) b.offsetAt(SystemClock.elapsedRealtime() - 2_000L) else 0L
+            seenDrops = b.drops
+            tsBaseOffset = if (recorded != null) b.offsetAt(SystemClock.elapsedRealtime() - liveLagMs) else 0L
             tsShifted = false
             p.setMediaItem(MediaItem.fromUri(TimeshiftBuffer.uri(tsBaseOffset)))
         } else if (positionMs > 0) {
@@ -767,7 +833,66 @@ class PlayerActivity : AppCompatActivity() {
     /** Gerade gezeigte Stelle der Sendung als Ankunftszeit im Zwischenspeicher (elapsedRealtime) */
     private fun livePosition(): Long {
         val b = timeshift ?: return SystemClock.elapsedRealtime()
-        return b.timeAt(tsBaseOffset) + (player?.currentPosition ?: 0L)
+        return b.arrivalOf(tsBaseOffset, player?.currentPosition ?: 0L)
+    }
+
+    /** „live“ heißt: so weit hinter dem zuletzt Angekommenen – der Vorrat ist damit gleich da */
+    private val liveLagMs: Long get() = maxOf(LIVE_LAG_MS, reserveMs)
+
+    /** so weit hinter dem zuletzt Angekommenen gilt noch als live */
+    private val liveEdgeMs: Long get() = liveLagMs + LIVE_EDGE_MS
+
+    /** Live ab Byte-Stelle [offset] des Zwischenspeichers neu beginnen */
+    private fun restartLiveAt(offset: Long) {
+        val p = player ?: return
+        if (timeshift == null) return
+        tsBaseOffset = offset
+        readySince = 0L
+        p.setMediaItem(MediaItem.fromUri(TimeshiftBuffer.uri(offset)))
+        p.prepare()
+    }
+
+    /** Hinweis, warum das Bild steht bzw. nur ein Ersatzbild läuft; er verschwindet von selbst, sobald es weitergeht */
+    private fun showLiveNotice(n: LiveWatch.Notice?) {
+        if (n == null) {
+            errorView.visibility = View.GONE
+            progress.visibility = if (player?.playbackState == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
+            return
+        }
+        val code = if (n == LiveWatch.Notice.LOST) timeshift?.upstreamError?.let { httpCodeOf(it) } else null
+        errorView.text = when {
+            n == LiveWatch.Notice.FILLER -> getString(R.string.player_live_filler)
+            code != null -> getString(R.string.player_live_refused, code)
+            else -> getString(R.string.player_live_lost)
+        }
+        errorView.visibility = View.VISIBLE
+        progress.visibility = View.GONE
+    }
+
+    /**
+     * Nach einem Abriss: Nimmt inzwischen ein anderes Gerät über diesen Zugang auf (es hat die einzige Verbindung
+     * übernommen)? Dann nicht dagegen anverbinden, sondern fragen wie vor dem Abspielen. true = Wiedergabe beendet.
+     */
+    private fun yieldToForeign(b: TimeshiftBuffer): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (b.drops != seenDrops) {
+            seenDrops = b.drops
+            Log.i(TAG, "Verbindung zum Anbieter abgerissen (${b.drops}), Vorrat ${bufferedSecs()} s")
+            yieldUntil = now + YIELD_MS
+            RecShare.refreshAsync(this, 5_000L)
+        }
+        if (now > yieldUntil || LiveRecorder.isRecording(b.url) || !RecShare.isProviderUrl(b.url)) return false
+        val f = RecShare.runningFor(this, b.url) ?: return false
+        if (f.showKey in shareAllowed) return false
+        yieldUntil = 0L
+        player?.stop()
+        player?.clearMediaItems()
+        lastStreamClosed = now
+        closeTimeshift()
+        liveWatch.reset()
+        errorView.visibility = View.GONE
+        askForeignRunning(f) { play(index) }
+        return true
     }
 
     /** pausiert oder zurückgespult – dann spulen ◄ ► statt Sender bzw. Tonspur zu wechseln */
@@ -794,21 +919,17 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun applyLiveSeek() {
         val b = timeshift ?: return
-        val p = player ?: return
         val target = tsPendingTarget ?: return
         tsPendingTarget = null
         val now = SystemClock.elapsedRealtime()
         // fast live: ganz an die Live-Kante (ein paar Sekunden Vorlauf, damit es nicht gleich wieder puffert)
-        val atLive = target >= now - LIVE_EDGE_MS
-        val t = if (atLive) now - 2_000L else target
+        val atLive = target >= now - liveEdgeMs
+        val t = if (atLive) now - liveLagMs else target
         if (atLive) {
             tsShifted = false
             Toast.makeCentered(this, "▶ Live", Toast.LENGTH_SHORT).show()
         }
-        tsBaseOffset = b.offsetAt(t)
-        readySince = 0L
-        p.setMediaItem(MediaItem.fromUri(TimeshiftBuffer.uri(tsBaseOffset)))
-        p.prepare()
+        restartLiveAt(b.offsetAt(t))
         showBar()
     }
 
@@ -819,6 +940,20 @@ class PlayerActivity : AppCompatActivity() {
      */
     private fun onError(error: PlaybackException) {
         val p = player ?: return
+        // Live: nach einem Abriss kommt der Sender in anderem Bild- oder Tonformat – ab dort neu beginnen, kein Fehler
+        val seam = causeOf<LiveSeam.Restart>(error)
+        if (seam != null && timeshift != null) {
+            Log.i(TAG, "Sender in anderem Format, Neubeginn ab Byte ${seam.offset}")
+            restartLiveAt(seam.offset)
+            return
+        }
+        if (causeOf<TimeshiftBuffer.Contested>(error) != null) {
+            Log.w(TAG, "immer wieder getrennt – läuft der Zugang auf einem anderen Gerät?")
+            closeTimeshift()
+            lastStreamClosed = SystemClock.elapsedRealtime()
+            showFinalError(getString(R.string.player_live_contested))
+            return
+        }
         val stableMs = SystemClock.elapsedRealtime() - readySince
         if ((readySince > 0L) && (stableMs > 15_000L)) retries = 0
         // Ton lässt sich mit FFmpeg nicht dekodieren (z. B. beschädigtes MP3/AC3-Paket in alten AVI-Filmen):
@@ -830,13 +965,22 @@ class PlayerActivity : AppCompatActivity() {
             start(urlOf(current), resumeAt)
             return
         }
+        // ab jetzt steht hier die Meldung zum Neuversuch
+        liveWatch.reset()
+        // lief der Sender schon? Dann zuerst dieselbe Adresse noch einmal, nicht die Ausweich-Adresse
+        if (retries == 0) hadPicture = readySince > 0L
         val max = if (isLive) MAX_RETRIES_LIVE else MAX_RETRIES_VOD
         val code = httpCodeOf(error)
         Log.w(TAG, "Fehler ${error.errorCodeName}" + (if (code != null) " HTTP $code" else "") +
             " (Versuch ${retries + 1}/$max): ${statsText()}")
         bufferingSince = 0L
         if (retries >= max) {
-            showFinalError(if (code != null) "${error.errorCodeName}, HTTP $code" else error.errorCodeName)
+            showFinalError(
+                getString(
+                    R.string.player_failed, current.name,
+                    if (code != null) "${error.errorCodeName}, HTTP $code" else error.errorCodeName,
+                )
+            )
             return
         }
         retries++
@@ -855,21 +999,26 @@ class PlayerActivity : AppCompatActivity() {
         if (player == null || items.isEmpty()) return
         val item = current
         val alt = urlOf(item, alt = true)
-        // ungerade Versuche: Ausweich-Adresse (HLS), gerade: wieder die normale
+        // ungerade Versuche: Ausweich-Adresse (HLS), gerade: wieder die normale (umgekehrt, wenn der Sender schon lief)
         // während einer Aufnahme nie die Ausweich-Adresse – das wäre eine zweite Verbindung
-        val useAlt = alt.isNotEmpty() && retries % 2 == 1 && !LiveRecorder.isRecording(urlOf(item))
+        val useAlt = alt.isNotEmpty() && retries % 2 == (if (hadPicture) 0 else 1) && !LiveRecorder.isRecording(urlOf(item))
         val url = if (useAlt) alt else urlOf(item)
         start(url, resumeAt)
     }
 
-    private fun showFinalError(reason: String) {
+    private fun showFinalError(text: String) {
+        gaveUp = true
         progress.visibility = View.GONE
-        errorView.text = getString(R.string.player_failed, current.name, reason)
+        errorView.text = text
         errorView.visibility = View.VISIBLE
     }
 
     private fun onEnded() {
-        if (isLive) return
+        // Live hat kein Ende: Der Anbieter hat getrennt (HLS-Sender) – neu verbinden, sonst bliebe das Bild einfach stehen
+        if (isLive) {
+            onError(PlaybackException("Stream zu Ende", null, PlaybackException.ERROR_CODE_IO_UNSPECIFIED))
+            return
+        }
         Store.setPosition(this, profile, current, 0L)
         markWatched(current)
         when {
@@ -1010,7 +1159,7 @@ class PlayerActivity : AppCompatActivity() {
         ovProgress.secondaryProgress = 1000
         val behind = now - pos
         val state = if (!p.playWhenReady) "⏸  " else ""
-        ovTime.text = state + if (!tsShifted || behind <= LIVE_EDGE_MS) "LIVE" else "−${formatTime(behind)}"
+        ovTime.text = state + if (!tsShifted || behind <= liveEdgeMs) "LIVE" else "−${formatTime(behind)}"
         ovShiftRow.visibility = View.VISIBLE
     }
 
@@ -1055,7 +1204,7 @@ class PlayerActivity : AppCompatActivity() {
         barProgress.secondaryProgress = 1000
         val behind = now - pos
         val state = if (!p.playWhenReady) "⏸  " else ""
-        barTime.text = state + if (!tsShifted || behind <= LIVE_EDGE_MS) "LIVE" else "−${formatTime(behind)}  hinter live"
+        barTime.text = state + if (!tsShifted || behind <= liveEdgeMs) "LIVE" else "−${formatTime(behind)}  hinter live"
     }
 
     private fun formatTime(ms: Long): String {
@@ -1067,14 +1216,11 @@ class PlayerActivity : AppCompatActivity() {
     // ---------------------------------------------------------------- Messwerte (Puffer, Download-Rate)
 
     /** HTTP-Antwortcode, falls der Server die Anfrage abgelehnt hat */
-    private fun httpCodeOf(error: PlaybackException): Int? {
-        var c: Throwable? = error
-        repeat(6) {
-            if (c is HttpDataSource.InvalidResponseCodeException) return (c as HttpDataSource.InvalidResponseCodeException).responseCode
-            c = c?.cause ?: return null
-        }
-        return null
-    }
+    private fun httpCodeOf(error: Throwable): Int? = causeOf<HttpDataSource.InvalidResponseCodeException>(error)?.responseCode
+
+    /** der Fehler selbst oder eine seiner Ursachen, wenn sie von dieser Art ist */
+    private inline fun <reified T : Throwable> causeOf(error: Throwable): T? =
+        generateSequence(error) { it.cause }.take(6).firstOrNull { it is T } as T?
 
     /** Sekunden im Puffer vor der gezeigten Stelle */
     private fun bufferedSecs(): Long {
@@ -1120,6 +1266,11 @@ class PlayerActivity : AppCompatActivity() {
         volBufferedSecs = if (isLive) -1L else bufferedSecs()
         volDurationMs = duration
         lastBufferedMs = p.bufferedPosition
+        val b = timeshift
+        if (isLive && b != null && !gaveUp) {
+            if (yieldToForeign(b)) return
+            liveWatch.tick(p, b, reserveMs)
+        }
         // regelmäßig ins Protokoll (adb logcat -s MyIPTV-Play), nur während Wiedergabe
         if (++statsTick % LOG_EVERY == 0 && (p.isPlaying || buffering)) {
             val rt = Runtime.getRuntime()
@@ -1821,6 +1972,10 @@ class PlayerActivity : AppCompatActivity() {
     /** Live anhalten/fortsetzen (OK kurz und ⏯); [play] null = umschalten */
     private fun toggleLivePlay(play: Boolean?) {
         val p = player ?: return
+        if (gaveUp) {
+            play(index)
+            return
+        }
         p.playWhenReady = play ?: !p.playWhenReady
         showLiveInfo()
         showPauseState(p.playWhenReady)
