@@ -3,7 +3,7 @@
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
     <gradient
         android:angle="315"
-        android:centerColor="#172654"
-        android:endColor="#451C5C"
-        android:startColor="#0A1228" />
+        android:centerColor="?attr/bgPageCenter"
+        android:endColor="?attr/bgPageEnd"
+        android:startColor="?attr/bgPageStart" />
 </shape>

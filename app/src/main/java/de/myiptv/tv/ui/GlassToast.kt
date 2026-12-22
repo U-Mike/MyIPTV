@@ -30,7 +30,7 @@ object GlassToast {
 
     @Suppress("DEPRECATION")
     private fun makeText(context: Context, text: CharSequence, duration: Int, center: Boolean): Toast {
-        val c = context.applicationContext.let { ScreenCompat.wrap(it) }
+        val c = Look.themed(ScreenCompat.wrap(context.applicationContext))
         val dp = c.resources.displayMetrics.density
         val tv = TextView(c).apply {
             this.text = text

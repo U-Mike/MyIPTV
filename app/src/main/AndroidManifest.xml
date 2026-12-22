@@ -31,13 +31,18 @@
     <!-- Updates von GitHub selbst installieren (AppUpdate); Android fragt einmal „Unbekannte Apps installieren“ -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- als Startbildschirm: YouTube und Prime Video starten (kleine Kacheln) und zu Google TV wechseln können -->
+    <!-- als Startbildschirm: YouTube, Prime Video und Musikdienst starten (kleine Kacheln) und zu Google TV wechseln können -->
     <queries>
         <package android:name="com.google.android.youtube.tv" />
         <package android:name="com.amazon.amazonvideo.livingroom" />
         <package android:name="com.amazon.firetv.youtube" />
         <package android:name="com.amazon.avod" />
         <package android:name="com.amazon.firebat" />
+        <package android:name="com.amazon.music.tv" />
+        <package android:name="com.amazon.bueller.music" />
+        <package android:name="com.amazon.mp3" />
+        <package android:name="com.spotify.tv.android" />
+        <package android:name="com.spotify.music" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />

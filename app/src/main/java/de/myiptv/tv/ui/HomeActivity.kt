@@ -13,7 +13,6 @@ import android.widget.TextView
 import de.myiptv.tv.ui.GlassToast as Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.doOnLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -31,6 +30,7 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 import de.myiptv.tv.R
+import de.myiptv.tv.data.Downloads
 import de.myiptv.tv.data.Kind
 import de.myiptv.tv.data.Nas
 import kotlinx.coroutines.Dispatchers
@@ -40,8 +40,9 @@ import de.myiptv.tv.data.Session
 import de.myiptv.tv.data.Store
 import de.myiptv.tv.data.WeatherService
 
-class HomeActivity : AppCompatActivity() {
-    override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(ScreenCompat.wrap(newBase))
+class HomeActivity : AppActivity() {
+    /** Musikdienst: [label] steht auf der Kachel (schmal); Pakete: TV-Fassungen zuerst, dann die Handy-Fassung */
+    private class Music(val id: String, val name: String, val label: String, val pkgs: List<String>)
 
     companion object {
         private const val BACKUP_NAME = "MyIPTV-Sicherung.json"
@@ -80,6 +81,9 @@ class HomeActivity : AppCompatActivity() {
         private const val MENU_SHARE = 11
         private const val MENU_LIVE_RESERVE = 12
         private const val MENU_HELP = 13
+        private const val MENU_SELECTION = 14
+        private const val MENU_BACKGROUND = 15
+        private const val MENU_TILES = 16
 
         // Bereiche des Einstellungsmenüs (erste Ebene)
         private const val GROUP_PROFILE = 100
@@ -94,6 +98,7 @@ class HomeActivity : AppCompatActivity() {
             MENU_LOUDNESS to GROUP_PLAY, MENU_PLAYER_CLOCK to GROUP_PLAY, MENU_LIVE_RESERVE to GROUP_PLAY,
             MENU_SHARE to GROUP_RECORD, MENU_STORAGE to GROUP_RECORD,
             MENU_SEASON to GROUP_LOOK, MENU_IDLE to GROUP_LOOK, MENU_3D to GROUP_LOOK,
+            MENU_SELECTION to GROUP_LOOK, MENU_BACKGROUND to GROUP_LOOK, MENU_TILES to GROUP_LOOK,
             MENU_UPDATE to GROUP_SYSTEM, MENU_ANDROID to GROUP_SYSTEM,
         )
 
@@ -107,6 +112,17 @@ class HomeActivity : AppCompatActivity() {
             // Fire TV Stick 4K (Fire OS 6): dieselbe App, dort mit normalem Starteintrag
             "com.amazon.firebat",
             "com.amazon.avod/com.amazon.avod.client.activity.FireTvHomeScreenActivity",
+        )
+
+        // kleine Kacheln, Kennung in Store.tileShown
+        private const val TILE_YOUTUBE = "youtube"
+        private const val TILE_PRIME = "prime"
+        private const val TILE_WEATHER = "weather"
+        private const val TILE_MUSIC = "music"
+
+        private val MUSIC = listOf(
+            Music("amazon", "Amazon Music", "Music", listOf("com.amazon.music.tv", "com.amazon.bueller.music", "com.amazon.mp3")),
+            Music("spotify", "Spotify", "Spotify", listOf("com.spotify.tv.android", "com.spotify.music")),
         )
     }
 
@@ -145,8 +161,10 @@ class HomeActivity : AppCompatActivity() {
         findViewById<View>(R.id.weather).setOnClickListener {
             startActivity(Intent(this, WeatherActivity::class.java))
         }
-        setupAppTile(R.id.btnYoutube, PKG_YOUTUBE, "YouTube")
-        setupAppTile(R.id.btnPrime, PKG_PRIME, "Prime Video")
+        findViewById<View>(R.id.btnYoutube).setOnClickListener { openApp(PKG_YOUTUBE, "YouTube") }
+        findViewById<View>(R.id.btnPrime).setOnClickListener { openApp(PKG_PRIME, "Prime Video") }
+        findViewById<View>(R.id.btnMusic).setOnClickListener { musicService().let { openApp(it.pkgs, it.name) } }
+        applyTiles()
         findViewById<View>(R.id.btnSettings).setOnClickListener { showSettings() }
         syncLabel = findViewById(R.id.syncLabel)
         btnSync = findViewById(R.id.btnSync)
@@ -272,7 +290,10 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (shownProfile != null) refreshProfileLabel()
+        if (shownProfile != null) {
+            refreshProfileLabel()
+            applyTiles() // Musikdienst inzwischen installiert oder entfernt
+        }
         de.myiptv.tv.data.Sync.onActiveChanged = { refreshProfileLabel() }
         // lädt die Playlist noch (Profil-Seite vorzeitig verlassen): Pfeile drehen, bis sie wirklich fertig ist
         if (PlaylistReload.running && syncJob?.isActive != true) syncLibrary()
@@ -573,11 +594,11 @@ class HomeActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
-    /** Kleine Kachel für eine andere App (weißes Symbol wie die großen Kacheln) – startet sie per OK. */
-    private fun setupAppTile(tileId: Int, pkgs: List<String>, name: String) {
+    /** Startaufruf der ersten vorhandenen App aus [pkgs], null = keine installiert */
+    private fun appIntent(pkgs: List<String>): Intent? {
         val pm = packageManager
         // Eintrag „Paket“ → Launcher-Intent der App; „Paket/Activity“ → genau diese Activity, falls vorhanden
-        val intent = pkgs.firstNotNullOfOrNull { entry ->
+        return pkgs.firstNotNullOfOrNull { entry ->
             val component = android.content.ComponentName.unflattenFromString(entry)
             if (component != null) {
                 Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER).setComponent(component)
@@ -586,13 +607,47 @@ class HomeActivity : AppCompatActivity() {
                 pm.getLeanbackLaunchIntentForPackage(entry) ?: pm.getLaunchIntentForPackage(entry)
             }
         }
-        findViewById<View>(tileId).setOnClickListener {
-            if (intent == null) {
-                Toast.makeText(this, "$name ist nicht installiert", Toast.LENGTH_SHORT).show()
-            } else {
-                runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            }
+    }
+
+    /** andere App starten; erst beim Drücken nachsehen, damit eine gerade installierte gleich gefunden wird */
+    private fun openApp(pkgs: List<String>, name: String) {
+        val intent = appIntent(pkgs)
+        if (intent == null) {
+            Toast.makeText(this, "$name ist nicht installiert", Toast.LENGTH_SHORT).show()
+        } else {
+            runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .onFailure { Toast.makeText(this, "$name lässt sich nicht öffnen", Toast.LENGTH_SHORT).show() }
         }
+    }
+
+    // ---- kleine Kacheln: ein-/ausblenden, Musikdienst (Einstellungen → Darstellung → Kacheln) ----
+
+    /** gewählter Musikdienst; noch keiner gewählt: der installierte, sonst Amazon Music */
+    private fun musicService(): Music {
+        val id = Store.musicService(this)
+        return MUSIC.firstOrNull { it.id == id } ?: MUSIC.firstOrNull { appIntent(it.pkgs) != null } ?: MUSIC[0]
+    }
+
+    /** gewählte Kacheln zeigen; eine leere Spalte verschwindet samt Abstand, die übrigen Kacheln verteilen sich */
+    private fun applyTiles() {
+        fun column(box: Int, space: Int, tiles: List<Pair<Int, String>>): Int {
+            var first = View.NO_ID
+            for ((id, key) in tiles) {
+                val on = Store.tileShown(this, key)
+                findViewById<View>(id).visibility = if (on) View.VISIBLE else View.GONE
+                if (on && first == View.NO_ID) first = id
+            }
+            val vis = if (first == View.NO_ID) View.GONE else View.VISIBLE
+            findViewById<View>(box).visibility = vis
+            findViewById<View>(space).visibility = vis
+            return first
+        }
+        // ◄ von Live-TV und ► von Downloads: immer auf die obere der beiden kleinen Kacheln
+        findViewById<View>(R.id.btnLive).nextFocusLeftId =
+            column(R.id.tilesLeft, R.id.spaceLeft, listOf(R.id.btnYoutube to TILE_YOUTUBE, R.id.btnPrime to TILE_PRIME))
+        findViewById<View>(R.id.btnDownloads).nextFocusRightId =
+            column(R.id.tilesRight, R.id.spaceRight, listOf(R.id.weather to TILE_WEATHER, R.id.btnMusic to TILE_MUSIC))
+        findViewById<TextView>(R.id.btnMusic).text = musicService().label
     }
 
     /** Menü-/Einstellungstaste der Fernbedienung (Fire TV): öffnet die Einstellungen von MyIPTV. */
@@ -800,7 +855,7 @@ class HomeActivity : AppCompatActivity() {
                 value = { if (RecShare.enabled(this) && RecShare.tokenProblem != null) "Schlüssel prüfen" else null },
                 more = true) { showSettingsGroup(GROUP_RECORD) },
             MenuRow(GROUP_LOOK, R.drawable.ic_m_season, "Darstellung",
-                if (isFireTv) "Jahreszeit, Ruheansicht" else "Jahreszeit, Ruheansicht, 3D-Brille",
+                if (isFireTv) "Farben, Kacheln, Jahreszeit, Ruheansicht" else "Farben, Kacheln, Jahreszeit, Ruheansicht, 3D-Brille",
                 more = true) { showSettingsGroup(GROUP_LOOK) },
             MenuRow(GROUP_SYSTEM, R.drawable.ic_m_settings, "System",
                 if (isFireTv) "Updates, Fire-TV-Startseite" else "Updates, Android-Einstellungen",
@@ -863,14 +918,21 @@ class HomeActivity : AppCompatActivity() {
                 list += MenuRow(MENU_STORAGE, R.drawable.ic_m_nas, "NAS-Speicher",
                     Nas.stored(this)?.label ?: "Downloads und Aufnahmen im Netzwerk speichern",
                     value = { if (nasOn) nasFree ?: "wird ermittelt …" else "aus" }, more = true) { nasMenu() }
-                // Fire TV Stick hat keinen SD-Kartenschacht
-                if (!isFireTv) list += MenuRow(-2, R.drawable.ic_m_sd, "SD-Karte", value = { sdCardLine() })
+                // nur mit eingelegter Karte bzw. auf Geräten, die schon eine hatten (nicht Beamer und Fire TV)
+                if (!isFireTv && (Downloads.sdCard(this) != null || Store.sdSeen(this))) list += MenuRow(-2, R.drawable.ic_m_sd, "SD-Karte", value = { sdCardLine() })
                 list += MenuRow(-3, R.drawable.ic_m_device, "Gerätespeicher", value = { deviceStorageLine() })
                 list
             }
             GROUP_LOOK -> {
                 title = "Darstellung"
                 val list = ArrayList<MenuRow>()
+                fun chosen(kind: Look.Kind) = if (Store.lookColor(this, kind.name) < 0) "Standard" else "eigene"
+                list += MenuRow(MENU_SELECTION, R.drawable.ic_m_color, "Farbe der Auswahl", "Ausgewählte Kacheln, Zeilen und Knöpfe",
+                    value = { chosen(Look.Kind.SELECTION) }, more = true) { colorMenu(Look.Kind.SELECTION) }
+                list += MenuRow(MENU_BACKGROUND, R.drawable.ic_m_color, "Hintergrundfarbe", "Seiten, Menüs und Infofelder",
+                    value = { chosen(Look.Kind.BACKGROUND) }, more = true) { colorMenu(Look.Kind.BACKGROUND) }
+                list += MenuRow(MENU_TILES, R.drawable.ic_m_tiles, "Kacheln", "YouTube, Prime Video, Wetter, Musik",
+                    more = true) { tilesMenu() }
                 list += MenuRow(MENU_SEASON, R.drawable.ic_m_season, "Jahreszeit", "Bild von Dresden auf der Startseite",
                     value = { SEASONS.firstOrNull { it.first == Store.seasonOverride(this) }?.second }, more = true) { seasonMenu() }
                 list += MenuRow(MENU_IDLE, R.drawable.ic_m_moon, "Ruheansicht", "Nur Himmel, Uhr und Temperatur",
@@ -1002,6 +1064,55 @@ class HomeActivity : AppCompatActivity() {
     }
 
 
+
+    /** Farbskala; nach der Wahl baut sich die Startseite neu auf und das Menü öffnet sich wieder an derselben Stelle */
+    private fun colorMenu(kind: Look.Kind) {
+        val selection = kind == Look.Kind.SELECTION
+        val entry = if (selection) MENU_SELECTION else MENU_BACKGROUND
+        val current = Store.lookColor(this, kind.name)
+        openDialog = colorPicker(
+            if (selection) "Farbe der Auswahl" else "Hintergrundfarbe",
+            "◄ ► Farbton   ▲ ▼ heller, dunkler   OK übernimmt",
+            kind, current, onBack = { showSettings(entry) },
+        ) { index ->
+            if (index == current) {
+                showSettings(entry)
+            } else {
+                Store.setLookColor(this, kind.name, index)
+                intent.putExtra(EXTRA_SETTINGS, entry)
+                recreate()
+            }
+        }
+    }
+
+    /** kleine Kacheln der Startseite ein-/ausblenden (gilt sofort hinter dem Menü) und Musikdienst wählen */
+    private fun tilesMenu(selected: Int = 0) {
+        fun tile(id: Int, icon: Int, name: String, key: String) = MenuRow(id, icon, name, switch = { Store.tileShown(this, key) }) {
+            Store.setTileShown(this, key, !Store.tileShown(this, key))
+            applyTiles()
+        }
+        val rows = listOf(
+            tile(0, R.drawable.ic_tile_youtube, "YouTube", TILE_YOUTUBE),
+            tile(1, R.drawable.ic_tile_prime, "Prime Video", TILE_PRIME),
+            tile(2, R.drawable.ic_m_weather, "Wetter", TILE_WEATHER),
+            tile(3, R.drawable.ic_tile_music, "Musik", TILE_MUSIC),
+            MenuRow(4, R.drawable.ic_m_play, "Musikdienst", "Öffnet sich über die Kachel „Musik“",
+                value = { musicService().name }, more = true) { musicMenu() },
+        )
+        openDialog = glassMenu("Kacheln", "Einstellungen › Darstellung", rows, selected) { showSettings(MENU_TILES) }
+    }
+
+    private fun musicMenu() {
+        val current = MUSIC.indexOf(musicService())
+        val rows = MUSIC.mapIndexed { i, m ->
+            MenuRow(i, 0, m.name, if (appIntent(m.pkgs) == null) "Auf diesem Gerät nicht installiert" else null) {
+                Store.setMusicService(this, m.id)
+                applyTiles()
+                tilesMenu(4)
+            }
+        }
+        openDialog = glassMenu("Musikdienst", "Einstellungen › Darstellung › Kacheln", rows, current, current) { tilesMenu(4) }
+    }
 
     /** Android: Systemeinstellungen oder zum Startbildschirm des Geräts (Google TV bzw. Original) wechseln */
     private fun androidMenu() {
@@ -1165,14 +1276,8 @@ class HomeActivity : AppCompatActivity() {
         openDialog = glassMenu("Sicherung", "Einstellungen › Profil und Sicherheit", rows, 0) { showSettings(MENU_BACKUP) }
     }
 
-    /** Freier Platz im Download-Ordner (SD-Karte), z. B. „45,2 GB frei von 119 GB“. */
-    @SuppressLint("UsableSpace") // reine Anzeige
-    private fun sdCardLine(): String {
-        val path = Store.downloadDir(this) ?: return "Download-Ordner noch nicht festgelegt"
-        val dir = File(path)
-        if (!dir.isDirectory) return "nicht eingelegt"
-        return freeOf(dir)
-    }
+    /** Freier Platz auf der SD-Karte, z. B. „45,2 GB frei von 119 GB“ */
+    private fun sdCardLine(): String = Downloads.sdCard(this)?.let(::freeOf) ?: "nicht eingelegt"
 
     /** Freier Platz im internen Speicher des Pocket TV */
     private fun deviceStorageLine(): String =

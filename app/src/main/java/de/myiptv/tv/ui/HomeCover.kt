@@ -24,10 +24,10 @@ internal class HomeCover(private val context: Context, private val handler: Hand
     @Suppress("DEPRECATION")
     fun show() {
         if (view == null) {
-            // Blau wie die ausgewählten Kacheln
+            // Farbe wie die ausgewählten Kacheln
             val ring = ProgressBar(context).apply {
                 isIndeterminate = true
-                indeterminateTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
+                indeterminateTintList = ColorStateList.valueOf(Look.color(Look.themed(context), R.attr.selSolid))
             }
             val size = (64 * context.resources.displayMetrics.density).toInt()
             val v = FrameLayout(context).apply {

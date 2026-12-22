@@ -44,18 +44,19 @@ class MenuRow(
     val action: (() -> Unit)? = null,
 )
 
-/** Schalter: an = weiße Fläche mit blauem Knopf (auch auf der blauen Fokusfläche gut zu sehen), aus = blass */
+/** Schalter: an = weiße Fläche mit farbigem Knopf (auch auf der Fokusfläche gut zu sehen), aus = blass */
 private class SwitchMark(c: Context) : View(c) {
     var on = false
         set(v) { field = v; invalidate() }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val accent = Look.color(c, R.attr.selSolid)
 
     override fun onDraw(canvas: Canvas) {
         val h = height.toFloat()
         val w = width.toFloat()
         paint.color = if (on) 0xFFFFFFFF.toInt() else 0x40FFFFFF
         canvas.drawRoundRect(0f, 0f, w, h, h / 2, h / 2, paint)
-        paint.color = if (on) 0xFF2563D9.toInt() else 0xD9FFFFFF.toInt()
+        paint.color = if (on) accent else 0xD9FFFFFF.toInt()
         canvas.drawCircle(if (on) w - h / 2 else h / 2, h / 2, h / 2 * 0.72f, paint)
     }
 }
@@ -127,7 +128,7 @@ class MenuAdapter(private val c: Context, private val rows: List<MenuRow>, var c
         row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val value = TextView(c).apply {
             textSize = 14f
-            setTextColor(VALUE)
+            setTextColor(states(Look.color(c, R.attr.selText)))
             gravity = Gravity.END
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
@@ -144,12 +145,11 @@ class MenuAdapter(private val c: Context, private val rows: List<MenuRow>, var c
     }
 
     private companion object {
-        /** die Zeile im Fokus ist „selected“ (blaue Fläche) – dort alles weiß */
+        /** die Zeile im Fokus ist „selected“ (farbige Fläche) – dort alles weiß */
         fun states(normal: Int) = ColorStateList(
             arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf()), intArrayOf(0xFFFFFFFF.toInt(), normal),
         )
         val DIM = states(0xFFB4BFD0.toInt())
-        val VALUE = states(0xFF9CC4FF.toInt())
         val ICON = states(0xFFC9D8F0.toInt())
         val RED: ColorStateList = ColorStateList.valueOf(0xFFFF5A52.toInt())
     }

@@ -11,7 +11,6 @@ import android.widget.RadioGroup
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import de.myiptv.tv.R
 import de.myiptv.tv.data.M3uSource
@@ -31,9 +30,7 @@ import kotlinx.coroutines.launch
  * - Neues Profil: Eingabe erst nach „Profil hinzufügen“ (oder beim allerersten Start ohne Profile).
  * Zurück geht je einen Schritt zurück.
  */
-class LoginActivity : AppCompatActivity() {
-    override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(ScreenCompat.wrap(newBase))
-
+class LoginActivity : AppActivity() {
     companion object {
         const val EXTRA_EDIT = "edit"
         /** Ergebnis an die Startseite: aktives Profil gewechselt oder geändert → Playlist neu laden */

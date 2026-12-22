@@ -76,7 +76,7 @@
             android:layout_gravity="bottom"
             android:max="1000"
             android:progressBackgroundTint="#80000000"
-            android:progressTint="@color/accent"
+            android:progressTint="?attr/selSolid"
             android:visibility="gone" />
     </FrameLayout>
 

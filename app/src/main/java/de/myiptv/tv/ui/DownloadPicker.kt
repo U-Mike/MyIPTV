@@ -95,7 +95,7 @@ object DownloadPicker {
             showProblem(
                 a, "Speicherort nicht verfügbar",
                 "Der Download-Ordner ist nicht erreichbar:\n${Downloads.describe(a, dir)}\n\n" +
-                    "Ist die SD-Karte eingelegt? $notSaved",
+                    (if (Downloads.isInternal(dir)) "" else "Ist die SD-Karte bzw. der USB-Speicher eingesteckt? ") + notSaved,
             )
             return
         }

@@ -14,7 +14,6 @@ import android.text.style.ForegroundColorSpan
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
 import coil.load
@@ -49,9 +48,7 @@ import kotlin.time.Duration.Companion.seconds
  * Infoseite vor der Filmwiedergabe: Hintergrundbilder, Plakat, Inhaltsangabe, Besetzung und
  * die Wahl zwischen „Fortsetzen“ (an der zuletzt beendeten Stelle) und „Von vorn abspielen“.
  */
-class MovieInfoActivity : AppCompatActivity() {
-    override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(ScreenCompat.wrap(newBase))
-
+class MovieInfoActivity : AppActivity() {
     /** ▼ aus dem oberen Bereich in die Empfehlungen: immer auf den ersten Film ganz links */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (event.action == android.view.KeyEvent.ACTION_DOWN && event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN) {

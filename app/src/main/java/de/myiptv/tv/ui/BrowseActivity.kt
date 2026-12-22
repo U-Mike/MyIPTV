@@ -11,7 +11,6 @@ import android.widget.TextView
 import de.myiptv.tv.ui.GlassToast as Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.doOnNextLayout
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
@@ -52,9 +51,7 @@ import kotlin.time.Duration.Companion.milliseconds
  * Zweispaltige Übersicht: links Kategorien (bzw. Staffeln), rechts Sender/Filme/Serien/Episoden.
  * Der Modus kommt per Intent: LIVE, MOVIE, SERIES, FAV oder EPISODES.
  */
-class BrowseActivity : AppCompatActivity() {
-    override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(ScreenCompat.wrap(newBase))
-
+class BrowseActivity : AppActivity() {
     companion object {
         /** Sortierung nach Platz in Ranglisten (nur dort wählbar) */
         private const val SORT_RANK = 3

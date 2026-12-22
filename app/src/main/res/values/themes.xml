@@ -2,15 +2,31 @@
     <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
         <item name="android:windowBackground">@drawable/app_bg</item>
         <item name="alertDialogTheme">@style/GlassDialog</item>
-        <item name="colorPrimary">@color/accent</item>
-        <item name="colorAccent">@color/accent</item>
+        <!-- Vorgabe der wählbaren Farben (attrs.xml, ui/Look.kt) -->
+        <item name="selStart">#E64C9BFF</item>
+        <item name="selEnd">#D92563D9</item>
+        <item name="selSolid">#FF2F80ED</item>
+        <item name="selText">#FF9CC4FF</item>
+        <item name="bgPageStart">#FF0A1228</item>
+        <item name="bgPageCenter">#FF172654</item>
+        <item name="bgPageEnd">#FF451C5C</item>
+        <item name="bgMenuStart">#E01D2C5E</item>
+        <item name="bgMenuEnd">#E0311F52</item>
+        <item name="bgInfoStart">#A62A3558</item>
+        <item name="bgInfoEnd">#A6101A33</item>
+        <item name="bgToastStart">#D9243A66</item>
+        <item name="bgToastEnd">#CC0E1830</item>
+        <item name="bgPanelStart">#B31C2638</item>
+        <item name="bgPanelEnd">#99101826</item>
+        <item name="colorPrimary">?attr/selSolid</item>
+        <item name="colorAccent">?attr/selSolid</item>
         <item name="android:textColor">@color/text</item>
         <item name="android:textColorHint">@color/dim</item>
     </style>
     <!-- Menüs und Abfragen im Glas-Design -->
     <style name="GlassDialog" parent="ThemeOverlay.AppCompat.Dialog.Alert">
         <item name="android:windowBackground">@drawable/dialog_bg</item>
-        <item name="colorAccent">#8AB4F8</item>
+        <item name="colorAccent">?attr/selText</item>
         <item name="android:textColorPrimary">@color/text</item>
         <item name="android:textColorSecondary">#D0D6E0</item>
         <item name="android:listChoiceBackgroundIndicator">@drawable/item_bg</item>

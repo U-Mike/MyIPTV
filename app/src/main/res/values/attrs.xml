@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Farben, die in den Einstellungen gewählt werden können (ui/Look.kt); Vorgabe in themes.xml, Skala in farben.xml -->
+<resources>
+    <!-- Auswahl: Verlauf der Fläche im Fokus, deckende Farbe (Balken, Schalter), helle Fassung für Schrift -->
+    <attr name="selStart" format="color" />
+    <attr name="selEnd" format="color" />
+    <attr name="selSolid" format="color" />
+    <attr name="selText" format="color" />
+    <!-- Hintergrund: Seiten, Menüs, Infofelder über dem Bild, Meldungen, Felder im 3D-Modus -->
+    <attr name="bgPageStart" format="color" />
+    <attr name="bgPageCenter" format="color" />
+    <attr name="bgPageEnd" format="color" />
+    <attr name="bgMenuStart" format="color" />
+    <attr name="bgMenuEnd" format="color" />
+    <attr name="bgInfoStart" format="color" />
+    <attr name="bgInfoEnd" format="color" />
+    <attr name="bgToastStart" format="color" />
+    <attr name="bgToastEnd" format="color" />
+    <attr name="bgPanelStart" format="color" />
+    <attr name="bgPanelEnd" format="color" />
+</resources>

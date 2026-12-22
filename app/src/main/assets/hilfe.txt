@@ -8,7 +8,7 @@
 
 # Erste Schritte | home
 Die Kacheln der Startseite führen zu Live-TV, Filmen, Serien, Favoriten und Downloads. Das Zahnrad unten öffnet die Einstellungen, die Pfeile daneben laden die Playliste neu. Das geschieht auch von selbst, wenn sie älter als 6 Stunden ist.
-Die kleine Kachel mit der Temperatur öffnet das Wetter für Dresden mit Regenradar.
+Die kleine Kachel mit der Temperatur öffnet das Wetter für Dresden mit Regenradar. Die Kachel darunter öffnet den Musikdienst (Amazon Music oder Spotify).
 ## Überall gleich
 OK = Auswählen
 Zurück = Genau ein Schritt zurück
@@ -88,9 +88,12 @@ Andere Taste = Zurück zur Startseite
 ## Aufnahmen und Speicher
 [Aufnahmen teilen] Zeigt geplante und laufende Aufnahmen auf allen Geräten und legt fest, welches Gerät aufnimmt. Der GitHub-Schlüssel wird nur auf einem Gerät eingetragen.
 [NAS-Speicher] Speichert Downloads und Aufnahmen dieses Geräts auf dem Netzwerkspeicher.
-{nofire} [SD-Karte] Freier Platz im Download-Ordner.
+{nofire} [SD-Karte] Freier Platz auf der Karte. Steht nur auf Geräten, in denen eine Karte steckt oder schon einmal gesteckt hat.
 [Gerätespeicher] Freier Platz im Gerät.
 ## Darstellung
+[Farbe der Auswahl] Farbe von Kacheln, Zeilen und Knöpfen, die gerade ausgewählt sind. ◄ ► wählt den Farbton, ▲ ▼ die Helligkeit, darunter steht die Vorschau. „Standard“ stellt das Blau wieder her.
+[Hintergrundfarbe] Farbe der Seiten, Menüs, Infofelder und Meldungen, gleiche Bedienung. In der 3D-Ansicht bleiben die Flächen durchscheinend und werden nur eingefärbt.
+[Kacheln] Blendet die kleinen Kacheln YouTube, Prime Video, Wetter und Musik ein und aus. Hier wird auch der Musikdienst gewählt.
 [Jahreszeit] Das Bild von Dresden nach Datum und Schnee oder fest gewählt.
 [Ruheansicht] Nach welcher Zeit ohne Tastendruck sie beginnt.
 {nofire} [3D-Ansicht] Für die Videobrille. An der Brille den 3D-Modus einschalten (Side-by-Side, Mode-Taste lange drücken). Himmel, Mond, Wolken und Menüs liegen dann in verschiedenen Tiefen, der Mond erscheint als Kugel.

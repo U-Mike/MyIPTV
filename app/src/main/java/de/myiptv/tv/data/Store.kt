@@ -491,6 +491,26 @@ object Store {
         if (season == null) remove("bg_season") else putString("bg_season", season)
     }
 
+    /** hier steckte schon einmal eine SD-Karte (Downloads.sdCard); nicht in der Sicherung */
+    fun sdSeen(c: Context): Boolean = prefs(c).getBoolean("sd_seen", false)
+
+    fun setSdSeen(c: Context) = prefs(c).edit { putBoolean("sd_seen", true) }
+
+    /** gewähltes Feld der Farbskala (ui/Look.kt) für [kind], −1 = Vorgabe; nur dieses Gerät */
+    fun lookColor(c: Context, kind: String): Int = prefs(c).getInt("look_$kind", -1)
+
+    fun setLookColor(c: Context, kind: String, index: Int) = prefs(c).edit { putInt("look_$kind", index) }
+
+    /** kleine Kachel [tile] der Startseite zeigen; nur dieses Gerät, Vorgabe an */
+    fun tileShown(c: Context, tile: String): Boolean = prefs(c).getBoolean("tile_$tile", true)
+
+    fun setTileShown(c: Context, tile: String, on: Boolean) = prefs(c).edit { putBoolean("tile_$tile", on) }
+
+    /** Musikdienst der Musik-Kachel, null = noch nicht gewählt */
+    fun musicService(c: Context): String? = prefs(c).getString("music_service", null)
+
+    fun setMusicService(c: Context, id: String) = prefs(c).edit { putString("music_service", id) }
+
     /** Startseite in 3D für die Videobrille (Side-by-Side), nur dieses Gerät */
     fun stereo3d(c: Context): Boolean = prefs(c).getBoolean("stereo_3d", false)
 
@@ -622,7 +642,7 @@ object Store {
 
     /** Zugangsdaten sind mit einem Geräteschlüssel verschlüsselt und lassen sich nicht übertragen. */
     // sync_id: Gerätekennung für den Abgleich – zwei Geräte mit derselben würden sich gegenseitig ignorieren
-    private val NOT_EXPORTED = setOf("profiles", "active", "sync_id", ACCT_ADDED, ACCT_REMOVED)
+    private val NOT_EXPORTED = setOf("profiles", "active", "sync_id", "sd_seen", ACCT_ADDED, ACCT_REMOVED)
 
     fun exportJson(c: Context): String {
         val o = JSONObject()

@@ -18,7 +18,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.doOnLayout
 import androidx.lifecycle.lifecycleScope
 import de.myiptv.tv.R
@@ -53,9 +52,7 @@ import kotlin.math.tan
  * und Tiefstwerten. Quellen: Open-Meteo (Vorhersage), RainViewer (Radar), CARTO/OpenStreetMap (Karte) – alle frei
  * und ohne Konto; abgefragt wird nur der feste Ort Dresden. Zurück schließt die Seite.
  */
-class WeatherActivity : AppCompatActivity() {
-    override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(ScreenCompat.wrap(newBase))
-
+class WeatherActivity : AppActivity() {
     companion object {
         private const val LAT = 51.05
         private const val LON = 13.74

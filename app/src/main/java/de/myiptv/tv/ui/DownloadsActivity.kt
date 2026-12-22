@@ -12,7 +12,6 @@ import android.widget.ImageView
 import android.widget.TextView
 import de.myiptv.tv.ui.GlassToast as Toast
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -38,9 +37,7 @@ import kotlin.time.Duration.Companion.seconds
  * Laufende Downloads und fertig gespeicherte Dateien als Plakate über die ganze Breite. Das kleine Feld im
  * Bild zeigt bei laufenden Downloads den Fortschritt, bei fertigen Dateien die Größe.
  */
-class DownloadsActivity : AppCompatActivity() {
-    override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(ScreenCompat.wrap(newBase))
-
+class DownloadsActivity : AppActivity() {
     companion object {
         private const val COLUMNS = 5
         /** Folge einer Serie (ältere Downloads ohne gemerkte Art): „S01E02“, „S1 E2“ */
@@ -394,7 +391,7 @@ class DownloadsActivity : AppCompatActivity() {
         }
     }
 
-    /** oben rechts: freier Platz im Download-Ordner (SD-Karte), z. B. „SD-Karte: 245 GB frei von 256 GB“ */
+    /** oben rechts: freier Platz dort, wo der Download-Ordner liegt, z. B. „SD-Karte: 245 GB frei von 256 GB“ */
     @SuppressLint("UsableSpace") // reine Anzeige
     private fun updateStorage() {
         val view = findViewById<TextView>(R.id.storage)
@@ -411,8 +408,8 @@ class DownloadsActivity : AppCompatActivity() {
         val dir = path?.let { java.io.File(it) }
         view.text = when {
             dir == null -> ""
-            !dir.isDirectory -> "💾 SD-Karte nicht eingelegt"
-            else -> "💾 SD-Karte: " + android.text.format.Formatter.formatFileSize(this, dir.usableSpace) +
+            !dir.isDirectory -> "💾 ${Downloads.storageName(this, dir)} nicht erreichbar"
+            else -> "💾 ${Downloads.storageName(this, dir)}: " + android.text.format.Formatter.formatFileSize(this, dir.usableSpace) +
                 " frei von " + android.text.format.Formatter.formatFileSize(this, dir.totalSpace)
         }
     }
@@ -822,7 +819,7 @@ class DownloadsActivity : AppCompatActivity() {
             h.progress.visibility = if (f != null) View.VISIBLE else View.GONE
             if (f != null) h.progress.progress = (f * 1000).toInt().coerceIn(0, 1000)
             h.progress.progressTintList = android.content.res.ColorStateList.valueOf(
-                if (row.recording) RecDots.RED else androidx.core.content.ContextCompat.getColor(this@DownloadsActivity, R.color.accent),
+                if (row.recording) RecDots.RED else Look.color(this@DownloadsActivity, R.attr.selSolid),
             )
             h.imageRatio = 0f
             h.card = row.cat == CAT_REC
