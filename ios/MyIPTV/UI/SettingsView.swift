@@ -33,7 +33,7 @@ struct SettingsView: View {
             }
             Section {
                 LabeledContent("Gefundene Geräte", value: "\(sync.devices)")
-                LabeledContent("Letzter Abgleich", value: sync.lastSync?.formatted(date: .omitted, time: .shortened) ?? "–")
+                LabeledContent("Letzter Abgleich", value: sync.lastSync?.clock ?? "–")
                 Button("Jetzt abgleichen", systemImage: "arrow.triangle.2.circlepath") { sync.syncNow() }.disabled(sync.devices == 0)
             } header: { Text("Abgleich im Heimnetz") } footer: {
                 Text("Playlisten samt Zugangsdaten, Favoriten, Weiterschauen und ausgeblendete Kategorien werden mit den anderen MyIPTV-Geräten im selben WLAN abgeglichen. Eine hier gelöschte Playlist verschwindet auch dort.")

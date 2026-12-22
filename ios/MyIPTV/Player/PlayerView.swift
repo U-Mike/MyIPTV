@@ -49,7 +49,7 @@ struct PlayerView: View {
             Button("Aufnehmen lassen") { dismiss() }
             Button("Weiterschauen", role: .destructive) { m.ignoreRecording() }
         } message: { e in
-            Text("„\(e.device)“ nimmt um \(e.start.formatted(date: .omitted, time: .shortened)) „\(e.title)“ auf. Der Zugang erlaubt nur eine Verbindung – beim Weiterschauen wird die Aufnahme gestört. Ohne Antwort endet die Wiedergabe kurz vorher.")
+            Text("„\(e.device)“ nimmt um \(e.start.clock) „\(e.title)“ auf. Der Zugang erlaubt nur eine Verbindung – beim Weiterschauen wird die Aufnahme gestört. Ohne Antwort endet die Wiedergabe kurz vorher.")
         }
     }
 
@@ -82,7 +82,12 @@ struct PlayerView: View {
     private func orient(_ o: UIInterfaceOrientationMask) {
         guard UIDevice.current.userInterfaceIdiom == .phone,
               let s = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
-        s.requestGeometryUpdate(.iOS(interfaceOrientations: o == .landscape ? .landscapeRight : .portrait))
+        // während der Einblendung verwirft iOS die Drehung – deshalb danach
+        Task {
+            try? await Task.sleep(for: .seconds(o == .landscape ? 0.6 : 0.1))
+            s.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+            s.requestGeometryUpdate(.iOS(interfaceOrientations: o == .landscape ? .landscapeRight : .portrait)) { NSLog("MyIPTV Drehung: %@", $0.localizedDescription) }
+        }
     }
 
     private func failure(_ t: String) -> some View {
@@ -169,7 +174,7 @@ struct PlayerView: View {
                     HStack { Text(now.title).font(.title3.bold()).lineLimit(1); Spacer(); Text(now.timeText).monospacedDigit() }
                     ProgressView(value: now.progress).tint(Look.accent)
                     if let n = m.epg.first(where: { $0.start >= now.end }) {
-                        Text("Danach \(n.start.formatted(date: .omitted, time: .shortened)): \(n.title)").font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+                        Text("Danach \(n.start.clock): \(n.title)").font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
                     }
                 } else {
                     Label("Live", systemImage: "dot.radiowaves.left.and.right").font(.headline)

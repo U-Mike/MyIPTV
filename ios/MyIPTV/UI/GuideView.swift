@@ -108,7 +108,7 @@ struct GuideView: View {
                     Button { shown = Shown(entry: e, index: n) } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(e.title).font(.footnote.bold()).lineLimit(1)
-                            Text(e.start.formatted(date: .omitted, time: .shortened)).font(.caption2).monospacedDigit().foregroundStyle(.white.opacity(0.7))
+                            Text(e.start.clock).font(.caption2).monospacedDigit().foregroundStyle(.white.opacity(0.7))
                         }
                         .padding(.horizontal, 8).frame(width: max(4, w - 3), height: row, alignment: .leading).clipped()
                         .background(e.isNow ? Look.accent.opacity(0.4) : .white.opacity(0.09), in: .rect(cornerRadius: 8))

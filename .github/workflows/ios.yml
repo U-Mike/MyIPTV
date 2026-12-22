@@ -30,7 +30,7 @@ jobs:
           xcodebuild -version | tee "$RUNNER_TEMP/log/xcode.txt"
           cd ios
           xcodebuild -project MyIPTV.xcodeproj -scheme MyIPTV -configuration Debug -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/dd" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/build.log" 2>&1
+            -derivedDataPath "$RUNNER_TEMP/dd" ARCHS=arm64 CODE_SIGN_IDENTITY=- build > "$RUNNER_TEMP/build.log" 2>&1
       - name: Fürs Gerät bauen
         run: |
           cd ios

@@ -91,7 +91,7 @@ struct EpgEntry: Hashable, Identifiable, Sendable {
     var id: Date { start }
     var isNow: Bool { let n = Date(); return start <= n && n < end }
     var progress: Double { min(1, max(0, Date().timeIntervalSince(start) / max(1, end.timeIntervalSince(start)))) }
-    var timeText: String { start.formatted(date: .omitted, time: .shortened) + " – " + end.formatted(date: .omitted, time: .shortened) }
+    var timeText: String { start.clock + " – " + end.clock }
 }
 
 extension Array where Element == EpgEntry {
@@ -196,6 +196,11 @@ extension Dictionary where Key == String, Value == Any {
     }
     func dict(_ k: String) -> [String: Any]? { self[k] as? [String: Any] }
     func list(_ k: String) -> [[String: Any]] { (self[k] as? [Any])?.compactMap { $0 as? [String: Any] } ?? [] }
+}
+
+extension Date {
+    /// immer 24 Stunden, auch wenn das Gerät anders eingestellt ist
+    var clock: String { formatted(Date.FormatStyle(locale: Locale(identifier: "de_DE")).hour(.twoDigits(amPM: .omitted)).minute()) }
 }
 
 struct AppError: LocalizedError {

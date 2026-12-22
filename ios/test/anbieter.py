@@ -36,5 +36,13 @@ class H(BaseHTTPRequestHandler):
                     if k > 3: time.sleep(1)
             except OSError: pass
             self.close_connection = True; return
+        if u.path.startswith("/movie/"):
+            d = open("film.mp4", "rb").read(); r = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range", "")); a, e = (int(r[1]), int(r[2] or len(d) - 1)) if r else (0, len(d) - 1)
+            self.send_response(206 if r else 200); self.send_header("Content-Type", "video/mp4"); self.send_header("Accept-Ranges", "bytes"); self.send_header("Content-Length", str(e - a + 1))
+            if r: self.send_header("Content-Range", f"bytes {a}-{e}/{len(d)}")
+            self.end_headers()
+            try: self.wfile.write(d[a:e + 1])
+            except OSError: pass
+            return
         self.send_error(404)
 ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()

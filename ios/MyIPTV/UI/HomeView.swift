@@ -16,6 +16,7 @@ struct HomeView: View {
         case "movies": return [.browse(.movie)]
         case "series": return [.browse(.series)]
         case "guide": return [.guide]
+        case "downloads": return [.downloads]
         case "settings": return [.settings]
         case "detail": return [.detail(StreamItem(kind: .movie, id: "1", name: "Testfilm 1 - 2024", ext: "mp4", rating: "7.3"))]
         case "show": return [.detail(StreamItem(kind: .series, id: "1", name: "Testserie 1", folder: true))]
@@ -57,8 +58,11 @@ struct HomeView: View {
         .modifier(PlayerHost())
         #if DEBUG
         .task {
-            guard ProcessInfo.processInfo.environment["MYIPTV_PAGE"] == "play" else { return }
-            if let l = try? await store.source?.items(.live, categoryAll) { Launcher.shared.play(l, 0) }
+            let page = ProcessInfo.processInfo.environment["MYIPTV_PAGE"]
+            if page == "play", let l = try? await store.source?.items(.live, categoryAll) { Launcher.shared.play(l, 0) }
+            let film = StreamItem(kind: .movie, id: "1", name: "(DE) Testfilm 1 - 2024", ext: "mp4")
+            if page == "film" { Launcher.shared.play([film], 0) }
+            if page == "downloads" { Downloads.shared.start(); try? await Task.sleep(for: .seconds(1)); Downloads.shared.add(film, title: "Testfilm 1") }
         }
         #endif
     }
@@ -67,7 +71,7 @@ struct HomeView: View {
         TimelineView(.everyMinute) { t in
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(t.date.formatted(date: .omitted, time: .shortened)).font(.system(size: 52, weight: .medium)).monospacedDigit()
+                    Text(t.date.clock).font(.system(size: 52, weight: .medium)).monospacedDigit()
                     Text(t.date.formatted(.dateTime.weekday(.wide).day().month(.wide))).font(.title3)
                 }
                 .shadow(color: .black.opacity(0.5), radius: 4)
@@ -80,7 +84,7 @@ struct HomeView: View {
     }
 
     private var tiles: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: width == .regular ? 6 : 2), spacing: 14) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: width == .regular ? 6 : 3), spacing: 12) {
             tile("Live-TV", "tv", .browse(.live))
             tile("Filme", "film", .browse(.movie))
             tile("Serien", "rectangle.stack.badge.play", .browse(.series))
@@ -92,12 +96,12 @@ struct HomeView: View {
 
     private func tile(_ t: String, _ s: String, _ p: Page) -> some View {
         NavigationLink(value: p) {
-            VStack(spacing: 10) {
-                Image(systemName: s).font(.system(size: 30)).frame(height: 36)
-                Text(t).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
+            VStack(spacing: width == .regular ? 10 : 4) {
+                Image(systemName: s).font(.system(size: width == .regular ? 30 : 24)).frame(height: width == .regular ? 36 : 30)
+                Text(t).font(width == .regular ? .headline : .subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(.white)
-            .frame(maxWidth: .infinity).frame(height: width == .regular ? 130 : 92)
+            .frame(maxWidth: .infinity).frame(height: width == .regular ? 130 : 84)
             .background(.ultraThinMaterial, in: .rect(cornerRadius: 18))
             .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.22)))
         }

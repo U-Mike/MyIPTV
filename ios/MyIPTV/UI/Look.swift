@@ -115,7 +115,7 @@ final class Launcher: ObservableObject {
             defer { checking = false }
             if await RecShare.shared.refresh(maxAge: 20) {
                 if let e = await RecShare.shared.running(acct) {
-                    conflict = ("„\(e.device)“ nimmt gerade „\(e.title)“ auf (bis \(e.end.formatted(date: .omitted, time: .shortened))). Der Zugang erlaubt nur eine Verbindung: Schauen auf diesem Gerät stört die Aufnahme.", r)
+                    conflict = ("„\(e.device)“ nimmt gerade „\(e.title)“ auf (bis \(e.end.clock)). Der Zugang erlaubt nur eine Verbindung: Schauen auf diesem Gerät stört die Aufnahme.", r)
                     return
                 }
             } else if Date().timeIntervalSince(PlayerModel.lastClosed) > 60, Downloads.shared.list.allSatisfy({ $0.state != .running }),

@@ -5,6 +5,7 @@ APP="$1"; OUT="$2"; HERE="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$OUT"; cd "$OUT"
 which ffmpeg || brew install ffmpeg >/dev/null 2>&1
 ffmpeg -v error -y -f lavfi -i testsrc2=s=1280x720:r=25 -f lavfi -i sine=f=440:r=48000 -t 60 -c:v libx264 -preset ultrafast -b:v 1500k -pix_fmt yuv420p -g 25 -c:a aac -f mpegts probe.ts
+ffmpeg -v error -y -i probe.ts -c copy -movflags +faststart film.mp4
 python3 "$HERE/anbieter.py" 8099 & SRV=$!
 xcrun simctl list devices available > geraete.txt
 pick() { grep -E "$1" geraete.txt | tail -1 | grep -oE '[0-9A-F-]{36}'; }
@@ -20,12 +21,18 @@ for T in "iphone:iPhone 1[67] Pro \(" "ipad:iPad Pro 1[13]"; do
   }
   export SIMCTL_CHILD_MYIPTV_DEMO=http://127.0.0.1:8099
   shot home 12 A=1; shot live 8 A=1; shot movies 7 A=1; shot detail 7 A=1; shot show 7 A=1; shot guide 9 A=1; shot settings 6 A=1
-  shot play 14 A=1
+  shot film 5 A=1; sleep 25; shot home 8 A=1 _nach_film; shot downloads 9 A=1
+  shot play 5 A=1 _bedienung; shot play 14 A=1
   sleep 70; xcrun simctl io "$ID" screenshot --type=jpeg "${N}_play_nach_abriss.jpg"
   unset SIMCTL_CHILD_MYIPTV_DEMO; shot login 8 A=1
+  # Heimnetz-Abgleich: nachgebildetes Gerät meldet sich, die App muss Playlist und Listen übernehmen
+  python3 "$HERE/geraet.py" & DEV=$!; dns-sd -R MyIPTV-probe _myiptv._tcp local 8098 >/dev/null & REG=$!
+  shot abgleich 15 A=1
+  kill $DEV $REG
+  shot neustart_ohne_geraet 10 A=1
   kill $L; cp ~/Library/Logs/DiagnosticReports/MyIPTV*.ips . 2>/dev/null
   xcrun simctl shutdown "$ID"
 done
-kill $SRV; rm -f probe.ts
+kill $SRV; rm -f probe.ts film.mp4
 for f in *.jpg; do sips -Z 1100 "$f" >/dev/null; done
 ls -la

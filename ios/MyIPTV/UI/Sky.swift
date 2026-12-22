@@ -49,7 +49,7 @@ struct SkyView: View {
             let e = Self.elevation(t.date)
             let night = min(1, max(0, (3 - e) / 12))
             GeometryReader { g in
-                let h = max(g.size.width * 756 / 1344, g.size.height * 0.62)
+                let h = max(g.size.width * 756 / 1344, g.size.height * (g.size.width < g.size.height * 0.7 ? 0.76 : 0.62))
                 ZStack(alignment: .bottom) {
                     LinearGradient(colors: Self.colors(e), startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.72))
                     Canvas { c, s in
