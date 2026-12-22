@@ -104,6 +104,12 @@ Android-TV-IPTV-App (Xtream-API), Paket `de.myiptv.tv`, ein Modul `:app`. Kommun
 - SD-Karte (22.12.2026, Nutzer: Beamer hat keine): `Downloads.sdCard` (echter Wechselspeicher, kein USB); die Zeile in den Einstellungen steht nur mit Karte bzw. wenn das Gerät schon eine hatte (`sd_seen`, nicht in der Sicherung). Speichernamen immer über `Downloads.storageName`.
 - Emulator-Test bei GitHub (22.12.2026): Zweig `emulator-test` = Stand + `app/src/debug` (`TestSetup`: Profil und Einstellungen per am-Extras), `tools/emu.sh` (Tasten, Bildschirmfotos) und Workflow für Android 7.1 und 12; Ergebnis im Zweig `emulator-log`. Vor größeren Änderungen an Startseite/Design: main hineinmergen, pushen, Bilder ansehen. Erzeugt kein Update. Zweige löschen geht aus der Cloud-Sitzung nicht (403).
 
+## iOS-App (seit 23.12.2026, Zweig `ios`, Ordner `ios/`)
+- Eigene App in Swift/SwiftUI für iPhone und iPad (ab iOS 17, Xcode 16), Wiedergabe über VLCKit 3.6 (Swift-Paket `tylerjonesio/vlckit-spm`). Der Android-Build bleibt davon unberührt.
+- Der Workflow `ios.yml` läuft bei jedem Push auf den Zweig `ios`: baut für Simulator und Gerät, startet die App gegen `ios/test/anbieter.py` (nachgebildeter Anbieter) und `ios/test/geraet.py` (nachgebildetes Android-Gerät für den Abgleich); Ergebnis und Bildschirmfotos im Zweig `ios-log`. Veröffentlicht nichts, signiert nichts.
+- `Data/Sync.swift` spricht das Protokoll von `data/Sync.kt` (nur als Anfragender), `Data/RecShare.swift` liest die geteilte Aufnahmeliste, schreibt aber nie. Änderungen an Protokoll, Profil-Hash oder `StreamItem`-JSON immer auf BEIDEN Seiten machen.
+- Nicht enthalten: Launcher, Aufnehmen/Aufträge, Zurückspulen im Live-TV, NAS, Sport-Reiter, `PublicEpg`, Wetter, 3D.
+
 ## Regeln
 - UI-Stil: keine Schließen-Buttons, Zurück = GENAU ein Schritt zurück, Fokus auf dem Eintrag/der Taste, aus der man kam (Nutzerwunsch). Einstellungen: `showSettings(selected)` mit `MENU_*`, `backToSettings(entry)`; Code-Abfragen (`Pin.setup/verify` mit `onCancel`) und Ergebnisse führen zurück ins Code-/Sicherungsmenü; auch nach Profilwechsel (Startseite baut neu auf) öffnet das Einstellungsmenü auf „Profil“ (`EXTRA_SETTINGS`). Startseite dreht das Sync-Symbol in `onResume`, solange `PlaylistReload.running`.
 - Code-Eingabe (`Pin.prompt`): eigenes kompaktes Zahlenfeld (3×4 Glas-Tasten 64×44 dp, ⌫, Punkte ●○), KEINE System-Tastatur (Fire-TV-Tastatur bildschirmfüllend = zu groß, Nutzerwunsch); Zifferntasten der Fernbedienung gehen, Zurück löscht erst Ziffern, dann Abbruch.

@@ -200,7 +200,13 @@ extension Dictionary where Key == String, Value == Any {
 
 extension Date {
     /// immer 24 Stunden, auch wenn das Gerät anders eingestellt ist
-    var clock: String { formatted(Date.FormatStyle(locale: Locale(identifier: "de_DE")).hour(.twoDigits(amPM: .omitted)).minute()) }
+    var clock: String { Self.clockFormat.string(from: self) }
+    private static let clockFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "HH:mm"
+        return f
+    }()
 }
 
 struct AppError: LocalizedError {

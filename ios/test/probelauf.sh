@@ -21,7 +21,7 @@ for T in "iphone:iPhone 1[67] Pro \(" "ipad:iPad Pro 1[13]"; do
   }
   export SIMCTL_CHILD_MYIPTV_DEMO=http://127.0.0.1:8099
   shot home 12 A=1; shot live 8 A=1; shot movies 7 A=1; shot detail 7 A=1; shot show 7 A=1; shot guide 9 A=1; shot settings 6 A=1
-  shot film 5 A=1; sleep 25; shot home 8 A=1 _nach_film; shot downloads 9 A=1
+  for S in 2 3 4; do shot film $S A=1 _$S; done; shot film 5 A=1; sleep 25; shot home 8 A=1 _nach_film; shot downloads 9 A=1
   shot play 5 A=1 _bedienung; shot play 14 A=1
   sleep 70; xcrun simctl io "$ID" screenshot --type=jpeg "${N}_play_nach_abriss.jpg"
   unset SIMCTL_CHILD_MYIPTV_DEMO; shot login 8 A=1
