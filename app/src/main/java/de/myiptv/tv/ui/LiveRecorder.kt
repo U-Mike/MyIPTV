@@ -330,14 +330,16 @@ object LiveRecorder {
     /** kommt so lange nichts vom Sender, steht das bei der laufenden Aufnahme */
     private const val SILENT_MS = 20_000L
     private const val FILLER_NOTE = "Der Sender läuft gerade nicht: Der Anbieter schickt nur seinen Ersatzfilm. Der wird nicht aufgenommen."
+    private const val WRONG_NOTE = "Der Anbieter schickt gerade ein anderes Programm. Neuer Versuch, sonst Ausweichsender."
+    private const val DOUBT_NOTE = "Der Anbieter schickt den Sender anders als bisher, vielleicht ist es ein falsches Programm."
     private const val SILENT_NOTE = "Vom Sender kommt gerade nichts – neuer Versuch …"
 
     /** vor Ablauf dieser Zeit beendet und nichts gespeichert: war so gewollt, kein Fehler des Senders */
     private const val STOPPED_EARLY_MS = 60_000L
 
     // Ausweichsender (Nutzerwunsch 21.12.2026): Nur wenn vom gewählten Sender noch GAR nichts kam, geht es mit einem
-    // anderen weiter. Danach bleibt die Aufnahme bei dem Sender, der liefert – zwei verschiedene Streams in einer Datei
-    // könnte der Player nicht abspielen.
+    // anderen weiter. Danach bleibt die Aufnahme bei dem Sender, der liefert – außer er schickt plötzlich ein anderes
+    // Programm ([FeedWatch]).
     /** so lange wird der gewählte Sender mindestens versucht … */
     private const val FIRST_TRY_MS = 90_000L
 
@@ -380,7 +382,7 @@ object LiveRecorder {
         // Zeitstempel durchgehend machen und angeschnittene Pakete weglassen: Reißt die Verbindung zum Anbieter ab,
         // startet er den Stream oft neu – die Zeitstempel springen, und der Player zeigte dann eine falsche Länge
         // (20 Std.) und blieb beim Spulen hängen (Aufnahme vom 20.12.2026)
-        fun newFixer() = TsFix.Stream { pb, po, _, _ -> out.add(pb, po, TsFix.PACKET) }
+        fun newFixer() = TsFix.Stream({ pb, po, _, _ -> out.add(pb, po, TsFix.PACKET) }, true)
         var fixer = newFixer()
         var off = from
         var input: FileInputStream? = null
@@ -400,6 +402,28 @@ object LiveRecorder {
         var chosenError = ""
         /** so oft hintereinander selbst neu verbunden, ohne dass etwas kam */
         var reopened = 0
+        /** bis zu dieser Naht (Beginn einer neuen Verbindung) ist der Zwischenspeicher verarbeitet */
+        var joined = 0L
+        /** plötzlich ein anderes Programm unter derselben Adresse: neu verbinden, sonst Ausweichsender */
+        val feed = FeedWatch(r.alts.size, object : FeedWatch.Actions {
+            override fun reconnect() {
+                Log.i(TAG, "„${task.name}“: anderes Programm vom Sender, neu verbinden")
+                b.reconnect()
+            }
+
+            override fun switchTo(i: Int): Boolean {
+                source = if (i < 0) chosen else r.alts[i]
+                Log.i(TAG, "„${task.name}“: falsches Programm, weiter mit „${source.channel}“")
+                b = switchSource(r, source) ?: return false
+                runCatching { input?.close() }
+                input = null
+                inSeg = -1
+                off = 0L
+                joined = 0L
+                fixer.join(i >= 0)
+                return true
+            }
+        })
         /** bis zu dieser Stelle des Zwischenspeichers wird aufgenommen (festgelegt, sobald die Aufnahmezeit um ist) */
         var endOffset = Long.MAX_VALUE
         /** Rest bis dahin schreiben – danach aufgeben (NAS weiter nicht erreichbar) */
@@ -442,6 +466,12 @@ object LiveRecorder {
                         continue
                     }
                 }
+                if (endOffset == Long.MAX_VALUE && out.added > 0L) {
+                    if (!feed.tick(now, fixer.gate)) continue // inzwischen beendet
+                    if (feed.searching()) task.note = WRONG_NOTE
+                    else if (feed.doubtful()) task.note = DOUBT_NOTE
+                    else if (task.note == WRONG_NOTE || task.note == DOUBT_NOTE) task.note = ""
+                }
                 if (off >= endOffset) break
                 if (now > giveUpAt) {
                     error = "NAS nicht erreichbar"
@@ -452,15 +482,27 @@ object LiveRecorder {
                     out.waitRetry { r.stop || task.cancel }
                     continue
                 }
+                var join = false
                 val avail = synchronized(b.lock) {
                     if (b.closed) throw IOException("Zwischenspeicher geschlossen")
                     if (off < b.oldestOffset) off = b.oldestOffset
-                    val a = minOf(b.written, endOffset) - off
+                    val next = b.joinAfter(joined)
+                    if (next in 0..off) {
+                        joined = next
+                        join = true
+                        return@synchronized 1L
+                    }
+                    val a = minOf(b.written, endOffset, if (next < 0L) Long.MAX_VALUE else next) - off
                     if (a <= 0L) {
                         if (b.finished) return@synchronized -1L
                         b.lock.wait(500)
                     }
                     a
+                }
+                if (join) {
+                    fixer.join(false)
+                    feed.joined()
+                    continue
                 }
                 if (avail < 0L) {
                     // Der Zwischenspeicher hat aufgehört: Verbindung des Players war schon beendet, als die Aufnahme ihn
@@ -471,6 +513,9 @@ object LiveRecorder {
                     input = null
                     inSeg = -1
                     off = 0L
+                    joined = 0L
+                    fixer.join(false)
+                    feed.joined()
                     continue
                 }
                 if (avail <= 0L) {
@@ -503,7 +548,7 @@ object LiveRecorder {
                 task.done += n
                 b.recSeg = (off / seg).toInt()
                 // vom Ausweichsender kommt etwas: dabei bleibt es, und so steht es jetzt auch auf den anderen Geräten
-                if (r.sharedUrl != r.url && out.added > 0L) {
+                if (r.sharedUrl != r.url && out.added > 0L && !feed.searching()) {
                     r.sharedUrl = source.url
                     r.sharedChannel = source.channel
                     task.source = if (source.url == chosen.url) "" else source.channel

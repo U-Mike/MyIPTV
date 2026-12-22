@@ -965,6 +965,230 @@ public final class TsFix {
         }
     }
 
+    // ------------------------------------------------------------------ falsches Programm
+
+    /**
+     * Passt auf, ob nach einem Abriss (oder mittendrin) noch derselbe Sender kommt. In der Aufnahme vom 22.12.2026 schickte
+     * der Anbieter nach zweieinhalb Stunden Football unter derselben Adresse bis zum Ende Matratzenwerbung. Am Inhalt lässt
+     * sich das nicht erkennen, aber daran, dass Bild, Ton oder Stromnummern anders aufgebaut sind als bisher. Verdächtiges
+     * wird zurückgehalten, bis {@link FeedWatch} entschieden hat (neu verbinden, anderer Sender – oder doch nehmen).
+     */
+    static final class Gate implements Visitor {
+        /** so viel gilt als eingespielt, erst danach fällt ein Wechsel mitten in der Verbindung auf */
+        private static final long SETTLED = 20_000_000L;
+        private static final int PROBE = 2_000_000;
+        private static final int SUSPECT_MAX = 12_000_000;
+
+        private final Visitor out;
+        private final boolean on;
+        private final java.util.HashSet<Long> known = new java.util.HashSet<>();
+        private final long[] byPid = new long[8192];
+        private final java.util.HashSet<Long> section = new java.util.HashSet<>();
+        private long passed;
+        private long sincePassed;
+        private boolean checking;
+        private boolean foreign;
+        /** beim nächsten Beginn zählt der bisherige Aufbau nicht (Ausweichsender) */
+        private boolean other;
+        /** alles nehmen (nichts Besseres gefunden) */
+        private boolean all;
+        private boolean original = true;
+        private java.util.HashSet<Long> rejected = new java.util.HashSet<>();
+        private byte[] probe = new byte[0];
+        private int probeLen;
+        private byte[] suspect = new byte[0];
+        private int suspectLen;
+
+        Gate(Visitor out, boolean on) {
+            this.out = out;
+            this.on = on;
+        }
+
+        boolean foreign() {
+            return foreign;
+        }
+
+        /** seit dem letzten Beginn einer Verbindung kommt Brauchbares durch */
+        boolean passing() {
+            return !foreign && !checking && sincePassed > 0;
+        }
+
+        /** wieder derselbe Aufbau wie vor dem ersten Verdacht */
+        boolean original() {
+            return original;
+        }
+
+        /** hier beginnt eine neue Verbindung; {@code other}: von einem anderen Sender */
+        void section(boolean other) {
+            if (!on) return;
+            this.other = other;
+            foreign = false;
+            checking = passed > 0;
+            sincePassed = 0;
+            probeLen = 0;
+            section.clear();
+            java.util.Arrays.fill(byPid, 0);
+        }
+
+        /** nichts Besseres gefunden: Zurückgehaltenes und alles Weitere nehmen */
+        void acceptAll() throws IOException {
+            all = true;
+            if (foreign) {
+                foreign = false;
+                original = false;
+                release();
+            }
+        }
+
+        void watchAgain() {
+            all = false;
+        }
+
+        private void release() throws IOException {
+            int n = suspectLen;
+            suspectLen = 0;
+            for (int i = 0; i < n; i += PACKET) pass(suspect, i, 0);
+            suspect = new byte[0];
+        }
+
+        private void pass(byte[] b, int o, long pos) throws IOException {
+            passed += PACKET;
+            sincePassed += PACKET;
+            out.packet(b, o, pos);
+        }
+
+        /** Aufbau-Merkmal des Pakets: Bild- oder Tonformat bzw. Stromliste; 0 = keins */
+        private static long trait(byte[] b, int o) {
+            int p = pesAt(b, o);
+            if (p >= 0) {
+                long f = esFormat(b, p, o + PACKET);
+                // Stereo/Mehrkanal wechselt auch im laufenden Programm
+                return f == 0 || isVideo(f) ? f : f & ~0xFL;
+            }
+            if ((b[o + 1] & 0x40) == 0) return 0;
+            int pid = pid(b, o);
+            if (pid < 0x10 || pid == 0x1FFF) return 0;
+            int[] pcr = {-1};
+            int[][] s = Pids.streamsOf(b, o, pcr);
+            if (s == null) return 0;
+            long x = pcr[0];
+            for (int[] t : s) if (t[2] == 1) x = x * 8209 + t[0] * 31L + t[1];
+            return Long.MIN_VALUE | x;
+        }
+
+        private static boolean isVideo(long f) {
+            return f > 0 && (f >>> 32 == 0x1B || f >>> 32 == 0x24);
+        }
+
+        @Override
+        public void packet(byte[] b, int o, long pos) throws IOException {
+            if (!on) {
+                out.packet(b, o, pos);
+                return;
+            }
+            if (foreign) {
+                doubt(b, o);
+                return;
+            }
+            long t = trait(b, o);
+            if (checking) {
+                if (t != 0) section.add(t);
+                if (probeLen + PACKET > probe.length) probe = java.util.Arrays.copyOf(probe, Math.max(256 * 1024, probe.length * 2));
+                System.arraycopy(b, o, probe, probeLen, PACKET);
+                probeLen += PACKET;
+                if (probeLen >= PROBE || complete()) decide();
+                return;
+            }
+            if (t != 0 && !all) {
+                int pid = pid(b, o);
+                boolean changed = t > 0 && byPid[pid] != 0 && byPid[pid] != t && !known.contains(t);
+                if (changed && passed > SETTLED) {
+                    section.clear();
+                    section.add(t);
+                    reject();
+                    doubt(b, o);
+                    return;
+                }
+                if (t > 0) byPid[pid] = t;
+                known.add(t);
+            }
+            pass(b, o, pos);
+        }
+
+        private boolean complete() {
+            boolean v = false;
+            boolean a = false;
+            boolean l = false;
+            for (long t : section) {
+                if (t < 0) l = true;
+                else if (isVideo(t)) v = true;
+                else a = true;
+            }
+            return v && a && l;
+        }
+
+        /** Bild und Stromliste müssen bekannt sein, vom Ton wenigstens einer */
+        private boolean same() {
+            boolean sound = false;
+            boolean soundKnown = false;
+            for (long t : section) {
+                boolean k = known.contains(t);
+                if (t < 0 || isVideo(t)) {
+                    if (!k) return false;
+                } else {
+                    sound = true;
+                    soundKnown |= k;
+                }
+            }
+            return !sound || soundKnown;
+        }
+
+        private void decide() throws IOException {
+            checking = false;
+            boolean same = same();
+            // vom Ausweichsender kommt genau dasselbe wie das eben Abgelehnte: auch nicht nehmen
+            if (other ? section.equals(rejected) : !same && !all) {
+                reject();
+                for (int i = 0; i < probeLen; i += PACKET) doubt(probe, i);
+                probeLen = 0;
+                return;
+            }
+            if (other) {
+                known.clear();
+                known.addAll(section);
+            }
+            original = same || other;
+            if (all && !same) release();
+            suspectLen = 0;
+            suspect = new byte[0];
+            int n = probeLen;
+            probeLen = 0;
+            for (int i = 0; i < n; i += PACKET) pass(probe, i, 0);
+            probe = new byte[0];
+        }
+
+        private void reject() {
+            foreign = true;
+            rejected = new java.util.HashSet<>(section);
+        }
+
+        private void doubt(byte[] b, int o) {
+            if (other || suspectLen + PACKET > SUSPECT_MAX) return;
+            if (suspectLen + PACKET > suspect.length) {
+                suspect = java.util.Arrays.copyOf(suspect, Math.min(SUSPECT_MAX + PACKET, Math.max(512 * 1024, suspect.length * 2)));
+            }
+            System.arraycopy(b, o, suspect, suspectLen, PACKET);
+            suspectLen += PACKET;
+        }
+
+        /** Ende der Aufnahme: noch nicht Entschiedenes lieber behalten */
+        void finish() throws IOException {
+            if (!on) return;
+            if (checking && probeLen > 0) decide();
+            if (foreign) acceptAll();
+        }
+    }
+
     // ------------------------------------------------------------------ Aufnehmen
 
     /**
@@ -981,10 +1205,28 @@ public final class TsFix {
         private int n;
         private long base;
 
+        final Gate gate;
+
         public Stream(PacketSink out) {
+            this(out, false);
+        }
+
+        /** {@code guard}: auf ein falsches Programm achten ({@link Gate}, nur beim Aufnehmen) */
+        public Stream(PacketSink out, boolean guard) {
             timeline = new Timeline(out);
             pids = new Pids(timeline);
-            filler = new Filler(pids);
+            gate = new Gate(pids, guard);
+            filler = new Filler(gate);
+        }
+
+        /** ab hier kommen die Daten einer neuen Verbindung; {@code other}: von einem anderen Sender */
+        public void join(boolean other) throws IOException {
+            scan(buf, n, true, base, sync, filler);
+            base += n;
+            n = 0;
+            sync.synced = false;
+            filler.restart();
+            gate.section(other);
         }
 
         public void feed(byte[] b, int off, int len) throws IOException {
@@ -1007,6 +1249,7 @@ public final class TsFix {
             base += n;
             n = 0;
             filler.finish();
+            gate.finish();
             timeline.finish();
         }
 

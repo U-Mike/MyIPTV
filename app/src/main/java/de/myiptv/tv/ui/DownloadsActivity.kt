@@ -565,7 +565,7 @@ class DownloadsActivity : AppCompatActivity() {
             if (task.isRecording) {
                 // laufende Aufnahme: beenden? Aufgenommenes bleibt als Datei (gescheiterte stehen in MissedRecordings)
                 if (task.state != Downloads.State.RUNNING) return
-                val note = (if (task.source.isBlank()) "" else "Vom gewählten Sender kam nichts, aufgenommen wird von „${task.source}“.\n\n") +
+                val note = (if (task.source.isBlank()) "" else "Vom gewählten Sender kam nichts oder ein falsches Programm, aufgenommen wird von „${task.source}“.\n\n") +
                     if (task.note.isBlank()) "" else "⚠ ${task.note}\n\n"
                 AlertDialog.Builder(this)
                     .setTitle(row.title)
@@ -659,7 +659,7 @@ class DownloadsActivity : AppCompatActivity() {
         val lines = ArrayList<String>()
         if (show != channel) lines += "Sender: $channel"
         if (show.isNotEmpty()) lines += "Sendung: $show"
-        info?.source?.takeIf { it.isNotBlank() }?.let { lines += "Aufgenommen von: $it – vom gewählten Sender kam nichts" }
+        info?.source?.takeIf { it.isNotBlank() }?.let { lines += "Aufgenommen von: $it – vom gewählten Sender kam nichts oder ein falsches Programm" }
         if (start > 0) {
             val end = info?.end?.takeIf { it > start }
             lines += "Sendezeit: " + day.format(java.util.Date(start)) + ", " + LiveRecorder.timeText(start) +

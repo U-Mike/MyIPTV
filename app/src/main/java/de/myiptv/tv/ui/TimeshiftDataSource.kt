@@ -408,6 +408,13 @@ class TimeshiftBuffer(private val upstream: DataSource, val url: String, parent:
     /** Ankunftszeit des ältesten noch vorhandenen Bytes */
     fun oldestTime(): Long = synchronized(lock) { timeAt(oldestOffset) }
 
+    /** Verbindung trennen, [pump] baut sie neu auf (der Anbieter schickt ein falsches Programm, [FeedWatch]) */
+    fun reconnect() {
+        stalled = true
+        waitingSince = 0L
+        runCatching { upstream.close() }
+    }
+
     /** Verbindung steht noch bzw. wird weiter versucht */
     fun alive(): Boolean = synchronized(lock) { !finished && !closed }
 
