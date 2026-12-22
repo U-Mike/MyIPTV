@@ -19,7 +19,8 @@ import androidx.appcompat.app.AlertDialog
 import de.myiptv.tv.R
 
 /**
- * Farbskala für die Fernbedienung: ◄ ► Farbton, ▲ ▼ Helligkeit, darunter sofort die Vorschau; OK übernimmt.
+ * Farbskala für die Fernbedienung: ◄ ► Farbton, ▲ ▼ Helligkeit, darunter sofort die Vorschau; OK springt auf
+ * „Übernehmen“ (Nutzerwunsch), erst dort gilt die Farbe.
  * [current] = gewähltes Feld (−1 = Vorgabe), [onPick] bekommt das neue (−1 = „Standard“), [onBack] = Zurück.
  */
 fun Activity.colorPicker(
@@ -38,7 +39,11 @@ fun Activity.colorPicker(
     })
     val sample = LookPreview(this, Look.preview(this, kind, current))
     // Vorgabe: die Marke steht auf dem Feld, das ihr am nächsten kommt
-    val start = if (current >= 0) current else if (kind == Look.Kind.SELECTION) Look.COLUMNS + 21 else 4 * Look.COLUMNS + 23
+    val start = if (current >= 0) current else when (kind) {
+        Look.Kind.SELECTION -> Look.COLUMNS + 21
+        Look.Kind.BACKGROUND -> 4 * Look.COLUMNS + 23
+        Look.Kind.FRAME -> Look.COLUMNS - 1
+    }
     val field = ColorField(this, Look.scale(this, kind), start) { sample.look = Look.preview(this, kind, it) }
     box.addView(field, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(140)).apply { topMargin = px(10) })
     box.addView(sample, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(92)).apply { topMargin = px(12) })
@@ -49,10 +54,7 @@ fun Activity.colorPicker(
         .setNeutralButton("Standard") { _, _ -> onPick(-1) }
         .setOnCancelListener { onBack() }
         .show3d()
-    field.setOnClickListener {
-        dialog.dismiss()
-        onPick(field.index)
-    }
+    field.setOnClickListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.requestFocus() }
     if (!Stereo.enabled(this)) dialog.window?.setLayout(px(640), ViewGroup.LayoutParams.WRAP_CONTENT)
     field.requestFocus()
     return dialog
@@ -151,18 +153,18 @@ private class LookPreview(c: Context, look: Context) : View(c) {
         val w = width.toFloat()
         val h = height.toFloat()
         fun c(attr: Int) = Look.color(look, attr)
-        box(canvas, dp, dp, w - dp, h - dp, 12f, c(R.attr.bgPageCenter), c(R.attr.bgPageEnd), 0x59FFFFFF)
+        box(canvas, dp, dp, w - dp, h - dp, 12f, c(R.attr.bgPageCenter), c(R.attr.bgPageEnd), c(R.attr.edgeSoft))
         val t = 12 * dp
         val b = h - t
         val tile = b - t
         // Kacheln: links ausgewählt, daneben normal
-        box(canvas, t, t, t + tile, b, 11f, c(R.attr.selStart), c(R.attr.selEnd), 0xF2FFFFFF.toInt())
+        box(canvas, t, t, t + tile, b, 11f, c(R.attr.selStart), c(R.attr.selEnd), c(R.attr.edgeFocus))
         text(canvas, "Filme", t + 16 * dp, h / 2 + 5 * dp, 14f, Color.WHITE)
         val x = t + tile + 12 * dp
-        box(canvas, x, t, x + tile, b, 11f, 0x38FFFFFF, 0x14FFFFFF, 0x73FFFFFF)
+        box(canvas, x, t, x + tile, b, 11f, 0x38FFFFFF, 0x14FFFFFF, c(R.attr.edgeStrong))
         text(canvas, "Serien", x + 14 * dp, h / 2 + 5 * dp, 14f, Color.WHITE)
         val i = x + tile + 12 * dp
-        box(canvas, i, t, w - t, b, 11f, c(R.attr.bgInfoStart), c(R.attr.bgInfoEnd), 0x66FFFFFF)
+        box(canvas, i, t, w - t, b, 11f, c(R.attr.bgInfoStart), c(R.attr.bgInfoEnd), c(R.attr.edgeSoft))
         text(canvas, "Infofeld", i + 14 * dp, t + 22 * dp, 14f, Color.WHITE, bold = true)
         text(canvas, "20:15 – 22:00", i + 14 * dp, t + 40 * dp, 12f, c(R.attr.selText))
         // Fortschritt

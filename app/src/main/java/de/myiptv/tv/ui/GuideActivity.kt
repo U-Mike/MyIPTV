@@ -1833,7 +1833,7 @@ class GuideActivity : AppActivity() {
         private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 2 * density
-            color = Color.WHITE
+            color = Look.color(ctx, R.attr.edgeFocus)
         }
         private val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE

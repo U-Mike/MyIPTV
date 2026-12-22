@@ -89,7 +89,7 @@ class HelpActivity : AppActivity() {
     private lateinit var frame: FrameLayout
 
     private fun focusFrame() = GradientDrawable().apply {
-        setStroke(px(2), 0xE6FFFFFF.toInt())
+        setStroke(px(2), Look.color(this@HelpActivity, R.attr.edgeFocus))
         cornerRadius = px(17).toFloat()
     }
 

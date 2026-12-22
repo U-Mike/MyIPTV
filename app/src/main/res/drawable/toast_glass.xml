@@ -4,7 +4,7 @@
     <item>
         <shape>
             <gradient android:angle="315" android:endColor="?attr/bgToastEnd" android:startColor="?attr/bgToastStart" />
-            <stroke android:width="1.5dp" android:color="#80FFFFFF" />
+            <stroke android:width="1.5dp" android:color="?attr/edgeStrong" />
             <corners android:radius="18dp" />
         </shape>
     </item>
