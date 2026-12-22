@@ -10,6 +10,7 @@ class TestSetup : Activity() {
         if (Store.activeProfile(this) == null) { Store.saveProfile(this, p); Store.setActive(this, p) }
         Store.setLookColor(this, "SELECTION", intent.getIntExtra("sel", -1))
         Store.setLookColor(this, "BACKGROUND", intent.getIntExtra("back", -1))
+        Store.setLookColor(this, "FRAME", intent.getIntExtra("edge", -1))
         Store.setStereo3d(this, intent.getBooleanExtra("stereo", false))
         for (t in listOf("youtube", "prime", "weather", "music")) Store.setTileShown(this, t, !(intent.getStringExtra("hide") ?: "").contains(t))
         getSharedPreferences("idle", 0).edit().putLong("delay", 0).commit()
