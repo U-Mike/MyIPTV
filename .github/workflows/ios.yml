@@ -1,0 +1,55 @@
+# Baut die iOS-App (Ordner ios/) und probiert sie im iPhone- und iPad-Simulator aus.
+# Ergebnis im Branch "ios-log" (status.txt, build.log, Bildschirmfotos). Veröffentlicht nichts.
+name: iOS
+
+on:
+  push:
+    branches: [ios]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios
+  cancel-in-progress: true
+
+jobs:
+  bauen:
+    runs-on: macos-15
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Für den Simulator bauen
+        run: |
+          mkdir -p "$RUNNER_TEMP/log"
+          xcodebuild -version | tee "$RUNNER_TEMP/log/xcode.txt"
+          cd ios
+          xcodebuild -project MyIPTV.xcodeproj -scheme MyIPTV -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/build.log" 2>&1
+      - name: Fürs Gerät bauen
+        run: |
+          cd ios
+          xcodebuild -project MyIPTV.xcodeproj -scheme MyIPTV -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build >> "$RUNNER_TEMP/build.log" 2>&1
+      - name: Probelauf
+        run: bash ios/test/probelauf.sh "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/MyIPTV.app" "$RUNNER_TEMP/log" > "$RUNNER_TEMP/probe.log" 2>&1
+      - name: Protokoll sichern
+        if: always()
+        env:
+          STATUS: ${{ job.status }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/log"
+          grep -E "error:|warning:.*\.swift|\*\* BUILD" "$RUNNER_TEMP/build.log" | sort -u | head -200 > fehler.txt || true
+          tail -c 200000 "$RUNNER_TEMP/build.log" > build.log
+          cp "$RUNNER_TEMP/probe.log" . 2>/dev/null || true
+          echo "$STATUS · Lauf ${GITHUB_RUN_NUMBER} · ${GITHUB_SHA}" > status.txt
+          git init -q -b ios-log
+          git add -A
+          git -c user.name="ci" -c user.email="ci@users.noreply.github.com" commit -q -m "Lauf ${GITHUB_RUN_NUMBER}: $STATUS"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ios-log

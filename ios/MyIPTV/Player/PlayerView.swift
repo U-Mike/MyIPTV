@@ -1,0 +1,197 @@
+import SwiftUI
+
+private struct Surface: UIViewRepresentable {
+    let view: UIView
+    func makeUIView(context: Context) -> UIView { view }
+    func updateUIView(_ v: UIView, context: Context) {}
+}
+
+struct PlayerView: View {
+    @StateObject private var m: PlayerModel
+    @ObservedObject private var store = Store.shared
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @State private var controls = true
+    @State private var hide: Task<Void, Never>?
+    @State private var drag: Double?
+    @State private var flash: String?
+
+    init(_ r: PlayRequest) { _m = StateObject(wrappedValue: PlayerModel(r)) }
+
+    var body: some View {
+        GeometryReader { g in
+            ZStack {
+                Color.black
+                Surface(view: m.surface)
+                HStack(spacing: 0) {
+                    side(-10)
+                    side(10)
+                }
+                if m.loading { ProgressView().controlSize(.large).tint(.white).allowsHitTesting(false) }
+                if let n = m.notice { Text(n).padding(10).background(.black.opacity(0.6), in: .capsule).offset(y: 60).allowsHitTesting(false) }
+                if let flash { Text(flash).font(.title2.bold()).padding(14).background(.black.opacity(0.5), in: .capsule).allowsHitTesting(false) }
+                if let p = m.problem { failure(p) } else if controls { overlay }
+            }
+            .onChange(of: g.size) { m.applyFit() }
+        }
+        .ignoresSafeArea()
+        .foregroundStyle(.white)
+        .statusBarHidden(!controls)
+        .persistentSystemOverlays(controls ? .automatic : .hidden)
+        .onAppear { orient(.landscape); m.open(); arm() }
+        .onDisappear { m.close(); orient(.all) }
+        .onChange(of: m.finished) { if m.finished { dismiss() } }
+        .onChange(of: phase) {
+            if phase == .background { m.background() }
+            if phase == .active { m.foreground() }
+        }
+        .alert("Aufnahme beginnt gleich", isPresented: Binding(get: { m.recordingSoon != nil }, set: { _ in }), presenting: m.recordingSoon) { _ in
+            Button("Aufnehmen lassen") { dismiss() }
+            Button("Weiterschauen", role: .destructive) { m.ignoreRecording() }
+        } message: { e in
+            Text("„\(e.device)“ nimmt um \(e.start.formatted(date: .omitted, time: .shortened)) „\(e.title)“ auf. Der Zugang erlaubt nur eine Verbindung – beim Weiterschauen wird die Aufnahme gestört. Ohne Antwort endet die Wiedergabe kurz vorher.")
+        }
+    }
+
+    private func side(_ s: Double) -> some View {
+        Color.clear.contentShape(.rect)
+            .onTapGesture(count: 2) {
+                if m.isLive { m.toggle() } else { m.skip(s); show(s > 0 ? "+10 s" : "−10 s") }
+            }
+            .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { controls.toggle() }; arm() }
+            .gesture(DragGesture(minimumDistance: 60).onEnded { v in
+                if v.translation.height > 120, abs(v.translation.width) < 100 { dismiss() }
+                else if m.isLive, abs(v.translation.width) > 120, abs(v.translation.height) < 80 { m.step(v.translation.width < 0 ? 1 : -1); controls = true; arm() }
+            })
+    }
+
+    private func show(_ t: String) {
+        flash = t
+        Task { try? await Task.sleep(for: .seconds(0.7)); if flash == t { flash = nil } }
+    }
+
+    private func arm() {
+        hide?.cancel()
+        guard controls else { return }
+        hide = Task {
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled, m.playing, drag == nil { withAnimation(.easeIn(duration: 0.3)) { controls = false } }
+        }
+    }
+
+    private func orient(_ o: UIInterfaceOrientationMask) {
+        guard UIDevice.current.userInterfaceIdiom == .phone,
+              let s = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        s.requestGeometryUpdate(.iOS(interfaceOrientations: o == .landscape ? .landscapeRight : .portrait))
+    }
+
+    private func failure(_ t: String) -> some View {
+        VStack(spacing: 18) {
+            Image(systemName: "exclamationmark.triangle").font(.largeTitle)
+            Text(t).multilineTextAlignment(.center).frame(maxWidth: 420)
+            HStack {
+                Button("Zurück") { dismiss() }.buttonStyle(.bordered)
+                Button("Erneut versuchen") { m.retry() }.buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(30).background(.black.opacity(0.7), in: .rect(cornerRadius: 20))
+    }
+
+    private var overlay: some View {
+        VStack(spacing: 0) {
+            top
+            Spacer()
+            HStack(spacing: 44) {
+                if m.hasQueue { big("backward.end.fill", "Vorheriger", m.hasPrevious) { m.step(-1) } }
+                if !m.isLive { big("gobackward.10", "10 Sekunden zurück", true) { m.skip(-10) } }
+                Button { m.toggle(); arm() } label: {
+                    Image(systemName: m.playing ? "pause.fill" : "play.fill").font(.system(size: 46)).frame(width: 64, height: 64)
+                }
+                .accessibilityLabel(m.playing ? "Anhalten" : "Abspielen")
+                if !m.isLive { big("goforward.30", "30 Sekunden vor", true) { m.skip(30) } }
+                if m.hasQueue { big("forward.end.fill", "Nächster", m.hasNext) { m.step(1) } }
+            }
+            .opacity(m.loading ? 0.35 : 1)
+            Spacer()
+            bottom
+        }
+        .padding(.horizontal, 28).padding(.vertical, 20)
+        .safeAreaPadding(.all)
+        .background {
+            LinearGradient(stops: [.init(color: .black.opacity(0.7), location: 0), .init(color: .clear, location: 0.35),
+                                   .init(color: .clear, location: 0.6), .init(color: .black.opacity(0.8), location: 1)],
+                           startPoint: .top, endPoint: .bottom).allowsHitTesting(false)
+        }
+        .transition(.opacity)
+    }
+
+    private func big(_ s: String, _ label: String, _ on: Bool, _ f: @escaping () -> Void) -> some View {
+        Button { f(); arm() } label: { Image(systemName: s).font(.system(size: 28)).frame(width: 48, height: 48) }
+            .disabled(!on).opacity(on ? 1 : 0.3).accessibilityLabel(label)
+    }
+
+    private var top: some View {
+        HStack(spacing: 18) {
+            Button { dismiss() } label: { Image(systemName: "chevron.down").font(.title2.bold()).frame(width: 44, height: 44) }.accessibilityLabel("Schließen")
+            Text(m.item.displayName).font(.headline).lineLimit(1)
+            Spacer()
+            if !m.isFile {
+                Button { store.toggleFavorite(m.item) } label: { Image(systemName: store.isFavorite(m.item) ? "star.fill" : "star").font(.title3).frame(width: 44, height: 44) }
+                    .accessibilityLabel("Favorit")
+            }
+            Menu {
+                if m.audio.count > 1 {
+                    Picker("Tonspur", selection: Binding(get: { m.audioID }, set: { id in m.audio.first { $0.id == id }.map(m.setAudio) })) {
+                        ForEach(m.audio) { Text($0.name).tag($0.id) }
+                    }.pickerStyle(.menu)
+                }
+                if !m.subtitles.isEmpty {
+                    Picker("Untertitel", selection: Binding(get: { m.subtitleID }, set: { m.setSubtitle($0) })) {
+                        Text("Aus").tag(Int32(-1))
+                        ForEach(m.subtitles) { Text($0.name).tag($0.id) }
+                    }.pickerStyle(.menu)
+                }
+                Picker("Bildformat", selection: $m.fit) { ForEach(PlayerModel.Fit.allCases, id: \.self) { Text($0.rawValue) } }.pickerStyle(.menu)
+                if !m.isLive {
+                    Picker("Tempo", selection: $m.rate) {
+                        ForEach([Float(0.75), 1, 1.25, 1.5, 2], id: \.self) { Text("\($0.formatted())×").tag($0) }
+                    }.pickerStyle(.menu)
+                }
+            } label: { Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44) }
+                .accessibilityLabel("Optionen")
+        }
+    }
+
+    @ViewBuilder private var bottom: some View {
+        if m.isLive {
+            VStack(alignment: .leading, spacing: 6) {
+                if let now = m.epg.first(where: \.isNow) {
+                    HStack { Text(now.title).font(.title3.bold()).lineLimit(1); Spacer(); Text(now.timeText).monospacedDigit() }
+                    ProgressView(value: now.progress).tint(Look.accent)
+                    if let n = m.epg.first(where: { $0.start >= now.end }) {
+                        Text("Danach \(n.start.formatted(date: .omitted, time: .shortened)): \(n.title)").font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+                    }
+                } else {
+                    Label("Live", systemImage: "dot.radiowaves.left.and.right").font(.headline)
+                }
+            }
+        } else {
+            VStack(spacing: 4) {
+                Slider(value: Binding(get: { drag ?? m.position }, set: { drag = $0 }), in: 0...max(1, m.duration)) { editing in
+                    if !editing, let d = drag { m.seek(to: d); drag = nil; arm() }
+                }
+                .tint(Look.accent).disabled(m.duration <= 0).accessibilityLabel("Position")
+                HStack {
+                    Text(clock(drag ?? m.position)); Spacer()
+                    Text(m.duration > 0 ? "−" + clock(m.duration - (drag ?? m.position)) : "")
+                }
+                .font(.caption).monospacedDigit()
+            }
+        }
+    }
+}
+
+func clock(_ s: Double) -> String {
+    let t = max(0, Int(s))
+    return t >= 3600 ? String(format: "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60) : String(format: "%d:%02d", t / 60, t % 60)
+}
