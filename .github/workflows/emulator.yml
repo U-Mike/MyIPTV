@@ -1,0 +1,30 @@
+name: Emulator
+on: {push: {branches: [emulator-test]}}
+permissions: {contents: write}
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 21}
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Bauen
+        run: |
+          mkdir -p shots; set -o pipefail; chmod +x gradlew
+          ./gradlew --no-daemon --console=plain assembleDebug 2>&1 | tee shots/build.log
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        continue-on-error: true
+        with: {api-level: 25, target: google_apis, arch: x86, profile: tv_1080p, disable-animations: false, script: bash tools/emu.sh 25}
+      - uses: reactivecircus/android-emulator-runner@v2
+        continue-on-error: true
+        with: {api-level: 31, target: google_apis, arch: x86_64, profile: tv_1080p, disable-animations: false, script: bash tools/emu.sh 31}
+      - if: always()
+        env: {T: "${{ github.token }}"}
+        run: |
+          cd shots; git init -q -b emulator-log; git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Lauf ${{ github.run_number }}"
+          git push -qf "https://x-access-token:$T@github.com/${{ github.repository }}.git" emulator-log
