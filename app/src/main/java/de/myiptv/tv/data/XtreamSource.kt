@@ -171,6 +171,21 @@ class XtreamSource(private val p: Profile, private val cacheDir: File? = null) :
         }
     }
 
+    override suspend fun otherAddresses(item: StreamItem): List<String> = withContext(Dispatchers.IO) {
+        if (item.kind != Kind.MOVIE || item.folder || item.url.isNotEmpty()) return@withContext emptyList()
+        // die Liste auf dem Gerät kann älter sein: Endung und Nummer frisch erfragen
+        val data = try {
+            JSONObject(api("get_vod_info", "&vod_id=" + enc(item.id))).optJSONObject("movie_data")
+        } catch (_: Exception) {
+            null
+        }
+        val id = data?.let { str(it, "stream_id") }?.takeIf { it.isNotBlank() } ?: item.id
+        val fresh = data?.let { str(it, "container_extension") }?.takeIf { it.isNotBlank() }
+        val known = streamUrl(item)
+        (listOfNotNull(fresh) + listOf("mkv", "mp4", "avi", "ts")).map { streamUrl(item.copy(id = id, ext = it)) }
+            .distinct().filter { it != known }
+    }
+
     override suspend fun categories(kind: Kind): List<Category> = withContext(Dispatchers.IO) {
         cached<List<Category>>("cat_$kind") {
             val action = when (kind) {

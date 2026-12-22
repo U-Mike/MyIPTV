@@ -25,6 +25,8 @@
     <string name="player_live_refused">Server lehnt ab (HTTP %1$d) – neuer Versuch …</string>
     <string name="player_live_filler">Vom Anbieter kommt gerade nur ein Ersatzbild.\nSobald der Sender läuft, geht es von selbst weiter.</string>
     <string name="player_live_contested">Die Verbindung wird immer wieder getrennt.\nVielleicht läuft über deinen Zugang gerade ein anderes Gerät.\n\nOK = noch einmal versuchen</string>
+    <string name="player_inspect">Der Film lässt sich nicht öffnen.\nEs wird geprüft, was der Anbieter schickt …</string>
+    <string name="player_no_video">„%1$s“ lässt sich nicht abspielen.\n%2$s</string>
     <string name="player_failed">Wiedergabe nicht möglich\n%1$s\n(%2$s)</string>
     <string name="info_poster">Filmplakat</string>
     <string name="info_cast">Auf Fernseher abspielen</string>

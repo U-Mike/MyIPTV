@@ -67,6 +67,8 @@ object AviAudioFix {
             val e = list[i]
             val impl = e.underlyingImplementation
             if (impl is AviExtractor) Ac3AviExtractor(e)
+            // MP4 mit unbekannter Kennung trotzdem lesen
+            else if (impl is androidx.media3.extractor.mp4.Mp4Extractor) StreamKind.AnyMp4(e)
             else if (file && impl is androidx.media3.extractor.ts.TsExtractor) TsSwitch.extractor(parsers, transcoding)
             else e
         }

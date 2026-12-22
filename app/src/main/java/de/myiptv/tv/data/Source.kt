@@ -44,6 +44,12 @@ interface Source {
      */
     fun streamUrl(item: StreamItem, alt: Boolean = false): String = if (alt) "" else item.url
 
+    /**
+     * Adressen, unter denen der Film auch stehen könnte, wenn unter der bekannten keine Videodatei kommt: Endung frisch
+     * beim Anbieter erfragt, danach die übrigen üblichen. Ohne die bekannte Adresse.
+     */
+    suspend fun otherAddresses(item: StreamItem): List<String> = emptyList()
+
     /** Ablaufdatum des Zugangs in ms (nur Xtream); 0 = unbegrenzt, null = unbekannt. */
     suspend fun expiry(): Long? = null
 

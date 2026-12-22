@@ -104,6 +104,8 @@ Andere Taste = Zurück zur Startseite
 ## Kein Bild, Server lehnt ab
 Meist nutzt gerade ein anderes Gerät den Zugang. Dort beenden, dann hier OK drücken.
 Die Gültigkeit der Playliste steht auf der Startseite unten links.
+## Ein Film startet nicht
+Schickt der Anbieter keine lesbare Videodatei, sucht MyIPTV sie unter anderen Adressen und nennt sonst den Grund. Gibt es den Film noch einmal, wird die andere Fassung angeboten.
 ## Kein Programm bei einem Sender
 Der Anbieter liefert nicht für jeden Sender Daten. Für viele deutsche Sender springt ein öffentlicher Programmführer ein.
 ## NAS nicht erreichbar

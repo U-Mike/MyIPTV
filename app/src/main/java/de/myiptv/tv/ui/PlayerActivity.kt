@@ -121,6 +121,9 @@ class PlayerActivity : AppCompatActivity() {
 
         /** Ende des letzten Streams (elapsedRealtime), prozessweit – auch die Größen-Abfrage der Infoseite setzt ihn */
         @Volatile var lastStreamClosed = 0L
+
+        /** Filme, die nur unter einer anderen Adresse laufen als in der Liste steht ([inspectFilm]), bis zum App-Ende */
+        private val workingUrl = java.util.concurrent.ConcurrentHashMap<String, String>()
         private const val NEXT_EPISODE_SECS = 10
         private val SUB_SIZES = floatArrayOf(0.045f, 0.0533f, 0.07f)
         private val SUB_SIZE_NAMES = arrayOf("Klein", "Normal", "Groß")
@@ -442,6 +445,7 @@ class PlayerActivity : AppCompatActivity() {
     /** Adresse erst jetzt aus dem Profil bauen – in Listen und Favoriten steht kein Passwort. */
     private fun urlOf(item: StreamItem, alt: Boolean = false): String {
         if (item.url.isNotEmpty()) return if (alt) "" else item.url
+        if (!alt && item.kind == Kind.MOVIE) workingUrl[item.favKey]?.let { return it }
         return source?.streamUrl(item, alt) ?: ""
     }
 
@@ -654,6 +658,7 @@ class PlayerActivity : AppCompatActivity() {
         if (LiveRecorder.host === recHost) LiveRecorder.host = null
         savePosition()
         hideNextEpisode()
+        inspectJob?.cancel()
         handler.removeCallbacksAndMessages(null)
         okHeld = false
         pendingStart = null
@@ -722,6 +727,7 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
         hideNextEpisode()
+        inspectJob?.cancel()
         if (i != index && items.getOrNull(index)?.kind == Kind.LIVE) previousIndex = index
         index = i
         PlayerQueue.index = i
@@ -965,6 +971,13 @@ class PlayerActivity : AppCompatActivity() {
             start(urlOf(current), resumeAt)
             return
         }
+        // was ankommt, ist kein Video, das der Player kennt: Neuversuche helfen nicht, erst nachsehen, was es ist
+        if (!isLive && error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED &&
+            urlOf(current).startsWith("http")
+        ) {
+            inspectFilm(current)
+            return
+        }
         // ab jetzt steht hier die Meldung zum Neuversuch
         liveWatch.reset()
         // lief der Sender schon? Dann zuerst dieselbe Adresse noch einmal, nicht die Ausweich-Adresse
@@ -993,6 +1006,136 @@ class PlayerActivity : AppCompatActivity() {
         val delay = if (isLive) (if (retries == 1) 500L else 2500L)
             else VOD_RETRY_DELAYS[(retries - 1).coerceIn(0, VOD_RETRY_DELAYS.size - 1)]
         handler.postDelayed(retryRunnable, delay)
+    }
+
+    private var inspectJob: Job? = null
+    private val inspectedOnce = HashSet<String>()
+
+    /** Anfang dessen, was unter [url] kommt */
+    private class Probe(val kind: StreamKind?, val http: Int, val type: String, val size: Long, val head: ByteArray)
+
+    private fun probe(url: String): Probe {
+        val c = try {
+            Http.open(url, mapOf("Range" to "bytes=0-65535"), timeoutMs = 15_000)
+        } catch (e: de.myiptv.tv.data.HttpStatusException) {
+            return Probe(null, e.code, "", -1L, ByteArray(0))
+        }
+        try {
+            val buf = ByteArray(65_536)
+            var n = 0
+            c.inputStream.use { s ->
+                while (n < buf.size) {
+                    val r = s.read(buf, n, buf.size - n)
+                    if (r < 0) break
+                    n += r
+                }
+            }
+            val size = c.getHeaderField("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
+                ?: c.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
+            return Probe(StreamKind.of(buf, n), c.responseCode, c.contentType.orEmpty(), size, buf.copyOf(n))
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /**
+     * Der Player erkennt den Film nicht (22.12.2026, „Spaziergang nach Syrakus“): nachsehen, was der Anbieter wirklich
+     * schickt, die übrigen möglichen Adressen durchgehen (es läuft immer nur eine Verbindung) und die erste nehmen,
+     * unter der ein Video kommt. Sonst verständlich sagen, woran es liegt, und eine andere Fassung anbieten. Das
+     * Ergebnis geht ohne Adresse und Zugangsdaten als Prüfbericht nach MyIPTV-Daten.
+     */
+    private fun inspectFilm(item: StreamItem) {
+        val first = urlOf(item)
+        player?.stop()
+        lastStreamClosed = SystemClock.elapsedRealtime()
+        progress.visibility = View.VISIBLE
+        errorView.text = getString(R.string.player_inspect)
+        errorView.visibility = View.VISIBLE
+        inspectJob?.cancel()
+        inspectJob = lifecycleScope.launch {
+            val src = source
+            val report = StringBuilder("Film: ${item.name}\nNummer ${item.id}, Endung „${item.ext}“\n")
+            var original: Probe? = null
+            var found: String? = null
+            // unter einer Ersatzadresse schon einmal gescheitert: nicht im Kreis suchen
+            val others = if (workingUrl.remove(item.favKey) != null) emptyList() else src?.otherAddresses(item).orEmpty()
+            for (url in listOf(first) + others) {
+                delay(START_GAP_MS)
+                val p = withContext(Dispatchers.IO) { runCatching { probe(url) }.getOrNull() }
+                lastStreamClosed = SystemClock.elapsedRealtime()
+                val ext = url.substringAfterLast('.').take(4)
+                report.append(".$ext: ").append(describe(p)).append('\n')
+                Log.i(TAG, "Film geprüft (.$ext): ${describe(p)}")
+                if (url == first) original = p
+                if (p?.kind?.video == true) {
+                    // auch unter der bekannten Adresse kommt jetzt ein Video: einmal neu versuchen (vorhin kam vielleicht
+                    // nur eine Absage, z. B. weil der Zugang belegt war); scheitert es wieder, liegt es am Inhalt
+                    if (url != first || inspectedOnce.add(item.favKey)) found = url
+                    break
+                }
+            }
+            if (found != null) report.append(if (found == first) "→ jetzt kommt ein Video, neuer Versuch\n" else "→ weiter mit der anderen Adresse\n")
+            val text = report.toString()
+            Thread { runCatching { RecShare.putReport(applicationContext, "film-" + item.id, text) } }.start()
+            if (isFinishing || player == null || current !== item) return@launch
+            if (found != null) {
+                if (found != first) workingUrl[item.favKey] = found
+                errorView.visibility = View.GONE
+                start(found, Store.position(this@PlayerActivity, profile, item))
+                return@launch
+            }
+            showFinalError(getString(R.string.player_no_video, item.displayName, reason(original)))
+            offerOtherVersion(item)
+        }
+    }
+
+    /** für Protokoll und Prüfbericht: nur Art und Größe, nie Adresse oder Seiteninhalt */
+    private fun describe(p: Probe?): String = when {
+        p == null -> "keine Antwort"
+        p.kind == null -> "HTTP ${p.http}"
+        else -> "${p.kind.name}, HTTP ${p.http}, „${p.type.take(60)}“, ${p.size} Byte" +
+            if (p.kind.name == StreamKind.TEXT) "" else ", Anfang " + p.head.take(32).joinToString(" ") { "%02x".format(it) }
+    }
+
+    private fun reason(p: Probe?): String = when {
+        p == null -> "Der Anbieter antwortet gerade nicht."
+        p.kind == null -> "Der Anbieter lehnt den Film ab (HTTP ${p.http})."
+        p.kind.video -> "Die Datei (${p.kind.name}) ist beschädigt oder anders aufgebaut als üblich."
+        p.kind.name == StreamKind.TEXT -> "Der Anbieter schickt statt des Films nur eine Textseite, die Datei fehlt dort wohl."
+        p.kind.name == StreamKind.EMPTY -> "Beim Anbieter liegt nur eine leere Datei."
+        p.kind.name == StreamKind.ZEROS -> "Die Datei beim Anbieter ist beschädigt."
+        p.kind.name == StreamKind.UNKNOWN -> "Was der Anbieter schickt, ist kein bekanntes Videoformat."
+        else -> "Die Datei hat ein Format, das der Player nicht lesen kann: ${p.kind.name}."
+    }
+
+    /** derselbe Film noch einmal in der Liste (andere Kategorie, 4K …)? Dann anbieten */
+    private suspend fun offerOtherVersion(item: StreamItem) {
+        val src = source ?: return
+        val all = try {
+            src.items(Kind.MOVIE, de.myiptv.tv.data.CATEGORY_ALL)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+        val hidden = profile?.let { Store.hiddenCategories(this, it, Kind.MOVIE) }.orEmpty()
+        val list = withContext(Dispatchers.Default) {
+            val title = MovieInfoActivity.matchTitle(item.name)
+            all.filter {
+                it.id != item.id && !it.adult && it.group !in hidden && MovieInfoActivity.matchTitle(it.name) == title &&
+                    (it.releaseYear == 0 || item.releaseYear == 0 || it.releaseYear == item.releaseYear)
+            }.distinctBy { it.id }.take(5)
+        }
+        if (list.isEmpty() || isFinishing || player == null || current !== item) return
+        AlertDialog.Builder(this)
+            .setTitle("Andere Fassung abspielen?")
+            .glassItems(list.map { "▶  " + it.name }.toTypedArray()) { _, which ->
+                items = listOf(list[which])
+                PlayerQueue.items = items
+                index = 0
+                play(0)
+            }
+            .show3d()
     }
 
     private fun retryNow() {
