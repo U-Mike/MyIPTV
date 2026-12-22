@@ -818,9 +818,9 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             // Brühlsche Terrasse
             lamp(174, 530, LAMP_HIGH), lamp(298, 530, LAMP_HIGH), lamp(361, 531, LAMP_HIGH),
             lamp(394, 530, LAMP_HIGH),
-            // Straße unter der Frauenkirche (die 4. bei x 620 ist im Bild ein unbeleuchteter, höherer Mast;
-            // das Licht sitzt wie bei den ersten drei rund 14 Bildpunkte über der Straße, Nutzerwunsch)
-            lamp(298, 572, LAMP_LOW), lamp(373, 569, LAMP_LOW), lamp(483, 562, LAMP_LOW), lamp(620, 558, LAMP_MAST),
+            // Straße unter der Frauenkirche (die 4. bei x 619 ist im Bild ein unbeleuchteter, höherer Mast;
+            // das Licht sitzt wie bei den ersten drei rund 16 Bildpunkte über der Straße, Nutzerwunsch)
+            lamp(298, 572, LAMP_LOW), lamp(373, 569, LAMP_LOW), lamp(483, 562, LAMP_LOW), lamp(619, 556, LAMP_MAST),
             // Anleger, Torbogen, Treppe und Brückenkopf
             // Torbogen-Licht klein und gedämpft wie die Brückenlampen (Nutzerwunsch)
             lamp(744, 554, LAMP_LOW), lamp(843, 550, LAMP_BRIDGE),
