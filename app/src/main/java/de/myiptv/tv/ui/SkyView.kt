@@ -808,7 +808,6 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         const val BACK_FADE_S = 3f // Überblendung des Himmelsbilds bei jeder Neuberechnung
 
         /** Kantenlänge der Mondoberfläche in Bildpunkten */
-        const val MOON_TEX = 256
 
         /** Wolkenvorlagen: Anzahl und Größe */
         // Laternen in den Dresden-Bildern (alle 1344×756, gleicher Ausschnitt): x, y als Anteil, Art.
@@ -1125,166 +1124,36 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private var moonY = 0f
     private var moonR = 0f
     private var moonAlpha = 1f
-    /** Richtung zur Sonne am Mond (rechts, oben, zum Betrachter), siehe [moonLight] */
-    private var moonLightNow = floatArrayOf(1f, 0f, 0f)
+    /** Richtung zur Sonne am Mond (rechts, oben, zum Betrachter) und Drehung der Scheibe, siehe [moonLight] */
+    private var moonLightNow = floatArrayOf(1f, 0f, 0f, 0f)
 
     /** in klaren Nächten strahlt der Mond voll, hinter Dunst etwas matter */
     private var moonBright = 1f
-    private var moonTex: Bitmap? = null
+    private var moonTex: IntArray? = null
+    private var moonTexSize = 0
     private var fogShader: Shader? = null
     private var fogHeight = 0
     private val moonPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     /**
-     * Mondoberfläche einmal vorberechnet: helles Hochland, die dunklen „Meere“ an ihren echten Stellen
-     * (Mare Imbrium, Serenitatis, Tranquillitatis, Crisium, Fecunditatis, Nectaris, Nubium, Humorum,
-     * Oceanus Procellarum), helle Strahlenkrater (Tycho, Copernicus, Kepler), viele kleine Krater und eine
-     * Randverdunklung wie beim echten Mond.
+     * Mondoberfläche: echte Aufnahme des Vollmonds (NASA/GSFC/Arizona State University, Lunar Reconnaissance Orbiter,
+     * gemeinfrei; `drawable-nodpi/moon.jpg`, Scheibe füllt das Bild, Norden oben) in der Größe [s] – schrittweise
+     * halbiert, sonst flimmert sie auf der kleinen Scheibe (Nutzerwunsch 22.12.2026, vorher gezeichnet).
      */
-    private fun moonTexture(): Bitmap {
-        moonTex?.let { return it }
-        val s = MOON_TEX
-        val bmp = createBitmap(s, s)
-        val c = Canvas(bmp)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        val half = s / 2f
-        val clip = Path().apply { addCircle(half, half, half, Path.Direction.CW) }
-        c.clipPath(clip)
-        // Hochland: hell, leicht warm
-        p.shader = RadialGradient(half * 0.85f, half * 0.85f, half * 1.2f, 0xFFF1EEE6.toInt(), 0xFFD6D2C6.toInt(), Shader.TileMode.CLAMP)
-        c.drawCircle(half, half, half, p)
-        p.shader = null
-        // unregelmäßige Fleckung der Oberfläche (mehrere Lagen Rauschen) – so wirkt sie nicht glatt
-        val noise = valueNoise(s, 17)
+    private fun moonTexture(s: Int): IntArray? {
+        moonTex?.let { if (moonTexSize == s) return it }
+        val opts = BitmapFactory.Options().apply {
+            inScaled = false
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        var bmp = BitmapFactory.decodeResource(resources, R.drawable.moon, opts) ?: return null
+        while (bmp.width >= 2 * s) bmp = bmp.scale(bmp.width / 2, bmp.height / 2)
+        if (bmp.width != s) bmp = bmp.scale(s, s)
         val px = IntArray(s * s)
         bmp.getPixels(px, 0, s, 0, 0, s, s)
-        for (i in px.indices) {
-            val f = 0.86f + 0.22f * noise[i]
-            val col = px[i]
-            px[i] = Color.argb(
-                Color.alpha(col), (Color.red(col) * f).toInt().coerceIn(0, 255),
-                (Color.green(col) * f).toInt().coerceIn(0, 255), (Color.blue(col) * f * 0.98f).toInt().coerceIn(0, 255),
-            )
-        }
-        bmp.setPixels(px, 0, s, 0, 0, s, s)
-        // Meere: x, y (–1..1), Radius – grob nach der echten Mondkarte (Norden oben)
-        val maria = floatArrayOf(
-            -0.32f, -0.38f, 0.30f, // Mare Imbrium
-            0.18f, -0.33f, 0.18f, // Mare Serenitatis
-            0.30f, -0.02f, 0.22f, // Mare Tranquillitatis
-            0.66f, -0.22f, 0.12f, // Mare Crisium
-            0.55f, 0.24f, 0.15f, // Mare Fecunditatis
-            0.30f, 0.36f, 0.10f, // Mare Nectaris
-            -0.20f, 0.42f, 0.17f, // Mare Nubium
-            -0.46f, 0.40f, 0.10f, // Mare Humorum
-            -0.60f, 0.00f, 0.34f, // Oceanus Procellarum
-            -0.05f, -0.10f, 0.12f, // Mare Vaporum / Sinus Medii
-            0.02f, -0.62f, 0.14f, // Mare Frigoris
-        )
-        // jedes Meer aus mehreren versetzten Flecken – ergibt unregelmäßige, ausgefranste Umrisse
-        val mr0 = Random(29)
-        for (k in maria.indices step 3) {
-            val mx = half + maria[k] * half
-            val my = half + maria[k + 1] * half
-            val mr = maria[k + 2] * half
-            repeat(5) { n ->
-                val ox = if (n == 0) 0f else (mr0.nextFloat() - 0.5f) * mr * 0.9f
-                val oy = if (n == 0) 0f else (mr0.nextFloat() - 0.5f) * mr * 0.9f
-                val rr = mr * (if (n == 0) 1f else 0.45f + mr0.nextFloat() * 0.4f)
-                p.shader = RadialGradient(
-                    mx + ox, my + oy, rr, intArrayOf(0x8C7A766E.toInt(), 0x60827E75, 0x00827E75),
-                    floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP,
-                )
-                c.drawCircle(mx + ox, my + oy, rr, p)
-            }
-        }
-        p.shader = null
-        // kleine Krater: weich verlaufender dunkler Boden, daneben ein heller Hauch (Licht von der Seite)
-        val r = Random(13)
-        repeat(70) {
-            val cx = r.nextFloat() * s
-            val cy = r.nextFloat() * s
-            val cr = 1.5f + r.nextFloat() * 5f
-            p.shader = RadialGradient(cx, cy, cr * 1.4f, intArrayOf(0x1C000000, 0x0A000000, 0x00000000), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
-            c.drawCircle(cx, cy, cr * 1.4f, p)
-            val hx = cx - cr * 0.35f
-            val hy = cy - cr * 0.35f
-            p.shader = RadialGradient(hx, hy, cr, intArrayOf(0x16FFFFFF, 0x00FFFFFF), null, Shader.TileMode.CLAMP)
-            c.drawCircle(hx, hy, cr, p)
-        }
-        p.shader = null
-        // helle Strahlenkrater
-        for ((kx, ky, kr) in listOf(Triple(-0.12f, 0.72f, 6f), Triple(-0.30f, 0.06f, 5f), Triple(-0.50f, 0.08f, 3.5f))) {
-            val cx = half + kx * half
-            val cy = half + ky * half
-            p.shader = RadialGradient(cx, cy, kr * 4f, intArrayOf(0x40FFFFFF, 0x00FFFFFF), null, Shader.TileMode.CLAMP)
-            c.drawCircle(cx, cy, kr * 4f, p)
-            p.shader = RadialGradient(cx, cy, kr, intArrayOf(0x99FFFFFF.toInt(), 0x00FFFFFF), null, Shader.TileMode.CLAMP)
-            c.drawCircle(cx, cy, kr, p)
-            p.shader = null
-        }
-        // alles leicht weichzeichnen – aus der Ferne wirkt die Mondoberfläche nie scharfkantig
-        softenTexture(bmp)
-        moonTex = bmp
-        return bmp
-    }
-
-    /** Zweimal 3×3-Weichzeichnen (Farbe und Deckkraft) */
-    private fun softenTexture(bmp: Bitmap) {
-        val w = bmp.width
-        val h = bmp.height
-        var src = IntArray(w * h)
-        bmp.getPixels(src, 0, w, 0, 0, w, h)
-        repeat(2) {
-            val dst = IntArray(w * h)
-            for (y in 0 until h) for (x in 0 until w) {
-                var a = 0
-                var rr = 0
-                var gg = 0
-                var bb = 0
-                var n = 0
-                for (dy in -1..1) for (dx in -1..1) {
-                    val xx = x + dx
-                    val yy = y + dy
-                    if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue
-                    val col = src[yy * w + xx]
-                    a += Color.alpha(col); rr += Color.red(col); gg += Color.green(col); bb += Color.blue(col); n++
-                }
-                dst[y * w + x] = Color.argb(a / n, rr / n, gg / n, bb / n)
-            }
-            src = dst
-        }
-        bmp.setPixels(src, 0, w, 0, 0, w, h)
-    }
-
-    /** Glattes Rauschen 0..1 (drei Lagen) für die Mondoberfläche */
-    private fun valueNoise(s: Int, seed: Int): FloatArray {
-        val out = FloatArray(s * s)
-        val r = Random(seed)
-        var amp = 0.55f
-        var total = 0f
-        for (cells in intArrayOf(6, 14, 34)) {
-            val g = FloatArray((cells + 1) * (cells + 1)) { r.nextFloat() }
-            for (y in 0 until s) for (x in 0 until s) {
-                val fx = x.toFloat() / s * cells
-                val fy = y.toFloat() / s * cells
-                val ix = fx.toInt()
-                val iy = fy.toInt()
-                val tx = fx - ix
-                val ty = fy - iy
-                val sx = tx * tx * (3 - 2 * tx)
-                val sy = ty * ty * (3 - 2 * ty)
-                val a = g[iy * (cells + 1) + ix]
-                val b = g[iy * (cells + 1) + ix + 1]
-                val c = g[(iy + 1) * (cells + 1) + ix]
-                val d = g[(iy + 1) * (cells + 1) + ix + 1]
-                out[y * s + x] += amp * (a + (b - a) * sx + (c - a + (a - b - c + d) * sx) * sy)
-            }
-            total += amp
-            amp *= 0.55f
-        }
-        for (i in out.indices) out[i] /= total
-        return out
+        moonTex = px
+        moonTexSize = s
+        return px
     }
 
     private var moonLit: Bitmap? = null
@@ -1294,6 +1163,8 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
      * Richtung zur Sonne, wie man sie von Dresden aus am Mond sieht: x = rechts, y = oben (zum Zenit),
      * z = zum Betrachter. Aus dem echten Stand von Sonne ([solar]) und Mond ([lunar]) – so stimmen
      * Fülle UND Neigung der Lichtseite (zunehmender Abendmond im Winter z. B. von rechts unten).
+     * Viertens: um so viel (Bogenmaß, nach rechts) ist Norden am Mond gegen „oben“ gedreht – beim Aufgang liegt er
+     * nach links, beim Untergang nach rechts, die dunklen Flecken drehen sich also mit.
      */
     private fun moonLight(ms: Long): FloatArray {
         fun vec(altDeg: Double, azDeg: Double): DoubleArray {
@@ -1312,7 +1183,10 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         // „rechts“ = Blickrichtung × oben
         val r = doubleArrayOf(m[1] * u[2] - m[2] * u[1], m[2] * u[0] - m[0] * u[2], m[0] * u[1] - m[1] * u[0])
         fun dot(a: DoubleArray, b: DoubleArray) = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-        return floatArrayOf(dot(s, r).toFloat(), dot(s, u).toFloat(), (-dot(s, m)).toFloat())
+        val phi = Math.toRadians(DRESDEN_LAT)
+        val pole = doubleArrayOf(0.0, cos(phi), sin(phi))
+        val turn = atan2(dot(pole, r), dot(pole, u))
+        return floatArrayOf(dot(s, r).toFloat(), dot(s, u).toFloat(), (-dot(s, m)).toFloat(), turn.toFloat())
     }
 
     /**
@@ -1348,16 +1222,15 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
      * ([light] aus [moonLight]). Die Schattengrenze ist dadurch weich, die Seite zur Sonne hin am hellsten;
      * die Nachtseite bleibt durchsichtig (der Himmel scheint durch).
      */
-    private fun litMoon(light: FloatArray): Bitmap {
+    private fun litMoon(light: FloatArray, s: Int): Bitmap? {
         val cached = moonLit
         val prev = moonLitDir
-        if (cached != null && prev != null &&
-            abs(prev[0] - light[0]) + abs(prev[1] - light[1]) + abs(prev[2] - light[2]) < 0.004f
+        if (cached != null && cached.width == s && prev != null &&
+            abs(prev[0] - light[0]) + abs(prev[1] - light[1]) + abs(prev[2] - light[2]) + abs(prev[3] - light[3]) < 0.004f
         ) return cached
-        val tex = moonTexture()
-        val s = MOON_TEX
-        val src = IntArray(s * s)
-        tex.getPixels(src, 0, s, 0, 0, s, s)
+        val src = moonTexture(s) ?: return null
+        val sinT = sin(light[3])
+        val cosT = cos(light[3])
         val lx = light[0]
         val ly = light[1]
         val lz = light[2]
@@ -1378,13 +1251,29 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             // etwas heller zur Sonne hin, Rand der Scheibe weich ausblenden
             val shade = 0.82f + 0.18f * d.coerceIn(0f, 1f)
             val edge = ((1f - kotlin.math.sqrt(rr)) * half / 1.2f).coerceIn(0f, 1f)
-            val col = src[y * s + x]
+            // Stelle in der Aufnahme (Norden oben), zwischen vier Bildpunkten gemittelt
+            val tx = ((nx * cosT + ny * sinT) * half + half - 0.5f).coerceIn(0f, s - 1.001f)
+            val ty = ((ny * cosT - nx * sinT) * half + half - 0.5f).coerceIn(0f, s - 1.001f)
+            val i = ty.toInt() * s + tx.toInt()
+            val fx = tx - tx.toInt()
+            val fy = ty - ty.toInt()
+            val w1 = fx * (1 - fy)
+            val w2 = (1 - fx) * fy
+            val w3 = fx * fy
+            val w0 = 1f - w1 - w2 - w3
+            val a = src[i]
+            val b = src[i + 1]
+            val c = src[i + s]
+            val e = src[i + s + 1]
+            val red = Color.red(a) * w0 + Color.red(b) * w1 + Color.red(c) * w2 + Color.red(e) * w3
+            val green = Color.green(a) * w0 + Color.green(b) * w1 + Color.green(c) * w2 + Color.green(e) * w3
+            val blue = Color.blue(a) * w0 + Color.blue(b) * w1 + Color.blue(c) * w2 + Color.blue(e) * w3
             out[y * s + x] = Color.argb(
-                (255 * light * edge).toInt(), (Color.red(col) * shade).toInt().coerceIn(0, 255),
-                (Color.green(col) * shade).toInt().coerceIn(0, 255), (Color.blue(col) * shade).toInt().coerceIn(0, 255),
+                (255 * light * edge).toInt(), (red * shade).toInt().coerceIn(0, 255),
+                (green * shade).toInt().coerceIn(0, 255), (blue * shade).toInt().coerceIn(0, 255),
             )
         }
-        val bmp = cached ?: createBitmap(s, s)
+        val bmp = cached?.takeIf { it.width == s } ?: createBitmap(s, s)
         bmp.setPixels(out, 0, s, 0, 0, s, s)
         moonLit = bmp
         moonLitDir = light.copyOf()
@@ -1395,7 +1284,8 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private fun drawMoon(canvas: Canvas) {
         if (moonR <= 0f || moonAlpha <= 0.02f) return
         // nur der beleuchtete Teil mit weicher Schattengrenze – die dunkle Seite bleibt unsichtbar
-        val tex = litMoon(moonLightNow)
+        // doppelt so groß wie auf dem Bildschirm gerechnet: beim Verkleinern werden je vier Punkte gemittelt
+        val tex = litMoon(moonLightNow, (moonR * 4f).toInt().coerceIn(48, 512)) ?: return
         dst.set(moonX - moonR, moonY - moonR, moonX + moonR, moonY + moonR)
         moonPaint.alpha = (255 * moonAlpha * moonBright).toInt()
         canvas.drawBitmap(tex, null, dst, moonPaint)
