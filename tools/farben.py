@@ -32,6 +32,12 @@ def color(hue, sat, target, alpha=0xFF):
     return f"#{alpha:02X}{r:02X}{g:02X}{b:02X}"
 
 
+def pastel(hue, colored):
+    """helle Fassung für Schrift auf dunklem Grund (wie das bisherige Hellblau)"""
+    r, g, b = (round(c * 255) for c in colorsys.hls_to_rgb(hue, .8, .95 if colored else 0))
+    return f"#FF{r:02X}{g:02X}{b:02X}"
+
+
 def cells(rows):
     for t in rows:
         for h in range(HUES):
@@ -46,7 +52,7 @@ def main():
         s = .82 if c else 0
         x.append(f'<style name="Sel{i:03d}"><item name="selStart">{color(h, s, t * 1.4, 0xE6)}</item>'
                  f'<item name="selEnd">{color(h, s, t * .68, 0xD9)}</item><item name="selSolid">{color(h, s, t)}</item>'
-                 f'<item name="selText">{color(h, .9 if c else 0, .53)}</item></style>')
+                 f'<item name="selText">{pastel(h, c)}</item></style>')
         n = i + 1
     for i, (h, c, t) in enumerate(cells(BACK)):
         s = .58 if c else 0
