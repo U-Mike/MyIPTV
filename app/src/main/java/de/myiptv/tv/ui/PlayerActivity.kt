@@ -1391,7 +1391,7 @@ class PlayerActivity : AppCompatActivity() {
         entries += "🖼  Bildformat: ${RESIZE_NAMES[resizeIndex]}" to { showResizeDialog() }
         AlertDialog.Builder(this)
             .setTitle(current.displayName)
-            .setItems(entries.map { it.first }.toTypedArray()) { _, which -> entries[which].second() }
+            .glassItems(entries.map { it.first }.toTypedArray(), values = true) { _, which -> entries[which].second() }
             .show3d()
     }
 
@@ -1461,7 +1461,7 @@ class PlayerActivity : AppCompatActivity() {
             }
             AlertDialog.Builder(this@PlayerActivity)
                 .setTitle("Aufnehmen – $channel")
-                .setItems(options.map { it.first }.toTypedArray()) { _, which -> options[which].second() }
+                .glassItems(options.map { it.first }.toTypedArray()) { _, which -> options[which].second() }
                 .show3d()
         }
     }
@@ -1484,7 +1484,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Auf „$name“ aufnehmen – ${item.displayName}")
-            .setItems(options.map { it.first }.toTypedArray()) { _, which -> options[which].second() }
+            .glassItems(options.map { it.first }.toTypedArray()) { _, which -> options[which].second() }
             .show3d()
     }
 
@@ -1854,7 +1854,7 @@ class PlayerActivity : AppCompatActivity() {
         ) + if (TvCast.available(this)) arrayOf("📺  Auf Fernseher abspielen (DLNA)") else emptyArray()
         AlertDialog.Builder(this)
             .setTitle("Einstellungen")
-            .setItems(entries) { _, which ->
+            .glassItems(entries, values = true) { _, which ->
                 when (which) {
                     0 -> showTrackDialog(C.TRACK_TYPE_AUDIO)
                     1 -> showTrackDialog(C.TRACK_TYPE_TEXT)
@@ -1869,7 +1869,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun showSubtitleSizeDialog() {
         AlertDialog.Builder(this)
             .setTitle("Untertitelgröße")
-            .setSingleChoiceItems(SUB_SIZE_NAMES, Store.subtitleSize(this).coerceIn(0, SUB_SIZES.size - 1)) { d, which ->
+            .glassChoice(SUB_SIZE_NAMES, Store.subtitleSize(this).coerceIn(0, SUB_SIZES.size - 1)) { d, which ->
                 Store.setSubtitleSize(this, which)
                 applySubtitleSize()
                 d.dismiss()
@@ -1880,7 +1880,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun showResizeDialog() {
         AlertDialog.Builder(this)
             .setTitle("Bildformat")
-            .setSingleChoiceItems(RESIZE_NAMES, resizeIndex) { d, which ->
+            .glassChoice(RESIZE_NAMES, resizeIndex) { d, which ->
                 resizeIndex = which
                 playerView.resizeMode = RESIZE_MODES[which]
                 getPreferences(MODE_PRIVATE).edit { putInt("resize", which) }
@@ -1914,7 +1914,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this)
             .setTitle(if (audio) "Tonspur" else "Untertitel")
-            .setItems(labels.toTypedArray()) { _, which ->
+            .glassItems(labels.toTypedArray()) { _, which ->
                 val b = p.trackSelectionParameters.buildUpon()
                 if (!audio && which == 0) {
                     b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)

@@ -1,0 +1,111 @@
+// Hilfe von MyIPTV (Einstellungen → Hilfe). Wird bei JEDER Änderung an der Bedienung mitgepflegt.
+//   # Name | Symbol        neues Thema (Symbol = Datei ic_m_<Symbol>.xml)
+//   ## Text                Zwischenüberschrift
+//   Taste = Text           Zeile mit Taste links (Leerzeichen um das =)
+//   {fire} {nofire} {pocket}   am Zeilenanfang: nur Fire TV / nicht Fire TV / nur Pocket TV
+//   [Name]                 ein Eintrag der Einstellungen, Name genau wie im Menü (tools/hilfe-pruefen.py prüft das)
+// Die Neuerungen kommen von selbst dazu (assets/neuerungen.txt, beim Build aus den Änderungen erzeugt).
+
+# Erste Schritte | home
+Die Kacheln der Startseite führen zu Live-TV, Filmen, Serien, Favoriten und Downloads. Das Zahnrad unten öffnet die Einstellungen, die Pfeile daneben laden die Playliste neu. Das geschieht auch von selbst, wenn sie älter als 6 Stunden ist.
+Die kleine Kachel mit der Temperatur öffnet das Wetter für Dresden mit Regenradar.
+## Überall gleich
+OK = Auswählen
+Zurück = Genau ein Schritt zurück
+Menü = Auf der Startseite: Einstellungen. Im Player: Menü zum laufenden Titel
+## Zeichen
+Gelber Punkt = Aufnahme geplant
+Roter Punkt = Aufnahme läuft
+Rote Zahl = An der Kachel „Downloads“: neue Aufnahmen, die noch nicht angesehen wurden
+
+# Live-TV | tv
+## Beim Fernsehen
+▲ = Menü: Aufnehmen, Tonspur, Untertitel, Bildformat
+▼ = Infofenster mit laufender und nächster Sendung
+◄ ► = Vorheriger und nächster Sender. Angehalten oder zurückgespult: 10 Sekunden spulen, gedrückt halten für 30
+OK = Anhalten und weiter
+◄◄ ►► = Zurück- und vorspulen, soweit seit dem Einschalten gesendet wurde
+Kanal ▲ ▼ = Sender wechseln
+## In der Senderliste
+OK lang = Sender zu den Favoriten hinzufügen oder entfernen
+OK lang auf Kategorie = Kategorie ausblenden. Über das Zahnrad über den Kategorien wieder einblenden
+Das Kalendersymbol oben öffnet die Programmübersicht.
+## Wenn der Sender hängt
+Reißt die Verbindung ab, verbindet MyIPTV von selbst neu. Der Zugang erlaubt nur einen Stream: Schaltet ein anderes Gerät ein, endet die Wiedergabe hier.
+
+# Programmübersicht | clock
+Zeigt das Programm aller Sender als Raster. Oben stehen die Reiter: NFL und CL (Champions League) sammeln alle Live-Übertragungen nach Tagen, dahinter folgen die eigenen Kategorien.
+◄ ► = Durch die Zeit gehen. In den Reitern NFL und CL: Übertragung wählen
+▲ ▼ = Sender wechseln
+OK = Sender ansehen
+OK lang = Aufnehmen, Aufnahme planen, löschen oder beenden
+
+# Filme und Serien | play
+## In der Übersicht
+Oben lassen sich die Titel sortieren und nach Bewertung, Genre und Altersfreigabe filtern. Jede Kategorie merkt sich ihre Sortierung.
+OK auf einen Titel öffnet die Infoseite: abspielen, herunterladen, zu den Favoriten hinzufügen, ähnliche Filme.
+## Beim Ansehen
+▲ = Menü: Tonspur, Untertitel, Untertitelgröße, Bildformat
+▼ = Zeitleiste
+◄ ► = 10 Sekunden spulen, gedrückt halten für 30
+OK = Anhalten und weiter
+Angefangene Titel laufen an der gemerkten Stelle weiter, auch auf den anderen Geräten im Heimnetz.
+{pocket} Das Menü überträgt Filme auch auf einen Fernseher im WLAN (DLNA).
+
+# Aufnahmen | record
+## Aufnehmen
+Beim Fernsehen über ▲ → Aufnehmen: die laufende Sendung oder eine feste Dauer.
+In der Programmübersicht mit OK lang auf eine Sendung, auch Tage im Voraus.
+Aufgenommen wird auf dem Fire TV Stick 4K. Andere Geräte schicken ihm einen Auftrag; im Standby holt er ihn spätestens nach 15 Minuten ab.
+{pocket} Dieses Gerät darf zusätzlich selbst aufnehmen.
+## Ansehen
+Fertige Aufnahmen stehen unter Downloads → TV-Sendungen. OK öffnet das Menü mit Abspielen, Löschen und Details.
+## Wenn etwas schiefgeht
+Wurde nichts aufgenommen, steht dort ein Eintrag mit dem Grund.
+Kommt vom Sender nichts oder plötzlich ein anderes Programm, verbindet die App neu und wechselt sonst auf einen Ausweichsender.
+Stimmt die Länge nicht oder hängt das Spulen, hilft im Menü der Aufnahme „Länge/Spulen reparieren“.
+Während eine Aufnahme läuft, kann nur derselbe Sender angesehen werden. Vorher fragt die App nach.
+
+# Startseite und Himmel | moon
+Der Himmel zeigt den echten Stand von Sonne, Mond, Sternen und Planeten über Dresden, dazu das aktuelle Wetter. Blickrichtung ist Norden.
+## Ruheansicht
+▲ auf der Startseite = Ruheansicht sofort starten
+▲ ▼ = Uhr und Temperatur heller oder dunkler, bis sie verschwinden
+◄ = Namen der Sternbilder und Planeten ein und aus
+► = Linien der Sternbilder ein und aus
+Andere Taste = Zurück zur Startseite
+
+# Einstellungen | settings
+## Profil und Sicherheit
+[Profil] Playliste bearbeiten, wechseln oder hinzufügen. Änderungen gehen von selbst an die anderen Geräte im Heimnetz.
+[Code] Zahlencode für den Erwachsenen-Ordner.
+[Sicherung] Speichert Favoriten, Verläufe und Einstellungen in eine Datei und spielt sie wieder ein. Zugangsdaten sind nicht enthalten.
+## Wiedergabe
+[Lautstärke angleichen] Gleicht leise und laute Sender und Filme an.
+[Uhrzeit bei Wiedergabe] Zeigt oben rechts im Bild eine kleine Uhr.
+[Vorrat bei Live-TV] So viele Sekunden hält der Player bereit, um kurze Aussetzer zu überbrücken. Das Bild liegt entsprechend hinter live. Der Vorrat baut sich nach dem Einschalten über einige Minuten auf.
+## Aufnahmen und Speicher
+[Aufnahmen teilen] Zeigt geplante und laufende Aufnahmen auf allen Geräten und legt fest, welches Gerät aufnimmt. Der GitHub-Schlüssel wird nur auf einem Gerät eingetragen.
+[NAS-Speicher] Speichert Downloads und Aufnahmen dieses Geräts auf dem Netzwerkspeicher.
+{nofire} [SD-Karte] Freier Platz im Download-Ordner.
+[Gerätespeicher] Freier Platz im Gerät.
+## Darstellung
+[Jahreszeit] Das Bild von Dresden nach Datum und Schnee oder fest gewählt.
+[Ruheansicht] Nach welcher Zeit ohne Tastendruck sie beginnt.
+{nofire} [3D-Ansicht] Für die Videobrille. An der Brille den 3D-Modus einschalten (Side-by-Side, Mode-Taste lange drücken). Himmel, Mond, Wolken und Menüs liegen dann in verschiedenen Tiefen, der Mond erscheint als Kugel.
+## System
+[Nach Updates suchen] Prüft sofort. Sonst fragt MyIPTV höchstens alle 6 Stunden von selbst nach.
+{fire} [Fire-TV-Startseite] Wechselt zum Startbildschirm von Amazon. Zurück geht es über das App-Symbol von MyIPTV.
+{nofire} [Android-Einstellungen] Systemeinstellungen und der ursprüngliche Startbildschirm.
+[Hilfe] Diese Seite.
+
+# Probleme lösen | repair
+## Kein Bild, Server lehnt ab
+Meist nutzt gerade ein anderes Gerät den Zugang. Dort beenden, dann hier OK drücken.
+Die Gültigkeit der Playliste steht auf der Startseite unten links.
+## Kein Programm bei einem Sender
+Der Anbieter liefert nicht für jeden Sender Daten. Für viele deutsche Sender springt ein öffentlicher Programmführer ein.
+## NAS nicht erreichbar
+Prüfen, ob das NAS eingeschaltet ist. Danach in den Einstellungen unter Aufnahmen und Speicher → NAS-Speicher den Zugang noch einmal speichern, dabei wird er geprüft.
+## Update lässt sich nicht installieren
+Android fragt einmal nach der Erlaubnis „Unbekannte Apps installieren“. Dort MyIPTV erlauben und mit Zurück zur App gehen.

@@ -26,6 +26,15 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Verlauf für die Neuerungen in der Hilfe
+          fetch-depth: 100
+
+      # Hilfe in der App: jeder Menüeintrag beschrieben? Dazu die Neuerungen aus den letzten Änderungen
+      - name: Hilfe prüfen und Neuerungen erzeugen
+        run: |
+          python3 tools/hilfe-pruefen.py pruefen 2>&1 | tee build.log
+          python3 tools/hilfe-pruefen.py neuerungen
 
       - name: Versionsnummer setzen
         run: |

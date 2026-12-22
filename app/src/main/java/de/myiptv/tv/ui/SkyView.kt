@@ -784,6 +784,9 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private fun black(c: Int): Boolean = maxChannel(c) <= BLACK
 
     private companion object {
+        /** 3D-Modus: so weit (Bogenmaß) ist die Mondkugel je Auge gedreht – rund 5 Bildpunkte Tiefe in der Mitte */
+        private const val MOON_TURN = 0.2f
+
         /** hellster Kanalwert, der noch als Schwarz (Himmel) zählt */
         const val BLACK = 22
 
@@ -1156,8 +1159,9 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         return px
     }
 
-    private var moonLit: Bitmap? = null
-    private var moonLitDir: FloatArray? = null
+    /** fertige Mondscheiben: [0] flach, im 3D-Modus [0]/[1] für linkes/rechtes Auge; dazu Licht und Drehung */
+    private val moonLit = arrayOfNulls<Bitmap>(2)
+    private val moonLitDir = arrayOfNulls<FloatArray>(2)
 
     /**
      * Richtung zur Sonne, wie man sie von Dresden aus am Mond sieht: x = rechts, y = oben (zum Zenit),
@@ -1221,12 +1225,18 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
      * Mond wie eine echte Kugel beleuchtet: jeder Punkt der Scheibe bekommt Licht je nach Winkel zur Sonne
      * ([light] aus [moonLight]). Die Schattengrenze ist dadurch weich, die Seite zur Sonne hin am hellsten;
      * die Nachtseite bleibt durchsichtig (der Himmel scheint durch).
+     *
+     * [eye] −1/1 (3D-Modus, Nutzerwunsch 22.12.2026): Jedes Auge sieht die Kugel um [MOON_TURN] nach seiner Seite
+     * gedreht – Flecken und Schattengrenze verschieben sich in der Mitte am meisten, am Rand gar nicht, dadurch wölbt
+     * sich der Mond zum Betrachter. Dazu ein etwas dunklerer Rand.
      */
-    private fun litMoon(light: FloatArray, s: Int): Bitmap? {
-        val cached = moonLit
-        val prev = moonLitDir
+    private fun litMoon(light: FloatArray, s: Int, eye: Int): Bitmap? {
+        val slot = if (eye > 0) 1 else 0
+        val cached = moonLit[slot]
+        val prev = moonLitDir[slot]
         if (cached != null && cached.width == s && prev != null &&
-            abs(prev[0] - light[0]) + abs(prev[1] - light[1]) + abs(prev[2] - light[2]) + abs(prev[3] - light[3]) < 0.004f
+            abs(prev[0] - light[0]) + abs(prev[1] - light[1]) + abs(prev[2] - light[2]) + abs(prev[3] - light[3]) +
+            abs(prev[4] - eye) < 0.004f
         ) return cached
         val src = moonTexture(s) ?: return null
         val sinT = sin(light[3])
@@ -1236,12 +1246,17 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         val lz = light[2]
         val out = IntArray(s * s)
         val half = s / 2f
+        val sinE = sin(eye * MOON_TURN)
+        val cosE = cos(eye * MOON_TURN)
         for (y in 0 until s) for (x in 0 until s) {
-            val nx = (x + 0.5f - half) / half
+            val sx = (x + 0.5f - half) / half
             val ny = (y + 0.5f - half) / half
-            val rr = nx * nx + ny * ny
+            val rr = sx * sx + ny * ny
             if (rr >= 1f) continue
-            val nz = kotlin.math.sqrt(1f - rr)
+            val sz = kotlin.math.sqrt(1f - rr)
+            // Punkt auf der Kugel, den dieses Auge hier sieht (ohne 3D unverändert)
+            val nx = sx * cosE + sz * sinE
+            val nz = sz * cosE - sx * sinE
             // Bild-y wächst nach unten, ly zeigt nach oben
             val d = nx * lx - ny * ly + nz * lz
             // weicher Übergang an der Schattengrenze
@@ -1249,7 +1264,7 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             val light = t * t * (3 - 2 * t)
             if (light <= 0.004f) continue
             // etwas heller zur Sonne hin, Rand der Scheibe weich ausblenden
-            val shade = 0.82f + 0.18f * d.coerceIn(0f, 1f)
+            val shade = (0.82f + 0.18f * d.coerceIn(0f, 1f)) * (if (eye == 0) 1f else 0.72f + 0.28f * sz)
             val edge = ((1f - kotlin.math.sqrt(rr)) * half / 1.2f).coerceIn(0f, 1f)
             // Stelle in der Aufnahme (Norden oben), zwischen vier Bildpunkten gemittelt
             val tx = ((nx * cosT + ny * sinT) * half + half - 0.5f).coerceIn(0f, s - 1.001f)
@@ -1275,17 +1290,17 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         }
         val bmp = cached?.takeIf { it.width == s } ?: createBitmap(s, s)
         bmp.setPixels(out, 0, s, 0, 0, s, s)
-        moonLit = bmp
-        moonLitDir = light.copyOf()
+        moonLit[slot] = bmp
+        moonLitDir[slot] = light.copyOf(5).also { it[4] = eye.toFloat() }
         return bmp
     }
 
     /** Mondscheibe mit Oberfläche: nur der beleuchtete Teil in der aktuellen Phase. */
-    private fun drawMoon(canvas: Canvas) {
+    private fun drawMoon(canvas: Canvas, eye: Int) {
         if (moonR <= 0f || moonAlpha <= 0.02f) return
         // nur der beleuchtete Teil mit weicher Schattengrenze – die dunkle Seite bleibt unsichtbar
         // doppelt so groß wie auf dem Bildschirm gerechnet: beim Verkleinern werden je vier Punkte gemittelt
-        val tex = litMoon(moonLightNow, (moonR * 4f).toInt().coerceIn(48, 512)) ?: return
+        val tex = litMoon(moonLightNow, (moonR * 4f).toInt().coerceIn(48, 512), eye) ?: return
         dst.set(moonX - moonR, moonY - moonR, moonX + moonR, moonY + moonR)
         moonPaint.alpha = (255 * moonAlpha * moonBright).toInt()
         canvas.drawBitmap(tex, null, dst, moonPaint)
@@ -1758,7 +1773,7 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
         drawSun(canvas)
         updateMoonPosition(w, h)
-        drawMoon(canvas)
+        drawMoon(canvas, eye)
 
         // Sterne funkeln (nachts, hinter Wolken schwächer) und ab und zu eine Sternschnuppe
         if (night > 0.02f) {

@@ -43,7 +43,7 @@ private fun AppCompatActivity.pickRecorder(list: List<Pair<String, String>>, the
         1 -> then(list[0].first, list[0].second)
         else -> AlertDialog.Builder(this)
             .setTitle("Auf welchem Gerät aufnehmen?")
-            .setItems(list.map { it.second }.toTypedArray()) { _, i -> then(list[i].first, list[i].second) }
+            .glassItems(list.map { it.second }.toTypedArray()) { _, i -> then(list[i].first, list[i].second) }
             .show3d()
     }
 }

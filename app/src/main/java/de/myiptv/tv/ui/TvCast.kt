@@ -67,7 +67,7 @@ object TvCast {
                 1 -> start(activity, sorted[0], title, url, live, startMs)
                 else -> AlertDialog.Builder(activity)
                     .setTitle("Fernseher wählen")
-                    .setItems(sorted.map { it.name }.toTypedArray<CharSequence>()) { _, which ->
+                    .glassItems(sorted.map { it.name }.toTypedArray<CharSequence>()) { _, which ->
                         start(activity, sorted[which], title, url, live, startMs)
                     }
                     .setNegativeButton("Abbrechen", null)

@@ -8,3 +8,4 @@ local.properties
 # Schlüssel nur verschlüsselt (*.enc) ins Repository
 signing/*.keystore
 signing/*.jks
+app/src/main/assets/neuerungen.txt

@@ -642,7 +642,7 @@ class DownloadsActivity : AppCompatActivity() {
         actions += "🛠 Länge/Spulen reparieren" to { confirmRepair(row, file) }
         AlertDialog.Builder(this)
             .setTitle(RecTitles.display(row.title))
-            .setItems(actions.map { it.first }.toTypedArray()) { _, which -> actions[which].second() }
+            .glassItems(actions.map { it.first }.toTypedArray()) { _, which -> actions[which].second() }
             .show3d()
     }
 
@@ -700,7 +700,7 @@ class DownloadsActivity : AppCompatActivity() {
         val options = arrayOf<CharSequence>(if (active) "⏸ Pausieren" else "▶ Fortsetzen", "✖ Abbrechen")
         AlertDialog.Builder(this)
             .setTitle(row.title)
-            .setItems(options) { _, which ->
+            .glassItems(options) { _, which ->
                 if (which == 0) {
                     if (active) Downloads.pause(task) else Downloads.resume(this, task)
                     refreshKeepFocus(pos)

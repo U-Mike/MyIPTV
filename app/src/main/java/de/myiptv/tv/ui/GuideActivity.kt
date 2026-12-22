@@ -865,7 +865,7 @@ class GuideActivity : AppCompatActivity() {
         val time = (if (running) "läuft" else dayLabel(e.startMs)) + ", " + clock(e.startMs) + " – " + clock(e.endMs)
         AlertDialog.Builder(this)
             .setTitle(e.title + "  ·  " + time)
-            .setItems(options.map { it.first }.toTypedArray()) { _, which -> options[which].second() }
+            .glassItems(options.map { it.first }.toTypedArray()) { _, which -> options[which].second() }
             .show3d()
     }
 

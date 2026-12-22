@@ -42,7 +42,7 @@ class FolderChooser(
         }
         AlertDialog.Builder(context)
             .setTitle("Speicher wählen")
-            .setItems(roots.map { it.label }.toTypedArray<CharSequence>()) { _, which ->
+            .glassItems(roots.map { it.label }.toTypedArray<CharSequence>()) { _, which ->
                 showDir(roots[which].dir, roots[which])
             }
             .setNegativeButton("Abbrechen", null)
@@ -66,7 +66,7 @@ class FolderChooser(
 
         AlertDialog.Builder(context)
             .setTitle(Downloads.describe(context, dir))
-            .setItems(entries.toTypedArray()) { _, which ->
+            .glassItems(entries.toTypedArray()) { _, which ->
                 when {
                     which == 0 -> choose(dir, root)
                     which == 1 -> askNewFolder(dir, root)

@@ -8,6 +8,14 @@ import androidx.appcompat.app.AlertDialog
  * Alle Menüs/Abfragen der App nutzen das statt `show()`.
  */
 fun AlertDialog.show3d(): AlertDialog {
+    // Menüzeilen ([MenuAdapter]): die blaue Fokusfläche liegt mit etwas Abstand im Menü statt bis an den Rand
+    listView?.takeIf { it.adapter is MenuAdapter }?.apply {
+        val pad = (8 * resources.displayMetrics.density).toInt()
+        setPadding(pad, 0, pad, pad)
+        clipToPadding = false
+        divider = null
+        setSelector(de.myiptv.tv.R.drawable.item_bg)
+    }
     if (Stereo.enabled(context)) {
         create() // Inhalt aufbauen, ohne das Fenster schon zu zeigen
         Stereo.prepareDialog(this)

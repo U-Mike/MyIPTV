@@ -960,7 +960,7 @@ class BrowseActivity : AppCompatActivity() {
         if (ranked) labels += "Platz (1, 2, 3 …)"
         AlertDialog.Builder(this)
             .setTitle("Sortieren")
-            .setSingleChoiceItems(labels.toTypedArray(), sortMode.coerceIn(0, labels.size - 1)) { d, which ->
+            .glassChoice(labels.toTypedArray(), sortMode.coerceIn(0, labels.size - 1)) { d, which ->
                 sortMode = which
                 // jede Kategorie merkt sich ihre Sortierung; neue Kategorien starten mit der zuletzt gewählten
                 // („Platz“ gibt es nur in Ranglisten – nicht als Vorgabe für andere Kategorien)
@@ -1018,7 +1018,7 @@ class BrowseActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Filter")
-            .setItems(entries.map { it.first }.toTypedArray()) { _, which -> entries[which].second() }
+            .glassItems(entries.map { it.first }.toTypedArray(), values = true) { _, which -> entries[which].second() }
             .show3d()
     }
 
@@ -1092,7 +1092,7 @@ class BrowseActivity : AppCompatActivity() {
         val labels = listOf("Alle") + genres.map { "$it  (${counts[it]})" }
         AlertDialog.Builder(this)
             .setTitle("Genre")
-            .setSingleChoiceItems(labels.toTypedArray(), genres.indexOf(genreFilter) + 1) { d, which ->
+            .glassChoice(labels.toTypedArray(), genres.indexOf(genreFilter) + 1) { d, which ->
                 genreFilter = if (which == 0) null else genres[which - 1]
                 d.dismiss()
                 filterChanged()
@@ -1115,7 +1115,7 @@ class BrowseActivity : AppCompatActivity() {
         val labels = listOf("Alle") + ages.map { "$it  (${counts[it]})" }
         AlertDialog.Builder(this)
             .setTitle("Altersfreigabe")
-            .setSingleChoiceItems(labels.toTypedArray(), ages.indexOf(ageFilter) + 1) { d, which ->
+            .glassChoice(labels.toTypedArray(), ages.indexOf(ageFilter) + 1) { d, which ->
                 ageFilter = if (which == 0) null else ages[which - 1]
                 d.dismiss()
                 filterChanged()
@@ -1128,7 +1128,7 @@ class BrowseActivity : AppCompatActivity() {
         val labels = Array<CharSequence>(steps.size) { if (steps[it] == 0) "Alle" else "★ ab ${steps[it]}" }
         AlertDialog.Builder(this)
             .setTitle("Filter: Bewertung")
-            .setSingleChoiceItems(labels, steps.indexOf(minRating).coerceAtLeast(0)) { d, which ->
+            .glassChoice(labels, steps.indexOf(minRating).coerceAtLeast(0)) { d, which ->
                 minRating = steps[which]
                 d.dismiss()
                 filterChanged()

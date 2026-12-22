@@ -82,6 +82,23 @@ class HomeActivity : AppCompatActivity() {
         private const val MENU_UPDATE = 10
         private const val MENU_SHARE = 11
         private const val MENU_LIVE_RESERVE = 12
+        private const val MENU_HELP = 13
+
+        // Bereiche des Einstellungsmenüs (erste Ebene)
+        private const val GROUP_PROFILE = 100
+        private const val GROUP_PLAY = 101
+        private const val GROUP_RECORD = 102
+        private const val GROUP_LOOK = 103
+        private const val GROUP_SYSTEM = 104
+
+        /** in welchem Bereich ein Eintrag steht – Zurück aus seinem Untermenü führt dorthin */
+        private val GROUP_OF = mapOf(
+            MENU_PROFILE to GROUP_PROFILE, MENU_CODE to GROUP_PROFILE, MENU_BACKUP to GROUP_PROFILE,
+            MENU_LOUDNESS to GROUP_PLAY, MENU_PLAYER_CLOCK to GROUP_PLAY, MENU_LIVE_RESERVE to GROUP_PLAY,
+            MENU_SHARE to GROUP_RECORD, MENU_STORAGE to GROUP_RECORD,
+            MENU_SEASON to GROUP_LOOK, MENU_IDLE to GROUP_LOOK, MENU_3D to GROUP_LOOK,
+            MENU_UPDATE to GROUP_SYSTEM, MENU_ANDROID to GROUP_SYSTEM,
+        )
 
         /** Pakete der beiden App-Kacheln: TV-Fassung für Google TV zuerst, dann die Fire-TV-Fassung */
         private val PKG_YOUTUBE = listOf("com.google.android.youtube.tv", "com.amazon.firetv.youtube")
@@ -179,7 +196,7 @@ class HomeActivity : AppCompatActivity() {
         // hier mit drehenden Pfeilen darauf warten (nicht ein zweites Mal laden)
         intent.removeExtra(EXTRA_RELOAD)
         if (intent.hasExtra(EXTRA_SETTINGS)) {
-            val entry = intent.getIntExtra(EXTRA_SETTINGS, MENU_CODE)
+            val entry = intent.getIntExtra(EXTRA_SETTINGS, MENU_PROFILE)
             intent.removeExtra(EXTRA_SETTINGS)
             showSettings(entry)
         }
@@ -327,19 +344,15 @@ class HomeActivity : AppCompatActivity() {
     /** Auswahl der Wartezeit bis zur Ruheansicht; Wahl gilt sofort, zurück ins Einstellungsmenü */
     private fun idleMenu() {
         val current = IDLE_CHOICES.indexOf(idleDelay).coerceAtLeast(0)
-        val labels = IDLE_CHOICES.map { if (it <= 0) "Nie" else "Nach " + idleDelayLabel(it) }.toTypedArray()
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Ruheansicht")
-            .setSingleChoiceItems(labels, current) { d, which ->
-                idleDelay = IDLE_CHOICES[which]
-                d.dismiss()
+        val rows = IDLE_CHOICES.mapIndexed { i, ms ->
+            MenuRow(i, 0, if (ms <= 0) "Nie" else "Nach " + idleDelayLabel(ms)) {
+                idleDelay = ms
                 showSettings(MENU_IDLE)
             }
-            .backToSettings(MENU_IDLE)
-            .create()
-        openDialog = dialog
-        dialog.show3d()
-        focusEntry(dialog, current)
+        }
+        openDialog = glassMenu(
+            "Ruheansicht", "Ohne Tastendruck bleiben nur Himmel, Uhr und Temperatur", rows, current, current,
+        ) { showSettings(MENU_IDLE) }
     }
 
     private fun liveReserveLabel(seconds: Int) = if (seconds <= 0) "aus" else "$seconds Sekunden"
@@ -348,20 +361,15 @@ class HomeActivity : AppCompatActivity() {
     private fun liveReserveMenu() {
         val choices = listOf(0, 5, 8, 15)
         val current = choices.indexOf(Store.liveReserve(this)).coerceAtLeast(0)
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Vorrat bei Live-TV")
-            .setSingleChoiceItems(
-                choices.map { liveReserveLabel(it).replaceFirstChar(Char::uppercase) }.toTypedArray(), current,
-            ) { d, which ->
-                Store.setLiveReserve(this, choices[which])
-                d.dismiss()
+        val rows = choices.mapIndexed { i, sec ->
+            MenuRow(i, 0, liveReserveLabel(sec).replaceFirstChar(Char::uppercase)) {
+                Store.setLiveReserve(this, sec)
                 showSettings(MENU_LIVE_RESERVE)
             }
-            .backToSettings(MENU_LIVE_RESERVE)
-            .create()
-        openDialog = dialog
-        dialog.show3d()
-        focusEntry(dialog, current)
+        }
+        openDialog = glassMenu(
+            "Vorrat bei Live-TV", "Überbrückt kurze Aussetzer; das Bild liegt entsprechend hinter live", rows, current, current,
+        ) { showSettings(MENU_LIVE_RESERVE) }
     }
 
     /** alles außer Himmel und Ruhe-Uhr (wird ausgeblendet, auch die kleine Uhr) sowie die Ruhe-Uhr */
@@ -758,69 +766,135 @@ class HomeActivity : AppCompatActivity() {
 
     // ---- Einstellungen (Zahnrad) ----
 
+    private val isFireTv get() = android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
+
     /**
-     * Hauptmenü: nur die fünf Bereiche, alles Weitere in deren Untermenüs. [selected] = Eintrag mit dem Fokus
-     * (beim Zurück aus einem Untermenü der Eintrag, aus dem man kam).
+     * Einstellungen in zwei Ebenen (22.12.2026): fünf Bereiche und die Hilfe, darin die Einträge. [selected] = Eintrag
+     * mit dem Fokus; ist es einer aus einem Bereich (MENU_*), öffnet sich gleich dieser Bereich.
+     *
+     * Jede Zeile „MenuRow(MENU_…, Symbol, "Name")“ muss mit ihrem Namen in der Hilfe stehen (assets/hilfe.txt) –
+     * tools/hilfe-pruefen.py prüft das bei jedem Build.
      */
-    private fun showSettings(selected: Int = MENU_CODE) {
-        // Fire TV: Android-Einstellungen gehen dort nicht – stattdessen zum Amazon-Startbildschirm; zurück zu MyIPTV
-        // geht es dort über das App-Symbol (Home kommt beim Fire TV nicht bei MyIPTV an)
-        val fireTv = android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
-        val last = if (fireTv) "🏠  Fire-TV-Startseite" else "⚙  Android-Einstellungen"
-        // Einträge mit festen Kennungen (MENU_*), die Reihenfolge der Liste kann je Gerät abweichen
-        val items = ArrayList<Pair<Int, String>>()
-        items += MENU_CODE to "🔒  Code"
-        items += MENU_BACKUP to "🗂  Sicherung"
-        items += MENU_STORAGE to "💾  Speicher"
-        items += MENU_PROFILE to "👤  Profil"
-        items += MENU_SEASON to "🍂  Jahreszeit"
-        items += MENU_IDLE to ("🌙  Ruheansicht: " + idleDelayLabel(idleDelay).let { if (it == "nie") "aus" else "nach $it" })
-        items += MENU_LOUDNESS to ("🔊  Lautstärke angleichen: " + if (Store.loudnessNormalize(this)) "an" else "aus")
-        items += MENU_PLAYER_CLOCK to ("🕒  Uhrzeit bei Wiedergabe: " + if (Store.playerClock(this)) "an" else "aus")
-        items += MENU_LIVE_RESERVE to ("📡  Vorrat bei Live-TV: " + liveReserveLabel(Store.liveReserve(this)))
-        items += MENU_SHARE to ("☁  Aufnahmen teilen: " + when {
-            !RecShare.enabled(this) -> "aus"
-            RecShare.tokenProblem != null -> "Schlüssel prüfen"
-            else -> "an"
-        })
-        // 3D für die Videobrille nur am Pocket TV (Fire TV: keine Brille)
-        if (!fireTv) items += MENU_3D to ("🕶  3D-Ansicht (Brille): " + if (Store.stereo3d(this)) "an" else "aus")
-        items += MENU_UPDATE to ("⬆  Nach Updates suchen · Version " + AppUpdate.installedName(this))
-        items += MENU_ANDROID to last
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Einstellungen")
-            .setItems(items.map { it.second }.toTypedArray()) { _, which ->
-                when (items[which].first) {
-                    MENU_CODE -> codeMenu()
-                    MENU_BACKUP -> backupMenu()
-                    MENU_STORAGE -> storageMenu()
-                    MENU_PROFILE -> profileMenu()
-                    MENU_SEASON -> seasonMenu()
-                    MENU_IDLE -> idleMenu()
-                    MENU_LOUDNESS -> {
-                        Store.setLoudnessNormalize(this, !Store.loudnessNormalize(this))
-                        showSettings(MENU_LOUDNESS)
-                    }
-                    MENU_PLAYER_CLOCK -> {
-                        Store.setPlayerClock(this, !Store.playerClock(this))
-                        showSettings(MENU_PLAYER_CLOCK)
-                    }
-                    MENU_LIVE_RESERVE -> liveReserveMenu()
-                    MENU_3D -> {
-                        // umschalten und im Menü auf dem Eintrag bleiben
-                        Store.setStereo3d(this, !Store.stereo3d(this))
-                        applyStereo()
-                        showSettings(MENU_3D)
-                    }
-                    MENU_UPDATE -> checkUpdateNow()
-                    MENU_SHARE -> shareMenu()
-                    else -> if (fireTv) LauncherService.openSystemHome(this) else androidMenu()
-                }
+    private fun showSettings(selected: Int = GROUP_PROFILE) {
+        GROUP_OF[selected]?.let {
+            showSettingsGroup(it, selected)
+            return
+        }
+        val rows = listOf(
+            MenuRow(GROUP_PROFILE, R.drawable.ic_m_person, "Profil und Sicherheit", "Playliste, Code, Sicherung",
+                value = { Store.activeProfile(this)?.name }, more = true) { showSettingsGroup(GROUP_PROFILE) },
+            MenuRow(GROUP_PLAY, R.drawable.ic_m_play, "Wiedergabe", "Lautstärke, Uhrzeit, Vorrat bei Live-TV",
+                more = true) { showSettingsGroup(GROUP_PLAY) },
+            MenuRow(GROUP_RECORD, R.drawable.ic_m_record, "Aufnahmen und Speicher", "Geräte verbinden, NAS, freier Platz",
+                value = { if (RecShare.enabled(this) && RecShare.tokenProblem != null) "Schlüssel prüfen" else null },
+                more = true) { showSettingsGroup(GROUP_RECORD) },
+            MenuRow(GROUP_LOOK, R.drawable.ic_m_season, "Darstellung",
+                if (isFireTv) "Jahreszeit, Ruheansicht" else "Jahreszeit, Ruheansicht, 3D-Brille",
+                more = true) { showSettingsGroup(GROUP_LOOK) },
+            MenuRow(GROUP_SYSTEM, R.drawable.ic_m_settings, "System",
+                if (isFireTv) "Updates, Fire-TV-Startseite" else "Updates, Android-Einstellungen",
+                value = { "Version " + AppUpdate.installedName(this) }, more = true) { showSettingsGroup(GROUP_SYSTEM) },
+            MenuRow(MENU_HELP, R.drawable.ic_m_help, "Hilfe", "Bedienung, Tasten, Neuerungen", more = true) {
+                helpLauncher.launch(Intent(this, HelpActivity::class.java))
+            },
+        )
+        openDialog = glassMenu("Einstellungen", null, rows, selected)
+    }
+
+    /** nach der Hilfe zurück ins Einstellungsmenü auf „Hilfe“ */
+    private val helpLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { if (!isFinishing) showSettings(MENU_HELP) }
+
+    /** Ein Bereich der Einstellungen; Zurück führt in die erste Ebene */
+    private fun showSettingsGroup(group: Int, selected: Int = -1) {
+        val title: String
+        var nasFree: String? = null
+        val nasOn = Nas.enabled(this)
+        val rows = when (group) {
+            GROUP_PROFILE -> {
+                title = "Profil und Sicherheit"
+                listOf(
+                    MenuRow(MENU_PROFILE, R.drawable.ic_m_person, "Profil", "Playliste bearbeiten, wechseln, hinzufügen",
+                        value = { Store.activeProfile(this)?.name }, more = true) { profileMenu() },
+                    MenuRow(MENU_CODE, R.drawable.ic_m_lock, "Code", "Schützt den Erwachsenen-Ordner",
+                        value = { if (Pin.isSet(this)) "festgelegt" else "nicht festgelegt" }, more = true) { codeMenu() },
+                    MenuRow(MENU_BACKUP, R.drawable.ic_m_backup, "Sicherung", "Favoriten, Verläufe und Einstellungen",
+                        more = true) { backupMenu() },
+                )
             }
-            .create()
+            GROUP_PLAY -> {
+                title = "Wiedergabe"
+                listOf(
+                    MenuRow(MENU_LOUDNESS, R.drawable.ic_m_volume, "Lautstärke angleichen", "Leise und laute Sender gleich laut",
+                        switch = { Store.loudnessNormalize(this) }) {
+                        Store.setLoudnessNormalize(this, !Store.loudnessNormalize(this))
+                    },
+                    MenuRow(MENU_PLAYER_CLOCK, R.drawable.ic_m_clock, "Uhrzeit bei Wiedergabe", "Kleine Uhr oben rechts im Bild",
+                        switch = { Store.playerClock(this) }) {
+                        Store.setPlayerClock(this, !Store.playerClock(this))
+                    },
+                    MenuRow(MENU_LIVE_RESERVE, R.drawable.ic_m_reserve, "Vorrat bei Live-TV", "Überbrückt kurze Aussetzer",
+                        value = { liveReserveLabel(Store.liveReserve(this)) }, more = true) { liveReserveMenu() },
+                )
+            }
+            GROUP_RECORD -> {
+                title = "Aufnahmen und Speicher"
+                val list = ArrayList<MenuRow>()
+                list += MenuRow(MENU_SHARE, R.drawable.ic_m_share, "Aufnahmen teilen", "Mit den anderen Geräten abstimmen",
+                    value = {
+                        when {
+                            !RecShare.enabled(this) -> "aus"
+                            RecShare.tokenProblem != null -> "Schlüssel prüfen"
+                            else -> "an"
+                        }
+                    }, more = true) { shareMenu() }
+                list += MenuRow(MENU_STORAGE, R.drawable.ic_m_nas, "NAS-Speicher",
+                    Nas.stored(this)?.label ?: "Downloads und Aufnahmen im Netzwerk speichern",
+                    value = { if (nasOn) nasFree ?: "wird ermittelt …" else "aus" }, more = true) { nasMenu() }
+                // Fire TV Stick hat keinen SD-Kartenschacht
+                if (!isFireTv) list += MenuRow(-2, R.drawable.ic_m_sd, "SD-Karte", value = { sdCardLine() })
+                list += MenuRow(-3, R.drawable.ic_m_device, "Gerätespeicher", value = { deviceStorageLine() })
+                list
+            }
+            GROUP_LOOK -> {
+                title = "Darstellung"
+                val list = ArrayList<MenuRow>()
+                list += MenuRow(MENU_SEASON, R.drawable.ic_m_season, "Jahreszeit", "Bild von Dresden auf der Startseite",
+                    value = { SEASONS.firstOrNull { it.first == Store.seasonOverride(this) }?.second }, more = true) { seasonMenu() }
+                list += MenuRow(MENU_IDLE, R.drawable.ic_m_moon, "Ruheansicht", "Nur Himmel, Uhr und Temperatur",
+                    value = { if (idleDelay <= 0) "aus" else "nach " + idleDelayLabel(idleDelay) }, more = true) { idleMenu() }
+                // 3D für die Videobrille nur am Pocket TV (Fire TV: keine Brille); das Menü baut sich danach neu auf
+                if (!isFireTv) list += MenuRow(MENU_3D, R.drawable.ic_m_glasses, "3D-Ansicht", "Für die Videobrille (Side-by-Side)",
+                    switch = { Store.stereo3d(this) }, stay = false) {
+                    Store.setStereo3d(this, !Store.stereo3d(this))
+                    applyStereo()
+                    showSettings(MENU_3D)
+                }
+                list
+            }
+            else -> {
+                title = "System"
+                listOf(
+                    MenuRow(MENU_UPDATE, R.drawable.ic_m_update, "Nach Updates suchen",
+                        value = { "Version " + AppUpdate.installedName(this) }) { checkUpdateNow() },
+                    // Fire TV: Android-Einstellungen gehen dort nicht – stattdessen zum Amazon-Startbildschirm; zurück zu
+                    // MyIPTV geht es dort über das App-Symbol (Home kommt beim Fire TV nicht bei MyIPTV an)
+                    if (isFireTv) MenuRow(MENU_ANDROID, R.drawable.ic_m_home, "Fire-TV-Startseite",
+                        "Zurück über das App-Symbol von MyIPTV") { LauncherService.openSystemHome(this) }
+                    else MenuRow(MENU_ANDROID, R.drawable.ic_m_settings, "Android-Einstellungen",
+                        "Systemeinstellungen, anderer Startbildschirm", more = true) { androidMenu() },
+                )
+            }
+        }
+        val dialog = glassMenu(title, "Einstellungen", rows, selected) { showSettings(group) }
         openDialog = dialog
-        dialog.show3d()
-        focusEntry(dialog, items.indexOfFirst { it.first == selected }.coerceAtLeast(0))
+        // freier Platz auf dem NAS übers Netz – wird nachgetragen, sobald er da ist
+        if (group == GROUP_RECORD && nasOn) lifecycleScope.launch {
+            val free = withContext(Dispatchers.IO) { Nas.freeSpace(this@HomeActivity) }
+            nasFree = if (free >= 0) Formatter.formatFileSize(this@HomeActivity, free) + " frei" else "nicht erreichbar"
+            if (dialog.isShowing) dialog.refreshMenu()
+        }
     }
 
     /**
@@ -916,27 +990,20 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    /** Fokus in einer Menüliste auf einen bestimmten Eintrag setzen */
-    private fun focusEntry(dialog: AlertDialog, index: Int) {
-        val lv = dialog.listView ?: return
-        lv.post {
-            lv.setSelection(index)
-            lv.requestFocus()
-        }
-    }
 
-    /** Android: Systemeinstellungen oder zum Startbildschirm des Geräts (Amazon bzw. Google TV) wechseln */
+
+    /** Android: Systemeinstellungen oder zum Startbildschirm des Geräts (Google TV bzw. Original) wechseln */
     private fun androidMenu() {
         val googleTv = runCatching { packageManager.getPackageInfo("com.google.android.apps.tv.launcherx", 0) }.isSuccess
-        val home = if (android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true)) "Amazon" else if (!googleTv) "Original" else "Google TV"
-        openDialog = AlertDialog.Builder(this)
-            .setTitle("Android-Einstellungen")
-            .setItems(arrayOf("⚙  Systemeinstellungen öffnen", "🏠  Zum $home-Startbildschirm")) { _, which ->
-                if (which == 0) runCatching { startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) }
-                else LauncherService.openSystemHome(this)
-            }
-            .backToSettings(MENU_ANDROID)
-            .show3d()
+        val rows = listOf(
+            MenuRow(0, R.drawable.ic_m_settings, "Systemeinstellungen öffnen") {
+                runCatching { startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) }
+            },
+            MenuRow(1, R.drawable.ic_m_home, "Zum ${if (googleTv) "Google TV" else "Original"}-Startbildschirm") {
+                LauncherService.openSystemHome(this)
+            },
+        )
+        openDialog = glassMenu("Android-Einstellungen", "Einstellungen › System", rows, 0) { showSettings(MENU_ANDROID) }
     }
 
     /**
@@ -962,68 +1029,28 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    /** Auswahl des Dresden-Bildes: gespeicherter Wert und Name (null = automatisch) */
+    private val SEASONS = listOf(
+        null to "Automatisch", "spring" to "Frühling", "summer" to "Sommer", "autumn" to "Herbst",
+        "highland" to "Schnee im Hochland", "winter" to "Winter",
+    )
+
     /**
      * Jahreszeit des Dresden-Bildes: automatisch nach Datum oder fest gewählt. Die Wahl gilt sofort (das Bild
      * wechselt hinter dem Menü), das Menü bleibt offen; Zurück führt ins Einstellungsmenü.
      */
     private fun seasonMenu() {
-        val keys = arrayOf<String?>(null, "spring", "summer", "autumn", "highland", "winter")
-        val labels = arrayOf(
-            "🔄  Automatisch (nach Datum und Schnee)", "🌸  Frühling", "☀  Sommer", "🍂  Herbst",
-            "🏔  Schnee im Hochland", "❄  Winter",
-        )
-        val current = keys.indexOf(Store.seasonOverride(this)).coerceAtLeast(0)
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Jahreszeit")
-            .setSingleChoiceItems(labels, current) { _, which ->
-                if (keys[which] == Store.seasonOverride(this)) return@setSingleChoiceItems
-                Store.setSeasonOverride(this, keys[which])
-                findViewById<SkyView>(R.id.sky).reloadSeason()
-            }
-            .backToSettings(MENU_SEASON)
-            .create()
-        openDialog = dialog
-        dialog.show3d()
-        focusEntry(dialog, current)
-    }
-
-    /** Speicher: freier Platz auf SD-Karte und im Gerät (nur zur Info) */
-    private fun storageMenu(selected: Int = 0) {
-        // Fire TV Stick hat keinen SD-Kartenschacht – dort nur der interne Speicher; dazu der NAS-Speicher
-        val lines = ArrayList<String>()
-        if (!android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true)) lines += sdCardLine()
-        lines += deviceStorageLine()
-        val nasIndex = lines.size
-        val nasOn = Nas.enabled(this)
-        lines += if (nasOn) nasLine("wird ermittelt …") else "🌐  NAS-Speicher: aus"
-        val items = lines.toTypedArray()
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Speicher")
-            // Speicherzeilen nur zur Info: OK lässt das Menü offen, Zurück führt zu den Einstellungen
-            .setItems(items) { _, which -> if (which == nasIndex) nasMenu() else storageMenu(which) }
-            .backToSettings(MENU_STORAGE)
-            .create()
-        openDialog = dialog
-        dialog.show3d()
-        focusEntry(dialog, selected.coerceIn(0, lines.size - 1))
-        // freier Platz auf dem NAS übers Netz – die Zeile wird nachgetragen, sobald er da ist
-        if (nasOn) {
-            lifecycleScope.launch {
-                val free = withContext(Dispatchers.IO) { Nas.freeSpace(this@HomeActivity) }
-                if (!dialog.isShowing) return@launch
-                items[nasIndex] = nasLine(
-                    if (free >= 0) Formatter.formatFileSize(this@HomeActivity, free) + " frei" else "nicht erreichbar",
-                )
-                (dialog.listView?.adapter as? android.widget.BaseAdapter)?.notifyDataSetChanged()
+        val current = SEASONS.indexOfFirst { it.first == Store.seasonOverride(this) }.coerceAtLeast(0)
+        val rows = SEASONS.mapIndexed { i, (key, name) ->
+            MenuRow(i, 0, name, if (key == null) "Nach Datum und Schnee" else null, stay = true) {
+                if (key != Store.seasonOverride(this)) {
+                    Store.setSeasonOverride(this, key)
+                    findViewById<SkyView>(R.id.sky).reloadSeason()
+                }
             }
         }
+        openDialog = glassMenu("Jahreszeit", "Einstellungen › Darstellung", rows, current, current) { showSettings(MENU_SEASON) }
     }
-
-    /** z. B. „NAS: 1,2 TB frei – \\192.168.178.50\home\FireTV4K“ */
-    private fun nasLine(state: String): String = "🌐  NAS: $state – " + (Nas.stored(this)?.label ?: "")
-
-    /** Index des NAS-Eintrags im Speicher-Menü (fürs Zurück) */
-    private fun nasEntry(): Int = if (android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true)) 1 else 2
 
     /**
      * NAS-Speicher (nur dieses Gerät): Downloads auf der Windows-Dateifreigabe speichern und von dort abspielen.
@@ -1035,24 +1062,14 @@ class HomeActivity : AppCompatActivity() {
             nasForm()
             return
         }
-        val on = Nas.enabled(this)
-        val items = arrayOf(
-            "Downloads und Aufnahmen auf dem NAS: " + if (on) "an" else "aus",
-            "Einrichten … (" + cfg.label + ")",
+        val rows = listOf(
+            MenuRow(0, R.drawable.ic_m_nas, "Auf dem NAS speichern", "Downloads und Aufnahmen dieses Geräts",
+                switch = { Nas.enabled(this) }) { Nas.setEnabled(this, !Nas.enabled(this)) },
+            MenuRow(1, R.drawable.ic_m_edit, "Zugang einrichten", cfg.label, more = true) { nasForm() },
         )
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("NAS-Speicher")
-            .setItems(items) { _, which ->
-                if (which == 0) {
-                    Nas.setEnabled(this, !on)
-                    nasMenu(0)
-                } else nasForm()
-            }
-            .setOnCancelListener { storageMenu(nasEntry()) }
-            .create()
-        openDialog = dialog
-        dialog.show3d()
-        focusEntry(dialog, selected)
+        openDialog = glassMenu("NAS-Speicher", "Einstellungen › Aufnahmen und Speicher", rows, selected) {
+            showSettings(MENU_STORAGE)
+        }
     }
 
     /** Formular: Server, Freigabe, Ordner, Benutzer, Passwort – Speichern prüft den Zugang (Schreibtest) */
@@ -1093,7 +1110,7 @@ class HomeActivity : AppCompatActivity() {
             .setTitle("NAS einrichten")
             .setView(scroll)
             .setPositiveButton("Speichern", null)
-            .setOnCancelListener { if (Nas.stored(this) != null) nasMenu(1) else storageMenu(nasEntry()) }
+            .setOnCancelListener { if (Nas.stored(this) != null) nasMenu(1) else showSettings(MENU_STORAGE) }
             .create()
         openDialog = dialog
         dialog.show3d()
@@ -1130,27 +1147,25 @@ class HomeActivity : AppCompatActivity() {
 
     /** Sicherung: erstellen oder einspielen */
     private fun backupMenu() {
-        AlertDialog.Builder(this)
-            .setTitle("Sicherung")
-            .setItems(arrayOf("💾  Sicherung erstellen", "📂  Sicherung einspielen")) { _, which ->
-                if (which == 0) exportBackup() else importBackup()
-            }
-            .backToSettings(MENU_BACKUP)
-            .show3d()
+        val rows = listOf(
+            MenuRow(0, R.drawable.ic_m_backup, "Sicherung erstellen", "Ohne Zugangsdaten") { exportBackup() },
+            MenuRow(1, R.drawable.ic_m_restore, "Sicherung einspielen", "Überschreibt vorhandene Einträge") { importBackup() },
+        )
+        openDialog = glassMenu("Sicherung", "Einstellungen › Profil und Sicherheit", rows, 0) { showSettings(MENU_BACKUP) }
     }
 
-    /** Freier Platz im Download-Ordner (SD-Karte), z. B. „SD-Karte: 45,2 GB frei von 119 GB“. */
+    /** Freier Platz im Download-Ordner (SD-Karte), z. B. „45,2 GB frei von 119 GB“. */
     @SuppressLint("UsableSpace") // reine Anzeige
     private fun sdCardLine(): String {
-        val path = Store.downloadDir(this) ?: return "💾  SD-Karte: Download-Ordner noch nicht festgelegt"
+        val path = Store.downloadDir(this) ?: return "Download-Ordner noch nicht festgelegt"
         val dir = File(path)
-        if (!dir.isDirectory) return "💾  SD-Karte: nicht eingelegt"
-        return "💾  SD-Karte: " + freeOf(dir)
+        if (!dir.isDirectory) return "nicht eingelegt"
+        return freeOf(dir)
     }
 
     /** Freier Platz im internen Speicher des Pocket TV */
     private fun deviceStorageLine(): String =
-        "📱  Gerätespeicher: " + freeOf(android.os.Environment.getDataDirectory())
+        freeOf(android.os.Environment.getDataDirectory())
 
     @SuppressLint("UsableSpace") // reine Anzeige
     private fun freeOf(dir: File): String =
@@ -1158,26 +1173,24 @@ class HomeActivity : AppCompatActivity() {
 
     /** Code für den Erwachsenen-Ordner: festlegen, ändern oder entfernen (Ändern/Entfernen nur mit dem bisherigen) */
     private fun codeMenu() {
-        val set = Pin.isSet(this)
-        val items = if (set) arrayOf("Code ändern", "Code entfernen") else arrayOf("Code festlegen")
-        AlertDialog.Builder(this)
-            .setTitle("Code für Erwachsenen-Ordner: " + if (set) "festgelegt" else "nicht festgelegt")
-            .setItems(items) { _, which ->
-                // Zurück in einer Code-Abfrage und nach getaner Arbeit: wieder ins Code-Menü
-                val back = { codeMenu() }
-                when {
-                    !set -> Pin.setup(this, back) { codeMenu() }
-                    // Code ändern: Zurück in der Neueingabe führt ins Code-Menü (der alte ist ja schon bestätigt)
-                    which == 0 -> Pin.verify(this, back) { Pin.setup(this, back) { codeMenu() } }
-                    else -> Pin.verify(this, back) {
-                        Pin.clear(this)
-                        Toast.makeText(this, "Code entfernt", Toast.LENGTH_SHORT).show()
-                        codeMenu()
-                    }
+        // Zurück in einer Code-Abfrage und nach getaner Arbeit: wieder ins Code-Menü
+        val back = { codeMenu() }
+        val rows = if (!Pin.isSet(this)) listOf(
+            MenuRow(0, R.drawable.ic_m_lock, "Code festlegen") { Pin.setup(this, back) { codeMenu() } },
+        ) else listOf(
+            // Code ändern: Zurück in der Neueingabe führt ins Code-Menü (der alte ist ja schon bestätigt)
+            MenuRow(0, R.drawable.ic_m_edit, "Code ändern") {
+                Pin.verify(this, back) { Pin.setup(this, back) { codeMenu() } }
+            },
+            MenuRow(1, R.drawable.ic_m_delete, "Code entfernen") {
+                Pin.verify(this, back) {
+                    Pin.clear(this)
+                    Toast.makeText(this, "Code entfernt", Toast.LENGTH_SHORT).show()
+                    codeMenu()
                 }
-            }
-            .backToSettings(MENU_CODE)
-            .show3d()
+            },
+        )
+        openDialog = glassMenu("Code", "Schützt den Erwachsenen-Ordner", rows, 0) { showSettings(MENU_CODE) }
     }
 
     // ---- Aufnahmen teilen (RecShare, seit 18.12.2026) ----
@@ -1186,67 +1199,59 @@ class HomeActivity : AppCompatActivity() {
      * Aufnahmen mit den anderen Geräten teilen: GitHub-Schlüssel, Name dieses Geräts, Stand. Den Schlüssel braucht
      * nur ein Gerät – der Heimnetz-Abgleich bringt ihn auf die anderen.
      */
-    private fun shareMenu(selected: Int = 0) {
+    private fun shareMenu(selected: Int = 4) {
         val on = RecShare.enabled(this)
         val problem = RecShare.tokenProblem
-        val items = ArrayList<Pair<Int, String>>()
-        items += 0 to ("🔑  GitHub-Schlüssel: " + when {
-            !on -> "fehlt – eintragen …"
-            problem != null -> "$problem – neu eintragen …"
-            else -> "eingetragen – ändern …"
-        })
-        items += 1 to ("📛  Name dieses Geräts: " + RecShare.deviceName(this))
-        items += 4 to ("⏺  Dieses Gerät nimmt auf: " + when (RecShare.role(this)) {
-            RecShare.Role.ALL -> "für alle Geräte"
-            RecShare.Role.OWN -> "nur für sich"
-            RecShare.Role.NONE -> "nein, nur planen und abspielen"
-        })
-        if (on) {
-            items += 2 to ("🔄  " + shareStatusLine() + " – jetzt abgleichen")
-            items += 3 to "🗑  Schlüssel entfernen (auf allen Geräten)"
-        }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Aufnahmen teilen")
-            .setItems(items.map { it.second }.toTypedArray()) { _, which ->
-                when (items[which].first) {
-                    0 -> shareTokenForm()
-                    1 -> shareNameForm()
-                    2 -> shareRefreshNow()
-                    3 -> confirmShareRemove()
-                    4 -> shareRoleMenu()
-                }
+        val rows = ArrayList<MenuRow>()
+        rows += MenuRow(4, R.drawable.ic_m_record, "Dieses Gerät nimmt auf", value = {
+            when (RecShare.role(this)) {
+                RecShare.Role.ALL -> "für alle Geräte"
+                RecShare.Role.OWN -> "nur für sich"
+                RecShare.Role.NONE -> "nein"
             }
-            .backToSettings(MENU_SHARE)
-            .create()
-        openDialog = dialog
-        dialog.show3d()
-        focusEntry(dialog, items.indexOfFirst { it.first == selected }.coerceAtLeast(0))
+        }, more = true) { shareRoleMenu() }
+        rows += MenuRow(1, R.drawable.ic_m_edit, "Name dieses Geräts", value = { RecShare.deviceName(this) }, more = true) {
+            shareNameForm()
+        }
+        rows += MenuRow(0, R.drawable.ic_m_key, "GitHub-Schlüssel", value = {
+            when {
+                !on -> "fehlt"
+                problem != null -> problem
+                else -> "eingetragen"
+            }
+        }, more = true) { shareTokenForm() }
+        if (on) {
+            rows += MenuRow(2, R.drawable.ic_m_sync, "Jetzt abgleichen", shareStatusLine()) { shareRefreshNow() }
+            rows += MenuRow(3, R.drawable.ic_m_delete, "Schlüssel entfernen", "Schaltet das Teilen auf allen Geräten aus") {
+                confirmShareRemove()
+            }
+        }
+        // ohne Schlüssel geht nichts: gleich dort beginnen
+        openDialog = glassMenu(
+            "Aufnahmen teilen", "Einstellungen › Aufnahmen und Speicher", rows, if (!on && selected == 4) 0 else selected,
+        ) { showSettings(MENU_SHARE) }
     }
 
     /** Welches Gerät aufnimmt ([RecShare.Role]); die Wahl gilt sofort, zurück ins Menü „Aufnahmen teilen“ */
     private fun shareRoleMenu() {
-        val roles = arrayOf(RecShare.Role.ALL, RecShare.Role.OWN, RecShare.Role.NONE)
-        val labels = arrayOf(
-            "Für alle Geräte (nimmt ihre Aufträge an)", "Nur für sich selbst", "Nein, nur planen und abspielen",
+        val roles = listOf(
+            Triple(RecShare.Role.ALL, "Für alle Geräte", "Nimmt auch die Aufträge der anderen an"),
+            Triple(RecShare.Role.OWN, "Nur für sich selbst", null),
+            Triple(RecShare.Role.NONE, "Nein", "Nur planen und abspielen"),
         )
-        val current = roles.indexOf(RecShare.role(this))
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Dieses Gerät nimmt auf")
-            .setSingleChoiceItems(labels, current) { d, which ->
-                RecShare.setRole(this, roles[which])
-                if (roles[which] == RecShare.Role.ALL) {
+        val current = roles.indexOfFirst { it.first == RecShare.role(this) }
+        val rows = roles.mapIndexed { i, (role, name, desc) ->
+            MenuRow(i, 0, name, desc) {
+                RecShare.setRole(this, role)
+                if (role == RecShare.Role.ALL) {
                     Toast.makeText(
                         this, "Im Standby sieht dieses Gerät jetzt alle 15 Minuten nach Aufträgen", Toast.LENGTH_LONG,
                     ).show()
                 }
-                d.dismiss()
                 shareMenu(4)
             }
-            .setOnCancelListener { shareMenu(4) }
-            .create()
-        openDialog = dialog
-        dialog.show3d()
-        focusEntry(dialog, current)
+        }
+        openDialog = glassMenu("Dieses Gerät nimmt auf", "Aufnahmen teilen", rows, current, current) { shareMenu(4) }
     }
 
     /** z. B. „Stand 18:02: 1 anderes Gerät, 2 Aufnahmen“ */
@@ -1448,7 +1453,7 @@ class HomeActivity : AppCompatActivity() {
             if (info.notes.isNotEmpty()) append("\n\n").append(info.notes.take(600))
         }
         val builder = AlertDialog.Builder(this)
-            .setTitle("⬆  Update verfügbar")
+            .setTitle("Update verfügbar")
             .setMessage(text)
             .setPositiveButton("Installieren") { _, _ -> startUpdate(info, fromSettings) }
             .setNegativeButton("Später") { _, _ -> if (fromSettings) showSettings(MENU_UPDATE) }

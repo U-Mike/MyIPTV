@@ -191,12 +191,12 @@ class LoginActivity : AppCompatActivity() {
     /** Server wählen: vorgegebene Adressen oder manuelle Eingabe (dann erscheint das Eingabefeld) */
     private fun chooseServer() {
         val current = etUrl.text.toString().trim()
-        val items = SERVERS.map { (if (!manualUrl && it == current) "✓  " else "     ") + it } +
-            ((if (manualUrl) "✓  " else "     ") + "✏  Manuelle Eingabe")
+        val items = SERVERS + "Manuelle Eingabe"
         val checked = if (manualUrl) SERVERS.size else SERVERS.indexOf(current).coerceAtLeast(0)
         AlertDialog.Builder(this)
             .setTitle("Server")
-            .setItems(items.toTypedArray()) { _, which ->
+            .glassChoice(items.toTypedArray(), if (manualUrl || current in SERVERS) checked else -1) { d, which ->
+                d.dismiss()
                 if (which < SERVERS.size) {
                     manualUrl = false
                     etUrl.setText(SERVERS[which])
