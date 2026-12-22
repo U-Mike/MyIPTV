@@ -15,7 +15,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
 import de.myiptv.tv.R
 
 /**
@@ -27,9 +26,7 @@ import de.myiptv.tv.R
  *
  * ▲▼ Thema (der Text wechselt sofort), OK/► in den Text, dort blättern ▲▼, ◄/Zurück zu den Themen, Zurück schließt.
  */
-class HelpActivity : AppCompatActivity() {
-    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(ScreenCompat.wrap(newBase))
-
+class HelpActivity : AppActivity() {
     private class Topic(val name: String, val icon: Int, val lines: List<String>)
 
     private lateinit var topics: List<Topic>
@@ -145,7 +142,7 @@ class HelpActivity : AppCompatActivity() {
 
     private fun lineView(line: String): View {
         if (line.startsWith("## ")) {
-            return label(line.substring(3), 14f, ACCENT, bold = true).apply { setPadding(0, px(16), 0, px(2)) }
+            return label(line.substring(3), 14f, Look.color(this, R.attr.selText), bold = true).apply { setPadding(0, px(16), 0, px(2)) }
         }
         // „Taste = Text“ und „[Einstellung] Text“: Name links in fester Breite, Erklärung rechts
         val eq = line.indexOf(" = ")
@@ -213,6 +210,5 @@ class HelpActivity : AppCompatActivity() {
         const val WHITE = 0xFFFFFFFF.toInt()
         const val BODY = 0xFFD6DEEA.toInt()
         const val DIM = 0xFFB4BFD0.toInt()
-        const val ACCENT = 0xFF9CC4FF.toInt()
     }
 }

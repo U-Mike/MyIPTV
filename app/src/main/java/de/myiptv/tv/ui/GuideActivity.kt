@@ -20,7 +20,6 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import de.myiptv.tv.ui.GlassToast as Toast
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.doOnNextLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -62,9 +61,7 @@ import kotlin.time.Duration.Companion.seconds
  * Sendung ist farbig hinterlegt. ◄ ► wählen die Sendung, ▲ ▼ den Sender, OK spielt den Sender ab;
  * Zurück aus dem Player führt wieder hierher.
  */
-class GuideActivity : AppCompatActivity() {
-    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(ScreenCompat.wrap(newBase))
-
+class GuideActivity : AppActivity() {
     companion object {
         /** sichtbarer Zeitraum in Minuten */
         private const val WINDOW_MIN = 180L
@@ -1093,7 +1090,7 @@ class GuideActivity : AppCompatActivity() {
         for (k in 0 until tabs.childCount) {
             val t = tabs.getChildAt(k) as TextView
             val sel = k == i
-            t.setTextColor(if (sel) 0xFF8FB8FF.toInt() else Color.WHITE)
+            t.setTextColor(if (sel) Look.color(this, R.attr.selText) else Color.WHITE)
             t.typeface = if (sel) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         }
     }
@@ -1782,7 +1779,7 @@ class GuideActivity : AppCompatActivity() {
                     layoutParams = RecyclerView.LayoutParams(-1, (40 * density).toInt())
                     gravity = android.view.Gravity.BOTTOM or android.view.Gravity.START
                     setPadding((10 * density).toInt(), 0, (10 * density).toInt(), (6 * density).toInt())
-                    setTextColor(0xFF8FB8FF.toInt())
+                    setTextColor(Look.color(context, R.attr.selText))
                     textSize = 17f
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
@@ -1827,6 +1824,7 @@ class GuideActivity : AppCompatActivity() {
         /** Sport-Reiter: die Übertragungen dieser Zeile (ein Tag, ein Sender), sonst leer */
         var hits: List<EpgEntry> = emptyList()
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val accent = Look.color(ctx, R.attr.selSolid)
         private val arrowPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFB8C2D0.toInt()
             textSize = 22 * density
@@ -1869,7 +1867,7 @@ class GuideActivity : AppCompatActivity() {
 
             // Sendername (mit Logo)
             r.set(0f, top, nameWidth, bottom)
-            fill.color = if (focused) 0xFF2F80ED.toInt() else 0x33FFFFFF
+            fill.color = if (focused) accent else 0x33FFFFFF
             canvas.drawRoundRect(r, radius, radius, fill)
             var textX = 10 * density
             logos[it.icon]?.let { d ->
@@ -1923,8 +1921,8 @@ class GuideActivity : AppCompatActivity() {
                         val running = now >= e.startMs && now < e.endMs
                         val selected = focused && cursor >= e.startMs && cursor < e.endMs
                         fill.color = when {
-                            selected -> 0xFF2F80ED.toInt()
-                            running -> if (focused) 0x992F80ED.toInt() else 0x662F80ED
+                            selected -> accent
+                            running -> (accent and 0xFFFFFF) or (if (focused) 0x99000000.toInt() else 0x66000000)
                             focused -> 0x40FFFFFF
                             else -> 0x1FFFFFFF
                         }
@@ -1986,8 +1984,8 @@ class GuideActivity : AppCompatActivity() {
                 val running = now >= e.startMs && now < e.endMs
                 val selected = first + k == sel
                 fill.color = when {
-                    selected -> 0xFF2F80ED.toInt()
-                    running -> if (focused) 0x992F80ED.toInt() else 0x662F80ED
+                    selected -> accent
+                    running -> (accent and 0xFFFFFF) or (if (focused) 0x99000000.toInt() else 0x66000000)
                     focused -> 0x40FFFFFF
                     else -> 0x1FFFFFFF
                 }

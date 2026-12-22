@@ -8,7 +8,7 @@ import androidx.appcompat.app.AlertDialog
  * Alle Menüs/Abfragen der App nutzen das statt `show()`.
  */
 fun AlertDialog.show3d(): AlertDialog {
-    // Menüzeilen ([MenuAdapter]): die blaue Fokusfläche liegt mit etwas Abstand im Menü statt bis an den Rand
+    // Menüzeilen ([MenuAdapter]): die Fokusfläche liegt mit etwas Abstand im Menü statt bis an den Rand
     listView?.takeIf { it.adapter is MenuAdapter }?.apply {
         val pad = (8 * resources.displayMetrics.density).toInt()
         setPadding(pad, 0, pad, pad)

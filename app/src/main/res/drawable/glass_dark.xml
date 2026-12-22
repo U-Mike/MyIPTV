@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Glasfläche über laufendem Bild (Player): dunkler getönt, damit Text lesbar bleibt -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <gradient android:angle="315" android:endColor="#A6101A33" android:startColor="#A62A3558" />
+    <gradient android:angle="315" android:endColor="?attr/bgInfoEnd" android:startColor="?attr/bgInfoStart" />
     <stroke android:width="1dp" android:color="#66FFFFFF" />
     <corners android:radius="16dp" />
 </shape>

@@ -42,6 +42,7 @@
              gleichen Glas-Look. Maße: (138 − 16) / 2 = 61 dp, Abände 8 dp je Seite wie bei den großen Kacheln –
              so liegen Ober- und Unterkante genau auf einer Linie mit ihnen und alle Lücken sind 16 dp breit. -->
         <LinearLayout
+            android:id="@+id/tilesLeft"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="vertical">
@@ -85,7 +86,7 @@
                 tools:ignore="HardcodedText" />
         </LinearLayout>
 
-        <Space android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+        <Space android:id="@+id/spaceLeft" android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
         <Button android:id="@+id/btnLive" style="@style/Tile" android:nextFocusLeft="@id/btnYoutube" android:drawableTop="@drawable/ic_tile_live" android:drawablePadding="8dp" android:paddingTop="36dp" android:paddingBottom="26dp" android:text="Live-TV" />
         <Space android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
         <Button android:id="@+id/btnMovies" style="@style/Tile" android:drawableTop="@drawable/ic_tile_movie" android:drawablePadding="8dp" android:paddingTop="36dp" android:paddingBottom="26dp" android:text="Filme" />
@@ -95,27 +96,51 @@
         <Button android:id="@+id/btnFav" style="@style/Tile" android:drawableTop="@drawable/ic_tile_fav" android:drawablePadding="8dp" android:paddingTop="36dp" android:paddingBottom="26dp" android:text="Favoriten" />
         <Space android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
         <Button android:id="@+id/btnDownloads" style="@style/Tile" android:drawableTop="@drawable/ic_tile_download" android:drawablePadding="8dp" android:paddingTop="36dp" android:paddingBottom="26dp" android:text="Downloads" />
-        <Space android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+        <Space android:id="@+id/spaceRight" android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
 
         <!-- Temperatur in Dresden als kleine Kachel (wie YouTube/Prime), oben bündig mit den anderen; Farbe je
              nach Temperatur (kalt blau … warm rot); OK öffnet die Wetterseite -->
-        <Button
-            android:id="@+id/weather"
-            style="@style/Tile"
-            android:layout_width="61dp"
-            android:layout_height="61dp"
-            android:layout_gravity="top"
-            android:background="@drawable/tile_bg_small"
-            android:fontFamily="sans-serif-medium"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:lineSpacingExtra="4dp"
-            android:minWidth="0dp"
-            android:minHeight="0dp"
-            android:padding="2dp"
-            android:text="–°"
-            android:textSize="17sp"
-            tools:ignore="HardcodedText" />
+        <LinearLayout
+            android:id="@+id/tilesRight"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <Button
+                android:id="@+id/weather"
+                style="@style/Tile"
+                android:layout_width="61dp"
+                android:layout_height="61dp"
+                android:background="@drawable/tile_bg_small"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:lineSpacingExtra="4dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="2dp"
+                android:text="–°"
+                android:textSize="17sp"
+                tools:ignore="HardcodedText" />
+
+            <!-- Musikdienst (Amazon Music oder Spotify, Einstellungen → Darstellung → Kacheln); Name setzt HomeActivity -->
+            <Button
+                android:id="@+id/btnMusic"
+                style="@style/Tile"
+                android:background="@drawable/tile_bg_small"
+                android:layout_width="61dp"
+                android:layout_height="61dp"
+                android:drawableTop="@drawable/ic_tile_music"
+                android:drawablePadding="1dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingStart="2dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="2dp"
+                android:paddingBottom="6dp"
+                android:singleLine="true"
+                android:textSize="10sp" />
+        </LinearLayout>
 
     </LinearLayout>
 

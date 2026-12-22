@@ -14,7 +14,6 @@ import de.myiptv.tv.ui.GlassToast as Toast
 import java.io.File
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.edit
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
@@ -58,9 +57,7 @@ import java.util.Locale
 import kotlin.math.abs
 
 @OptIn(UnstableApi::class)
-class PlayerActivity : AppCompatActivity() {
-    override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(ScreenCompat.wrap(newBase))
-
+class PlayerActivity : AppActivity() {
     companion object {
         // Aufnahmen anderer Geräte (RecShare): so viel vorher fragen, so viel vorher die Wiedergabe beenden
         private const val SHARE_WARN_MS = 5 * 60_000L

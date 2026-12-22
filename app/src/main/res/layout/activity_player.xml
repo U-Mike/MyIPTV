@@ -66,7 +66,7 @@
                 android:layout_weight="1"
                 android:max="1000"
                 android:progressBackgroundTint="@color/panel_sel"
-                android:progressTint="@color/accent"
+                android:progressTint="?attr/selSolid"
                 android:secondaryProgressTint="@color/dim" />
 
             <TextView
@@ -141,7 +141,7 @@
             android:layout_marginTop="10dp"
             android:max="1000"
             android:progressBackgroundTint="@color/panel_sel"
-            android:progressTint="@color/accent"
+            android:progressTint="?attr/selSolid"
             android:secondaryProgressTint="@color/dim" />
 
         <LinearLayout

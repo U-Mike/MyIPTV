@@ -5,7 +5,7 @@
         <layer-list>
             <item>
                 <shape>
-                    <gradient android:angle="315" android:endColor="#D92563D9" android:startColor="#E64C9BFF" />
+                    <gradient android:angle="315" android:endColor="?attr/selEnd" android:startColor="?attr/selStart" />
                     <stroke android:width="2dp" android:color="#F2FFFFFF" />
                     <corners android:radius="18dp" />
                 </shape>

@@ -101,6 +101,45 @@ object Downloads {
         return if (rel.isEmpty()) root.label else root.label + " – Ordner „" + rel + "“"
     }
 
+    /** eingelegte SD-Karte (kein USB-Stick) oder null – der Beamer und die Fire TV Sticks haben keine */
+    fun sdCard(c: Context): File? {
+        val card = removable(c).firstOrNull { !it.second }?.first
+        // merken: Nur auf Geräten, die schon einmal eine Karte hatten, ist „nicht eingelegt“ eine sinnvolle Angabe
+        if (card != null && !Store.sdSeen(c)) Store.setSdSeen(c)
+        return card
+    }
+
+    /** eingehängte Wechselspeicher: Ordner und ob es USB ist */
+    private fun removable(c: Context): List<Pair<File, Boolean>> {
+        if (Build.VERSION.SDK_INT < 24) return emptyList()
+        return runCatching {
+            val sm = c.getSystemService(Context.STORAGE_SERVICE) as StorageManager
+            sm.storageVolumes.filter { it.isRemovable && !it.isPrimary && it.state == Environment.MEDIA_MOUNTED }.mapNotNull { v ->
+                val id = v.uuid ?: return@mapNotNull null
+                val usb = v.getDescription(c).orEmpty().contains("usb", ignoreCase = true) || usbMounted(id)
+                ((if (Build.VERSION.SDK_INT >= 30) v.directory else null) ?: File("/storage/$id")) to usb
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    /** USB-Speicher mit eigenem Namen verrät sich nur am Laufwerk: Gerätenummer 8 = USB, 179 = Speicherkarte */
+    private fun usbMounted(id: String): Boolean = runCatching {
+        File("/proc/self/mounts").useLines { rows -> rows.any { it.contains(id) && it.contains("public:8,") } }
+    }.getOrDefault(false)
+
+    /** liegt der Ordner im Gerät selbst (nicht auf SD-Karte/USB)? */
+    fun isInternal(dir: File): Boolean {
+        val p = dir.absolutePath
+        return !p.startsWith("/storage/") || p.startsWith("/storage/emulated") || p.startsWith("/storage/self")
+    }
+
+    /** „Gerätespeicher“, „SD-Karte“ oder „USB-Speicher“ – je nachdem, wo [dir] liegt */
+    fun storageName(c: Context, dir: File): String = when {
+        isInternal(dir) -> "Gerätespeicher"
+        removable(c).any { (root, usb) -> usb && isInside(dir, root) } -> "USB-Speicher"
+        else -> "SD-Karte"
+    }
+
     fun isInside(dir: File, root: File): Boolean {
         val d = dir.absolutePath
         val r = root.absolutePath.trimEnd('/')

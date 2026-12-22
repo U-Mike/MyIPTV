@@ -102,7 +102,7 @@ object Stereo {
                         android.graphics.RenderEffect.createBlurEffect(6f, 6f, android.graphics.Shader.TileMode.CLAMP))
                 } else if (back.size == 1) {
                     // Abdunklung gleichmäßig wie die Kacheln der Wetterseite (Nutzer: vorher links zu dunkel)
-                    c.setBackgroundColor(0xA6101826.toInt())
+                    c.setBackgroundColor((Look.color(activity, de.myiptv.tv.R.attr.bgPanelEnd) and 0xFFFFFF) or 0xA6000000.toInt())
                 } else {
                     c.background = null
                 }
