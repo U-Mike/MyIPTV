@@ -518,7 +518,8 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             // Brückenlampen kleiner und schwächer (Nutzerhinweis: zu groß und zu hell)
             val bridge = lamp[2] == LAMP_BRIDGE
             val r2 = if (bridge) 4 else 16
-            for (dy in -4..4) for (dx in -4..4) {
+            // am Mast ohne Bildlicht nichts aus dem Bild übernehmen: dahinter liegt ein helles Zeltdach
+            if (lamp[2] != LAMP_MAST) for (dy in -4..4) for (dx in -4..4) {
                 if (dx * dx + dy * dy > r2) continue
                 val x = cx + dx
                 val y = cy + dy
@@ -810,13 +811,16 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         const val LAMP_LOW = 0f
         const val LAMP_HIGH = 1f
         const val LAMP_BRIDGE = 2f
+        /** im Bild ein unbeleuchteter Mast: nur der gezeichnete Lampenkern leuchtet */
+        const val LAMP_MAST = 3f
         private fun lamp(x: Int, y: Int, kind: Float) = floatArrayOf(x / 1344f, y / 756f, kind)
         val LAMPS = arrayOf(
             // Brühlsche Terrasse
             lamp(174, 530, LAMP_HIGH), lamp(298, 530, LAMP_HIGH), lamp(361, 531, LAMP_HIGH),
             lamp(394, 530, LAMP_HIGH),
-            // Straße unter der Frauenkirche (die 4. bei x 620 ist im Bild ein unbeleuchteter Mast)
-            lamp(298, 572, LAMP_LOW), lamp(373, 569, LAMP_LOW), lamp(483, 562, LAMP_LOW), lamp(620, 544, LAMP_LOW),
+            // Straße unter der Frauenkirche (die 4. bei x 620 ist im Bild ein unbeleuchteter, höherer Mast;
+            // das Licht sitzt wie bei den ersten drei rund 14 Bildpunkte über der Straße, Nutzerwunsch)
+            lamp(298, 572, LAMP_LOW), lamp(373, 569, LAMP_LOW), lamp(483, 562, LAMP_LOW), lamp(620, 558, LAMP_MAST),
             // Anleger, Torbogen, Treppe und Brückenkopf
             // Torbogen-Licht klein und gedämpft wie die Brückenlampen (Nutzerwunsch)
             lamp(744, 554, LAMP_LOW), lamp(843, 550, LAMP_BRIDGE),
