@@ -11,7 +11,6 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
@@ -803,9 +802,6 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         const val NIGHT_ELEV = -12.0
         const val BACK_FADE_S = 3f // Überblendung des Himmelsbilds bei jeder Neuberechnung
 
-        /** Kantenlänge der Mondoberfläche in Bildpunkten */
-
-        /** Wolkenvorlagen: Anzahl und Größe */
         // Laternen in den Dresden-Bildern (alle 1344×756, gleicher Ausschnitt): x, y als Anteil, Art.
         // Art: an der Straße/am Wasser (spiegelt sich), hoch auf der Terrasse (keine Spiegelung), Brücke (nur abends)
         const val LAMP_LOW = 0f
@@ -833,9 +829,16 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             lamp(1229, 517, LAMP_BRIDGE),
         )
 
+        /** Wolkenvorlagen: Anzahl und Größe */
         const val CLOUD_SHAPES = 12
         const val CLOUD_W = 512
         const val CLOUD_H = 256
+
+        /** so viele Satelliten höchstens gleichzeitig */
+        const val MAX_SATELLITES = 3
+
+        /** so lange gelten die berechneten Sternörter (der Himmel dreht sich in der Zeit unter 0,1 Bildpunkte) */
+        const val SKY_STEP_MS = 250L
     }
 
     /** Färbung der Landschaft: tagsüber wie im Bild, abends wärmer und dunkler, nachts dunkelblau; bei trübem Wetter blasser. */
@@ -1003,7 +1006,7 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             paint.shader = glowShader(sx, sy, glowR, core, 110f * hidden, 4.2f)
             c.drawCircle(sx, sy, glowR, paint)
             // die Scheibe selbst zeichnet [drawSun] scharf in voller Auflösung
-            prepareSun(sx * 2f, sy * 2f, h, arc, sun[0].toFloat(), hidden)
+            prepareSun(sx * 2f, sy * 2f, h, sun[0].toFloat(), hidden)
         } else {
             val moon = 0xFFF4ECCF.toInt()
             val mr = r * 0.42f // deutlich kleiner als die Sonne (die wirkt durch ihren Schein größer)
@@ -1080,9 +1083,9 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     /**
      * Sonne wie ein Foto: kleine Scheibe (so groß wie der Mond), hoch am Himmel überstrahlt weiß mit engem, hellem
      * Hof; tief am Horizont orange bis rot, mit dunklerem Rand (Randverdunkelung), kaum Blendung und abgeplattet.
-     * [arc] 0 = am Horizont … 1 = hoch, [elev] = Sonnenhöhe in Grad.
+     * [elev] = Sonnenhöhe in Grad.
      */
-    private fun prepareSun(x: Float, y: Float, h: Int, @Suppress("UNUSED_PARAMETER") height: Float, elev: Float, hidden: Float) {
+    private fun prepareSun(x: Float, y: Float, h: Int, elev: Float, hidden: Float) {
         // Farbe/Blendung nach echter Höhe: unter ~8° wird sie gelb, orange, am Horizont rot
         val arc = (elev / 8f).coerceIn(0f, 1f)
         sunX = x
@@ -1388,7 +1391,7 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     /**
      * Hintergrundsterne: zufällig, aber fest an der Himmelskugel (bis −40° Deklination),
      * drehen sich daher mit den echten Sternbildern um den Polarstern. Felder: Polabstand (rad), sin/cos RA,
-     * sin/cos Dek., Größe, Phase, Funkeltempo, Farbnummer (in [starTints]). Wie am echten Himmel viele
+     * sin/cos Dek., Größe, Phase, Funkeltempo, Farbnummer (in [starTints]), Bildstelle x/y. Wie am echten Himmel viele
      * schwache und nur wenige helle; leicht bläulich, weiß oder gelblich.
      */
     private val starTints = intArrayOf(0xFFCFE0FF.toInt(), Color.WHITE, Color.WHITE, 0xFFFFF2D6.toInt(), 0xFFFFE2C4.toInt())
@@ -1408,6 +1411,7 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             floatArrayOf(
                 (PI / 2 - dec).toFloat(), sin(ra).toFloat(), cos(ra).toFloat(), sd, cos(dec).toFloat(),
                 size, r.nextFloat() * 6.28f, 1.2f + r.nextFloat() * 3.2f, r.nextInt(5).toFloat(),
+                0f, 0f, // Bildstelle, siehe SKY_STEP_MS
             )
         }
     }
@@ -1428,7 +1432,18 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private val sinLat = sin(Math.toRadians(DRESDEN_LAT)).toFloat()
     private val cosLat = cos(Math.toRadians(DRESDEN_LAT)).toFloat()
 
-    private fun setupSkyProjection(w: Int, h: Int) {
+    private var projTime = 0L
+    private var projW = 0
+    private var projH = 0
+
+    /** Ergebnis true = Sternörter neu rechnen, sonst gelten die gemerkten noch (spart je Bild über 2000 Umrechnungen) */
+    private fun setupSkyProjection(w: Int, h: Int): Boolean {
+        val now = SystemClock.uptimeMillis()
+        val horizon = if (moonHorizonY > 0f) moonHorizonY else h * 0.5f
+        if (w == projW && h == projH && horizon == skyHorizon && now - projTime < SKY_STEP_MS) return false
+        projTime = now
+        projW = w
+        projH = h
         val d = System.currentTimeMillis() / 86_400_000.0 + 2440587.5 - 2451545.0
         val lst = Math.toRadians(((280.46061837 + 360.98564736629 * d + DRESDEN_LON) % 360 + 360) % 360)
         skySinL = sin(lst).toFloat()
@@ -1436,8 +1451,9 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         poleX = w / 2f
         poleY = h * POLE_Y
         // genau unter dem Pol liegt der Nordhorizont, der Pol steht um die geografische Breite darüber
-        skyHorizon = if (moonHorizonY > 0f) moonHorizonY else h * 0.5f
+        skyHorizon = horizon
         skyScale = (skyHorizon - poleY) / tan(Math.toRadians(DRESDEN_LAT) / 2).toFloat()
+        return true
     }
 
     /** Stern an die Bildstelle ([projX], [projY]) rechnen; Ergebnis = Sichtbarkeit 0…1 (unter dem
@@ -1787,13 +1803,16 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         if (night > 0.02f) {
             val unit = h / 1080f * 2f
             val sky = night * (1f - cover * 0.9f)
-            setupSkyProjection(w, h)
+            val moved = setupSkyProjection(w, h)
             for (s in stars) {
                 // Hintergrundsterne: nur die Lage zählt (die Landschaft verdeckt ohnehin alles unter dem Horizont)
-                projectStar(s[1], s[2], s[3], s[4])
-                val vis = 1f
-                val x = projX
-                val y = projY
+                if (moved) {
+                    projectStar(s[1], s[2], s[3], s[4])
+                    s[9] = projX
+                    s[10] = projY
+                }
+                val x = s[9]
+                val y = s[10]
                 if (x < -4f || x > w + 4f || y < -4f || y > h) continue
                 // Funkeln: zwei überlagerte Schwingungen ergeben ein unregelmäßiges Flackern; helle Sterne
                 // funkeln kräftiger, schwache leuchten ruhiger
@@ -1801,7 +1820,7 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                 val bright = (size - 0.35f) / 1.6f
                 val flicker = sin(seconds * s[7] + s[6]) * sin(seconds * s[7] * 1.73f + s[6] * 2.1f)
                 val tw = (0.8f + (0.12f + 0.2f * bright) * flicker).coerceIn(0f, 1f)
-                val a = (255 * sky * vis * tw * (0.4f + 0.5f * bright)).toInt().coerceIn(0, 255)
+                val a = (255 * sky * tw * (0.4f + 0.5f * bright)).toInt().coerceIn(0, 255)
                 if (a < 4) continue
                 // echte Sterne sind nur Lichtpunkte: auch die hellsten kaum größer als ein, zwei Bildpunkte
                 val rad = (0.45f + size * 0.3f) * unit * 0.5f
@@ -1822,7 +1841,7 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                     }
                 }
             }
-            drawConstellations(canvas, w, h, sky, seconds, unit)
+            drawConstellations(canvas, w, h, sky, seconds, unit, moved)
             drawSatellite(canvas, w, h, dt, sky, unit)
             paint.color = Color.WHITE
             drawShootingStar(canvas, w, h, dt)
@@ -2087,14 +2106,14 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
      * Sternbilder dezent: echte Sterne nach Helligkeit und hauchdünne Verbindungslinien, nur bei klarer Nacht.
      * Lage aus [setupSkyProjection] (vorher im selben Bild aufgerufen); unter dem Horizont ausgeblendet.
      */
-    private fun drawConstellations(canvas: Canvas, w: Int, h: Int, sky: Float, seconds: Float, unit: Float) {
+    private fun drawConstellations(canvas: Canvas, w: Int, h: Int, sky: Float, seconds: Float, unit: Float, moved: Boolean) {
         updateLabelFade()
         val label = labelFade
         if (label > 0f) {
             labelPaint.textSize = h * 0.019f
         }
         for ((n, c) in constellations.withIndex()) {
-            for (i in 0 until c.n) {
+            if (moved) for (i in 0 until c.n) {
                 c.vis[i] = projectStar(c.sinRa[i], c.cosRa[i], c.sinDec[i], c.cosDec[i])
                 c.x[i] = projX
                 c.y[i] = projY
@@ -2145,10 +2164,10 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         // einzelne Namen: Polarstern (unter dem Stern) und Plejaden
         if (label > 0f) {
             val umi = constellations[0]
-            drawSkyLabel(canvas, "Polarstern", umi.x[0], umi.y[0] + h * 0.03f, w, h, sky * label * 0.55f)
+            drawSkyLabel("Polarstern", umi.x[0], umi.y[0] + h * 0.03f, w, h, sky * label * 0.55f)
             val single = constellations.last()
             if (single.vis[0] > 0f) {
-                drawSkyLabel(canvas, "Plejaden", single.x[0], single.y[0] + h * 0.025f, w, h, sky * label * 0.55f)
+                drawSkyLabel("Plejaden", single.x[0], single.y[0] + h * 0.025f, w, h, sky * label * 0.55f)
             }
         }
         drawPlanets(canvas, w, h, sky, unit, label)
@@ -2211,7 +2230,7 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     )
 
     /** Namen nur vormerken – gezeichnet werden sie gesammelt in [flushSkyLabels], damit sie sich nicht überlappen */
-    private fun drawSkyLabel(@Suppress("UNUSED_PARAMETER") canvas: Canvas, text: String, x: Float, y: Float, w: Int, h: Int, alpha: Float, fixed: Boolean = true) {
+    private fun drawSkyLabel(text: String, x: Float, y: Float, w: Int, h: Int, alpha: Float, fixed: Boolean = true) {
         if (alpha <= 0.01f) return
         // der Punkt selbst (Stern/Planet) muss im Bild und über der Stadt stehen
         if (x < 0f || x > w || y < 0f || y > skylineAt(x, w, h) + h * 0.03f) return
@@ -2364,13 +2383,12 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             canvas.drawCircle(x, y, rad, paint)
             paint.alpha = (paint.alpha * 0.14f * b).toInt()
             canvas.drawCircle(x, y, rad * 2.4f, paint)
-            if (label > 0f) drawSkyLabel(canvas, p.name, x, y + h * 0.028f, w, h, sky * vis * label * 0.6f)
+            if (label > 0f) drawSkyLabel(p.name, x, y + h * 0.028f, w, h, sky * vis * label * 0.6f)
         }
     }
 
     /** Satelliten am Himmel (höchstens [MAX_SATELLITES]): x, y (jetzt), vx, vy (oben am Himmel), Zeit, Lebensdauer, Ausblenddauer, Einblenddauer (0 = vom Rand) */
     private val satellites = ArrayList<FloatArray>()
-    @Suppress("PrivatePropertyName") private val MAX_SATELLITES = 3
 
     /**
      * Satelliten (Nutzerwunsch 17.12.2026): ganz kleine, ruhige Lichtpunkte (funkeln nicht), ziehen in zufälliger

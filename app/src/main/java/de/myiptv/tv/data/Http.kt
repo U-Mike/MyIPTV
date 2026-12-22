@@ -42,6 +42,18 @@ object Http {
         throw IOException("Zu viele Weiterleitungen")
     }
 
+    /** Dateigröße per 1-Byte-Anfrage; -1, wenn der Anbieter sie nicht verrät */
+    fun size(url: String): Long {
+        val c = open(url, mapOf("Range" to "bytes=0-0"))
+        return try {
+            val n = if (c.responseCode == 206) c.getHeaderField("Content-Range")?.substringAfter('/', "")
+            else c.getHeaderField("Content-Length")
+            n?.toLongOrNull() ?: -1L
+        } finally {
+            c.disconnect()
+        }
+    }
+
     fun getString(url: String, timeoutMs: Int = 0): String {
         val c = open(url, timeoutMs = timeoutMs)
         return try {

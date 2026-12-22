@@ -333,14 +333,6 @@ object RecDots {
         else -> 0
     }
 
-    /** Grafik unten rechts auf der Live-TV-Kachel; 0 = keine */
-    fun cornerDrawable(state: Int): Int = when (state) {
-        REC -> de.myiptv.tv.R.drawable.rec_dot_corner
-        PLAN -> de.myiptv.tv.R.drawable.plan_dot_corner
-        REC or PLAN -> de.myiptv.tv.R.drawable.both_dot_corner
-        else -> 0
-    }
-
     const val RED = 0xFFE53935.toInt()
     const val YELLOW = 0xFFFDD835.toInt()
 }

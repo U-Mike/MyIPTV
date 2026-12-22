@@ -18,7 +18,7 @@ import de.myiptv.tv.data.Store
  * 3D-Modus für die Videobrille (VITURE, Side-by-Side halbe Breite) – für die GANZE App, nicht nur die Startseite:
  * - jede Seite: Inhalt je Auge in eine Bildhälfte, der Seitenhintergrund hinten, die Bedienelemente davor
  *   ([installPage], automatisch über [register] für jede neu geöffnete Seite außer der Startseite)
- * - jeder Dialog (Menüs, Abfragen): über den eigenen WindowManager ([windowManager]) beim Öffnen abgefangen,
+ * - jeder Dialog (Menüs, Abfragen): über [prepareDialog] vor dem Anzeigen bzw. [watchDialogs] umgehängt,
  *   Fenster bildschirmfüllend, Dialog je Auge mittig in seiner Hälfte und etwas weiter vorn
  * - Meldungen: [GlassToast] zeichnet selbst je Auge
  * - Videos: Player mit TextureView (eine SurfaceView ließe sich nicht doppelt zeichnen), Bild je Auge flach
@@ -133,17 +133,9 @@ object Stereo {
     }
 
     /**
-     * Eigener WindowManager der Seiten (in `getSystemService` jeder Activity): fängt Dialogfenster ab und hängt
-     * ihren Inhalt in einen Doppel-Rahmen – so werden alle Menüs/Abfragen 3D, ohne jede Stelle einzeln umzubauen.
-     */
-    @Suppress("UNUSED_PARAMETER")
-    fun windowManager(activity: Activity, base: Any?): Any? =
-        // NICHT mehr einhüllen: Android 12 castet den WindowManager in Window.setWindowManager auf WindowManagerImpl
-        // (Absturz bei „Mehr“/„Info“/„Sichtbare Kategorien“). Dialoge werden jetzt nach dem Erscheinen umgehängt
-        // ([watchDialogs]).
-        base
-
-    /**
+     * NICHT über einen eigenen WindowManager lösen: Android 12 castet ihn in Window.setWindowManager auf
+     * WindowManagerImpl (Absturz bei „Mehr“/„Info“/„Sichtbare Kategorien“).
+     *
      * Dialoge im 3D-Modus: sobald die Seite den Fokus an ein Dialogfenster abgibt, alle offenen Dialogfenster der
      * App (offizielle Schnittstelle `WindowInspector`, ab Android 10) in den Doppel-Rahmen umhängen.
      */

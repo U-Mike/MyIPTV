@@ -4,12 +4,9 @@ import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.PixelFormat
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
-import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 
@@ -30,8 +27,7 @@ class LauncherService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
 
     /** schwarze Abdeckung über dem System-Startbildschirm, bis MyIPTV wieder vorn ist */
-    private var cover: View? = null
-    private val hideCoverRunnable = Runnable { hideCover() }
+    private val cover = HomeCover(this, handler, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
 
     /** wann sich zuletzt ein Fenster der Fire-TV-Einstellungen gemeldet hat */
     private var amazonSettingsAt = 0L
@@ -41,7 +37,7 @@ class LauncherService : AccessibilityService() {
     }
 
     override fun onDestroy() {
-        hideCover()
+        cover.hide()
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -70,8 +66,7 @@ class LauncherService : AccessibilityService() {
             pkg == packageName -> {
                 systemHomeWanted = false
                 // kurz warten, bis MyIPTV gezeichnet ist, dann die Abdeckung weg
-                handler.removeCallbacks(hideCoverRunnable)
-                handler.postDelayed(hideCoverRunnable, 300)
+                cover.hideIn(300)
             }
             // eine andere App kommt nach vorn (z. B. Fire-TV-Einstellungen): der Wunsch nach dem System-Startbildschirm
             // gilt nur bis dahin – sonst käme man beim Fire TV (Home kommt hier nicht an) nie mehr zu MyIPTV zurück
@@ -81,7 +76,7 @@ class LauncherService : AccessibilityService() {
             !systemHomeWanted -> {
                 // Fire TV: Nach Home darf MyIPTV erst nach ~5 s nach vorn (Android-Sperre) – so lange das
                 // schwarz abdecken, statt des Amazon-Startbildschirms
-                showCover()
+                cover.show()
                 openMyIptv()
             }
         }
@@ -108,52 +103,15 @@ class LauncherService : AccessibilityService() {
         if (foreground == packageName) openSystemHome() else openMyIptv()
     }
 
-    private fun showCover() {
-        if (cover == null) {
-            // schwarz mit blauem Lade-Ring in der Mitte (Blau wie die ausgewählten Kacheln)
-            val ring = android.widget.ProgressBar(this).apply {
-                isIndeterminate = true
-                indeterminateTintList = android.content.res.ColorStateList.valueOf(getColor(de.myiptv.tv.R.color.accent))
-            }
-            val size = (64 * resources.displayMetrics.density).toInt()
-            val v = android.widget.FrameLayout(this).apply {
-                setBackgroundColor(Color.BLACK)
-                addView(ring, android.widget.FrameLayout.LayoutParams(size, size, android.view.Gravity.CENTER))
-            }
-            val lp = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_FULLSCREEN,
-                PixelFormat.OPAQUE,
-            )
-            val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-            if (runCatching { wm.addView(v, lp) }.isSuccess) cover = v
-        }
-        // Sicherheitsnetz: nie länger als 8 s stehen lassen
-        handler.removeCallbacks(hideCoverRunnable)
-        handler.postDelayed(hideCoverRunnable, 8000)
-    }
-
-    private fun hideCover() {
-        val v = cover ?: return
-        cover = null
-        runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(v) }
-    }
-
     private fun openMyIptv() {
         systemHomeWanted = false
         foreground = packageName
-        val i = Intent(this, HomeActivity::class.java)
-            .setAction(Intent.ACTION_MAIN)
-            .addCategory(Intent.CATEGORY_HOME)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        runCatching { startActivity(i) }
+        HomeCover.openMyIptv(this)
     }
 
     /** Google TV bzw. Amazon-Startbildschirm – je nachdem, welcher auf dem Gerät vorhanden ist */
     private fun openSystemHome() {
-        hideCover()
+        cover.hide()
         systemHomeWanted = true
         for ((pkg, cls) in SYSTEM_HOME_ACTIVITIES) {
             val i = Intent(Intent.ACTION_MAIN)
@@ -161,12 +119,7 @@ class LauncherService : AccessibilityService() {
                 .setComponent(ComponentName(pkg, cls))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (runCatching { startActivity(i) }.isSuccess) {
-                val now = android.os.SystemClock.elapsedRealtime()
-        // Fire TV: die Einstellungen öffnen sich als Fenster über dem Amazon-Startbildschirm, der sich dabei kurz
-        // mitmeldet – diese Meldung direkt danach ist kein Home und darf nicht zu MyIPTV umleiten
-        if (pkg == AMAZON_SETTINGS) amazonSettingsAt = now
-        if (pkg == AMAZON_HOME && now - amazonSettingsAt < 2000) return
-        foreground = pkg
+                foreground = pkg
                 return
             }
         }

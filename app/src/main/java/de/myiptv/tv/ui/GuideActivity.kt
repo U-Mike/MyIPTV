@@ -64,9 +64,6 @@ import kotlin.time.Duration.Companion.seconds
  */
 class GuideActivity : AppCompatActivity() {
     override fun attachBaseContext(newBase: Context) = super.attachBaseContext(ScreenCompat.wrap(newBase))
-    // 3D-Modus: Dialoge dieser Seite doppelt zeichnen
-    override fun getSystemService(name: String): Any? =
-        if (name == WINDOW_SERVICE) Stereo.windowManager(this, super.getSystemService(name)) else super.getSystemService(name)
 
     companion object {
         /** sichtbarer Zeitraum in Minuten */
@@ -887,22 +884,6 @@ class GuideActivity : AppCompatActivity() {
             else -> options += "🕒  Aufnahme auf „$name“ geplant" to {
                 Toast.makeText(this, "Ändern oder löschen geht nur auf „$name“", Toast.LENGTH_LONG).show()
             }
-        }
-    }
-
-    /** laufende Aufnahme eines anderen Geräts beenden lassen (es sieht alle 30 s nach) */
-    private fun stopForeign(f: RecShare.Entry) {
-        Toast.makeText(this, "„${f.deviceName}“ wird gebeten, die Aufnahme zu beenden …", Toast.LENGTH_SHORT).show()
-        lifecycleScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching { RecShare.answer(applicationContext, f, RecShare.STOP) }.getOrDefault(false)
-            }
-            Toast.makeText(
-                this@GuideActivity,
-                if (ok) "⏹ „${f.deviceName}“ beendet die Aufnahme in der nächsten halben Minute"
-                else "GitHub ist nicht erreichbar – „${f.deviceName}“ erfährt es nur über das Heimnetz",
-                Toast.LENGTH_LONG,
-            ).show()
         }
     }
 

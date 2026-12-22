@@ -10,19 +10,13 @@ import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
 import android.provider.Settings
-import android.view.Gravity
-import android.view.View
 import android.view.WindowManager
-import android.widget.FrameLayout
-import android.widget.ProgressBar
 import de.myiptv.tv.R
 
 /**
@@ -35,12 +29,15 @@ class HomeWatchService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var lastPkg = ""
-    private var lastCls = ""
     private var lastTs = 0L
     /** nach „Fire-TV-Startseite“: Amazon-Startbildschirm ist angekommen – jedes weitere Vorkommen = Home gedrückt */
     private var homeArrived = false
-    private var cover: View? = null
-    private val hideCoverRunnable = Runnable { hideCover() }
+    private val cover by lazy {
+        @Suppress("DEPRECATION")
+        val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        else WindowManager.LayoutParams.TYPE_PHONE
+        HomeCover(this, handler, type)
+    }
 
     private val poll = object : Runnable {
         override fun run() {
@@ -61,7 +58,7 @@ class HomeWatchService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
-        hideCover()
+        cover.hide()
         super.onDestroy()
     }
 
@@ -91,7 +88,6 @@ class HomeWatchService : Service() {
         val prevPkg = lastPkg
         lastTs = ts
         lastPkg = pkg
-        lastCls = cls ?: ""
         val isAmazonHome = pkg == AMAZON_HOME && cls == AMAZON_HOME_ACTIVITY
         if (isAmazonHome && LauncherService.systemHomeWanted && !firstRun) {
             // gewollt geöffnet: das erste Mal stehen lassen, danach (Home gedrückt / aus anderer App zurück) umleiten
@@ -103,53 +99,14 @@ class HomeWatchService : Service() {
             pkg == packageName -> {
                 LauncherService.systemHomeWanted = false
                 homeArrived = false
-                handler.removeCallbacks(hideCoverRunnable)
-                handler.postDelayed(hideCoverRunnable, 300)
+                cover.hideIn(300)
             }
             isAmazonHome && !LauncherService.systemHomeWanted -> {
                 homeArrived = false
-                showCover()
-                val i = Intent(this, HomeActivity::class.java)
-                    .setAction(Intent.ACTION_MAIN)
-                    .addCategory(Intent.CATEGORY_HOME)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-                runCatching { startActivity(i) }
+                cover.show()
+                HomeCover.openMyIptv(this)
             }
         }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun showCover() {
-        if (cover == null) {
-            val ring = ProgressBar(this).apply {
-                isIndeterminate = true
-                indeterminateTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.accent))
-            }
-            val size = (64 * resources.displayMetrics.density).toInt()
-            val v = FrameLayout(this).apply {
-                setBackgroundColor(Color.BLACK)
-                addView(ring, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
-            }
-            val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else WindowManager.LayoutParams.TYPE_PHONE
-            val lp = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT,
-                type,
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_FULLSCREEN,
-                PixelFormat.OPAQUE,
-            )
-            val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-            if (runCatching { wm.addView(v, lp) }.isSuccess) cover = v
-        }
-        handler.removeCallbacks(hideCoverRunnable)
-        handler.postDelayed(hideCoverRunnable, 8000)
-    }
-
-    private fun hideCover() {
-        val v = cover ?: return
-        cover = null
-        runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(v) }
     }
 
     @Suppress("DEPRECATION")

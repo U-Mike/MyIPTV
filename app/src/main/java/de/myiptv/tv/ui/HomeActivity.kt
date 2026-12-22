@@ -42,9 +42,6 @@ import de.myiptv.tv.data.WeatherService
 
 class HomeActivity : AppCompatActivity() {
     override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(ScreenCompat.wrap(newBase))
-    // 3D-Modus: Dialoge dieser Seite doppelt zeichnen
-    override fun getSystemService(name: String): Any? =
-        if (name == WINDOW_SERVICE) Stereo.windowManager(this, super.getSystemService(name)) else super.getSystemService(name)
 
     companion object {
         private const val BACKUP_NAME = "MyIPTV-Sicherung.json"

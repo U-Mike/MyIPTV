@@ -218,16 +218,7 @@ object MediaServer {
     /** Ermittelt die Gesamtgröße mit einer 1-Byte-Range-Anfrage. */
     private fun probeSize(r: Remote) {
         try {
-            val conn = Http.open(r.url, mapOf("Range" to "bytes=0-0"))
-            try {
-                r.total = if (conn.responseCode == 206) {
-                    conn.getHeaderField("Content-Range")?.substringAfter('/', "")?.toLongOrNull() ?: -1L
-                } else {
-                    conn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
-                }
-            } finally {
-                conn.disconnect()
-            }
+            r.total = Http.size(r.url)
         } catch (_: IOException) {
             // Größe bleibt unbekannt
         }

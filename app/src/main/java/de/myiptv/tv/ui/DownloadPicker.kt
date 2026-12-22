@@ -157,16 +157,7 @@ object DownloadPicker {
 
     /** Dateigröße per 1-Byte-Anfrage; -1 wenn der Anbieter sie nicht verrät (dann wird ohne Prüfung geladen). */
     fun probeSize(url: String): Long = try {
-        val conn = Http.open(url, mapOf("Range" to "bytes=0-0"))
-        try {
-            if (conn.responseCode == 206) {
-                conn.getHeaderField("Content-Range")?.substringAfter('/', "")?.toLongOrNull() ?: -1L
-            } else {
-                conn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
-            }
-        } finally {
-            conn.disconnect()
-        }
+        Http.size(url)
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {

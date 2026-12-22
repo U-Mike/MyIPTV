@@ -33,6 +33,8 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // alle Geräte haben ARM-Prozessoren – die FFmpeg-Bibliotheken für x86 (nur Emulator) machten 3 MB aus
+            ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
             // am PC ohne GitHub-Schlüssel: der Debug-Schlüssel des PCs (derselbe wie auf den Geräten)
             signingConfig = signingConfigs.findByName("ci") ?: signingConfigs.getByName("debug")
         }

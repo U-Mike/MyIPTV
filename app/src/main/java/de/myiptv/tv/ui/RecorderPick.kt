@@ -47,3 +47,19 @@ private fun AppCompatActivity.pickRecorder(list: List<Pair<String, String>>, the
             .show3d()
     }
 }
+
+/** laufende Aufnahme eines anderen Geräts beenden lassen (es sieht alle 30 s nach) */
+internal fun AppCompatActivity.stopForeign(f: RecShare.Entry) {
+    Toast.makeText(this, "„${f.deviceName}“ wird gebeten, die Aufnahme zu beenden …", Toast.LENGTH_SHORT).show()
+    lifecycleScope.launch {
+        val ok = withContext(Dispatchers.IO) {
+            runCatching { RecShare.answer(applicationContext, f, RecShare.STOP) }.getOrDefault(false)
+        }
+        Toast.makeText(
+            this@stopForeign,
+            if (ok) "⏹ „${f.deviceName}“ beendet die Aufnahme in der nächsten halben Minute"
+            else "GitHub ist nicht erreichbar – „${f.deviceName}“ erfährt es nur über das Heimnetz",
+            Toast.LENGTH_LONG,
+        ).show()
+    }
+}

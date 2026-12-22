@@ -51,9 +51,6 @@ import kotlin.time.Duration.Companion.seconds
  */
 class MovieInfoActivity : AppCompatActivity() {
     override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(ScreenCompat.wrap(newBase))
-    // 3D-Modus: Dialoge dieser Seite doppelt zeichnen
-    override fun getSystemService(name: String): Any? =
-        if (name == WINDOW_SERVICE) Stereo.windowManager(this, super.getSystemService(name)) else super.getSystemService(name)
 
     /** ▼ aus dem oberen Bereich in die Empfehlungen: immer auf den ersten Film ganz links */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
@@ -582,7 +579,6 @@ private val QUALITY_TAG = Regex("(?i)[(\\[]?\\b(?:4k|uhd|hdr10\\+?|hdr|2160p|108
         if (!firstTime) return
         // nachdem der Inhalt nach oben geglitten ist, die Plakate nacheinander einblenden
         val ad = SimilarAdapter(ArrayList()) { open(this, it) }
-        similarAdapter = ad
         rv.adapter = ad
         lifecycleScope.launch {
             delay(350)
@@ -593,7 +589,6 @@ private val QUALITY_TAG = Regex("(?i)[(\\[]?\\b(?:4k|uhd|hdr10\\+?|hdr|2160p|108
         }
     }
 
-    private var similarAdapter: SimilarAdapter? = null
 
     /** 8 Plakate gleichmäßig über die ganze Breite verteilt (gleiche Abstände dazwischen) */
     private class EvenSpacing(private val count: Int, private val itemW: Int) :
