@@ -524,6 +524,7 @@ object LiveRecorder {
         val saved = try {
             runCatching { fixer.finish() }
             if (fixer.filler() > 0) Log.i(TAG, "„${task.name}“: ${fixer.filler()} Bytes Ersatzfilm des Anbieters weggelassen")
+            if (fixer.pidChanges() > 0) Log.i(TAG, "„${task.name}“: ${fixer.pidChanges()}-mal andere Stromnummern angeglichen")
             if (fixer.jumps() > 0 || fixer.skipped() > 0) {
                 Log.i(TAG, "„${task.name}“: ${fixer.jumps()} Zeitsprünge herausgerechnet, ${fixer.skipped()} Bytes angeschnittener Pakete weggelassen")
             }

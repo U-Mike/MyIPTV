@@ -77,17 +77,29 @@ class DownloadsActivity : AppCompatActivity() {
         /** Aufnahme, aus der nichts wurde – hier oder auf einem anderen Gerät */
         val missed: MissedRecordings.Item? = null,
     ) {
-        /** Aufnahme: schon gesehener Anteil 0..1 (Balken wie bei Filmen), null = keiner */
+        /** schon gesehener Anteil 0..1 (Balken wie bei Filmen), bei laufender Aufnahme der aufgenommene; null = keiner */
         var progress: Float? = null
+        /** wird gerade aufgenommen (Balken rot) */
+        var recording = false
         /** Aufnahme: zu Ende gesehen (Haken) */
         var watched = false
 
         /** ändert sich diese Zeile, wird die Kachel neu gezeichnet */
-        val signature: String get() = title + "|" + badge + "|" + icon + "|" + progress + "|" + watched
+        val signature: String get() = title + "|" + badge + "|" + icon + "|" + progress?.let { (it * 200).toInt() } + "|" + watched
     }
 
     /** Stelle und „gesehen“ wie bei Filmen – der Player speichert Dateien (Aufnahmen, Filme, Folgen; auch NAS) unter MOVIE + Dateipfad */
     private fun addProgress(list: List<Row>) {
+        for (r in list) {
+            val until = when {
+                r.foreign != null -> if (r.foreign.running) r.foreign.end else 0L
+                r.task?.isRecording == true && r.task.state == Downloads.State.RUNNING -> r.task.recordUntil
+                else -> 0L
+            }
+            if (until <= r.time || r.time <= 0L) continue
+            r.recording = true
+            r.progress = ((System.currentTimeMillis() - r.time).toFloat() / (until - r.time)).coerceIn(0f, 1f)
+        }
         val prof = Store.activeProfile(this) ?: return
         val recs = list.filter { r -> r.file != null }
         if (recs.isEmpty()) return
@@ -317,13 +329,19 @@ class DownloadsActivity : AppCompatActivity() {
      */
     private fun findMissingPosters(visible: List<Row>) {
         if (posterJob?.isActive == true) return
-        val missing = visible.filter { it.cat != CAT_REC && it.plan == null && it.icon.isBlank() && posterTried.add(it.title) }
+        val missing = visible.filter { it.icon.isBlank() && it.plan == null && it.foreign == null && it.missed == null && posterTried.add(it.title) }
         if (missing.isEmpty()) return
         val src = de.myiptv.tv.data.Session.source(this) ?: return
         posterJob = lifecycleScope.launch {
             var found = false
-            for (kind in listOf(Kind.MOVIE, Kind.SERIES)) {
-                val wanted = missing.filter { (it.cat == CAT_SERIES) == (kind == Kind.SERIES) }
+            for (kind in listOf(Kind.MOVIE, Kind.SERIES, Kind.LIVE)) {
+                val wanted = missing.filter {
+                    kind == when (it.cat) {
+                        CAT_REC -> Kind.LIVE
+                        CAT_SERIES -> Kind.SERIES
+                        else -> Kind.MOVIE
+                    }
+                }
                 if (wanted.isEmpty()) continue
                 val all = try {
                     src.items(kind, de.myiptv.tv.data.CATEGORY_ALL)
@@ -336,12 +354,15 @@ class DownloadsActivity : AppCompatActivity() {
                     val byTitle = HashMap<String, String>()
                     for (s in all) {
                         if (s.icon.isBlank()) continue
-                        byTitle.putIfAbsent(MovieInfoActivity.matchTitle(s.name), s.icon)
+                        byTitle.putIfAbsent(MovieInfoActivity.matchTitle(s.displayName), s.icon)
                     }
                     wanted.mapNotNull { r ->
                         val name = if (kind == Kind.SERIES) {
                             EPISODE.find(r.title)?.let { r.title.substring(0, it.range.first).trimEnd(' ', '-', '–', '·', ':') }
                                 ?: r.title
+                        } else if (kind == Kind.LIVE) {
+                            // Aufnahme eines anderen Geräts: das Logo des Senders („Sender – Sendung (Datum)“)
+                            RecTitles.bare(RecTitles.display(r.title)).substringBefore(" – ").trim()
                         } else r.title
                         byTitle[MovieInfoActivity.matchTitle(name)]?.let { r.title to it }
                     }
@@ -762,13 +783,45 @@ class DownloadsActivity : AppCompatActivity() {
             val progress: android.widget.ProgressBar = v.findViewById(R.id.watchProgress)
             /** Breite/Höhe des geladenen Plakats, 0 = unbekannt */
             var imageRatio = 0f
+            /** Aufnahme: Senderlogo auf einer Plakatfläche im Filmformat */
+            var card = false
+        }
+
+        /**
+         * Aufnahmen haben nur das Senderlogo, meist breit und flach – es bekommt eine eigene Plakatfläche im
+         * Filmformat (2:3), der Balken sitzt an deren Unterkante wie bei Filmen (Nutzerwunsch 22.12.2026).
+         */
+        private fun fitPoster(h: VH) {
+            val box = h.icon.parent as View
+            val d = resources.displayMetrics.density
+            val cardW = if (h.card && box.height > 0) minOf(box.width, box.height * 2 / 3) else 0
+            val lp = h.icon.layoutParams as android.widget.FrameLayout.LayoutParams
+            val want = if (cardW > 0) cardW else ViewGroup.LayoutParams.MATCH_PARENT
+            if (lp.width != want) {
+                lp.width = want
+                lp.gravity = android.view.Gravity.CENTER_HORIZONTAL
+                h.icon.layoutParams = lp
+            }
+            val pad = if (h.card) (12 * d).toInt() else 0
+            if (h.icon.paddingLeft != pad) h.icon.setPadding(pad, pad, pad, pad)
+            h.icon.setBackgroundResource(if (h.card) R.drawable.rec_poster else 0)
+            fitPosterProgress(box, h.progress, if (cardW > 0) cardW.toFloat() / box.height else h.imageRatio)
+            // „✓ Gesehen“ ebenfalls auf der Plakatfläche statt am Kachelrand
+            val side = if (cardW > 0) (box.width - cardW) / 2 else 0
+            val wl = h.watched.layoutParams as android.widget.FrameLayout.LayoutParams
+            val left = side + (4 * d).toInt()
+            if (wl.leftMargin != left) {
+                wl.leftMargin = left
+                wl.marginStart = left
+                h.watched.layoutParams = wl
+            }
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
             val h = VH(LayoutInflater.from(parent.context).inflate(R.layout.item_poster, parent, false))
             // Balken nur so breit wie das Plakat (wie in der Filmübersicht)
-            h.icon.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
-                if (r - l != or - ol || b - t != ob - ot) h.icon.post { fitPosterProgress(h.icon, h.progress, h.imageRatio) }
+            (h.icon.parent as View).addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+                if (r - l != or - ol || b - t != ob - ot) h.icon.post { fitPoster(h) }
             }
             return h
         }
@@ -787,8 +840,12 @@ class DownloadsActivity : AppCompatActivity() {
             val f = row.progress
             h.progress.visibility = if (f != null) View.VISIBLE else View.GONE
             if (f != null) h.progress.progress = (f * 1000).toInt().coerceIn(0, 1000)
+            h.progress.progressTintList = android.content.res.ColorStateList.valueOf(
+                if (row.recording) RecDots.RED else androidx.core.content.ContextCompat.getColor(this@DownloadsActivity, R.color.accent),
+            )
             h.imageRatio = 0f
-            fitPosterProgress(h.icon, h.progress, 0f)
+            h.card = row.cat == CAT_REC
+            fitPoster(h)
             h.icon.load(row.icon.ifBlank { null }) {
                 placeholder(R.drawable.placeholder)
                 error(R.drawable.placeholder)
@@ -797,7 +854,7 @@ class DownloadsActivity : AppCompatActivity() {
                     val d = result.drawable
                     if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) {
                         h.imageRatio = d.intrinsicWidth.toFloat() / d.intrinsicHeight
-                        fitPosterProgress(h.icon, h.progress, h.imageRatio)
+                        fitPoster(h)
                     }
                 })
             }

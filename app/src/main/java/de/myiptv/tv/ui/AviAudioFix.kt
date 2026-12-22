@@ -32,23 +32,29 @@ object AviAudioFix {
     /** Abtastwerte je AC3-Frame (6 Blöcke × 256) */
     private const val AC3_SAMPLES = 1536
 
+    /** dazu: Dateien im TS-Format (Aufnahmen) mit wechselndem Bild-/Tonformat, siehe [TsSwitch] */
     fun extractorsFactory(): ExtractorsFactory = Factory(DefaultExtractorsFactory())
 
     private class Factory(private val inner: DefaultExtractorsFactory) : ExtractorsFactory {
-        override fun createExtractors(): Array<Extractor> = wrap(inner.createExtractors())
+        private var parsers: SubtitleParser.Factory = androidx.media3.extractor.text.DefaultSubtitleParserFactory()
+        private var transcoding = true
+
+        override fun createExtractors(): Array<Extractor> = wrap(inner.createExtractors(), false)
 
         override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> =
-            wrap(inner.createExtractors(uri, responseHeaders))
+            wrap(inner.createExtractors(uri, responseHeaders), uri.scheme == "file")
 
         @Deprecated("Media3")
         @Suppress("DEPRECATION")
         override fun experimentalSetTextTrackTranscodingEnabled(textTrackTranscodingEnabled: Boolean): ExtractorsFactory {
             inner.experimentalSetTextTrackTranscodingEnabled(textTrackTranscodingEnabled)
+            transcoding = textTrackTranscodingEnabled
             return this
         }
 
         override fun setSubtitleParserFactory(subtitleParserFactory: SubtitleParser.Factory): ExtractorsFactory {
             inner.setSubtitleParserFactory(subtitleParserFactory)
+            parsers = subtitleParserFactory
             return this
         }
 
@@ -57,9 +63,12 @@ object AviAudioFix {
             return this
         }
 
-        private fun wrap(list: Array<Extractor>): Array<Extractor> = Array(list.size) { i ->
+        private fun wrap(list: Array<Extractor>, file: Boolean): Array<Extractor> = Array(list.size) { i ->
             val e = list[i]
-            if (e.underlyingImplementation is AviExtractor) Ac3AviExtractor(e) else e
+            val impl = e.underlyingImplementation
+            if (impl is AviExtractor) Ac3AviExtractor(e)
+            else if (file && impl is androidx.media3.extractor.ts.TsExtractor) TsSwitch.extractor(parsers, transcoding)
+            else e
         }
     }
 

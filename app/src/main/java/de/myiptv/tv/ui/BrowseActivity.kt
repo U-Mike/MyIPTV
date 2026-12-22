@@ -201,12 +201,13 @@ class BrowseActivity : AppCompatActivity() {
         updateRecCategories()
     }
 
-    /** Kategorien mit aufgenommenem (rot) bzw. geplantem (gelb) Sender markieren (nur Live-TV) */
+    /** Kategorien mit aufgenommenem (rot) bzw. geplantem (gelb) Sender markieren (nur Live-TV), egal auf welchem Gerät */
     private fun updateRecCategories() {
         if (!::catAdapter.isInitialized) return
         val recUrl = LiveRecorder.active?.url
         val planUrls = RecordingPlans.urls(this)
-        if (kind != Kind.LIVE || (recUrl == null && planUrls.isEmpty())) {
+        val foreign = if (kind == Kind.LIVE) RecShare.foreignUrls(this) else null
+        if (foreign == null || (recUrl == null && planUrls.isEmpty() && foreign.isEmpty)) {
             catAdapter.setMarked(emptyMap())
             return
         }
@@ -219,8 +220,8 @@ class BrowseActivity : AppCompatActivity() {
                         if (it.group.isBlank()) continue
                         val url = source.streamUrl(it)
                         var s = 0
-                        if (url == recUrl) s = s or RecDots.REC
-                        if (url in planUrls) s = s or RecDots.PLAN
+                        if (url == recUrl || url in foreign.running) s = s or RecDots.REC
+                        if (url in planUrls || url in foreign.planned) s = s or RecDots.PLAN
                         if (s != 0) out[it.group] = (out[it.group] ?: 0) or s
                     }
                     out
@@ -232,6 +233,13 @@ class BrowseActivity : AppCompatActivity() {
             }
             catAdapter.setMarked(states)
         }
+    }
+
+    private var shareJob: Job? = null
+
+    override fun onPause() {
+        shareJob?.cancel()
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -340,7 +348,7 @@ class BrowseActivity : AppCompatActivity() {
             isWatched = { watchedKeys.contains(it.favKey) },
             progressOf = { progressMap[it.favKey] },
             recState = { item ->
-                if (item.kind != Kind.LIVE || (LiveRecorder.active == null && RecordingPlans.urls(this).isEmpty())) 0
+                if (item.kind != Kind.LIVE || RecDots.anyState(this) == 0) 0
                 else RecDots.stateOf(this, listOf(source.streamUrl(item)))
             },
         )
@@ -543,6 +551,17 @@ class BrowseActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updateRecCategories()
+        if (kind == Kind.LIVE || mode == MODE_FAV) {
+            // Aufnahmen der anderen Geräte nachladen; kommt etwas Neues, meldet es [recChanged]
+            RecShare.start(this)
+            shareJob?.cancel()
+            shareJob = lifecycleScope.launch {
+                while (true) {
+                    RecShare.refreshAsync(this@BrowseActivity, 60_000L)
+                    delay(2 * 60_000L)
+                }
+            }
+        }
         if (!ready) return
         // nach einem Film: Haken und Fortschritt auf den Plakaten auffrischen – an Ort und Stelle, damit der
         // Fokus auf dem Film bleibt, der gerade geöffnet war (ein komplettes Neuaufbauen würde ihn verlieren)

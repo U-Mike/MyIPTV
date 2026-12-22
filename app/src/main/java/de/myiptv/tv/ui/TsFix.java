@@ -628,6 +628,343 @@ public final class TsFix {
         }
     }
 
+    // ------------------------------------------------------------------ Stromnummern
+
+    /**
+     * Gleiche Stromnummern (PID) in der ganzen Datei. Nach einem Abriss kann der Anbieter von einem anderen Server senden,
+     * der Bild und Ton unter anderen Nummern schickt. Der Player liest die Liste der Ströme (PMT) nur einmal am Anfang:
+     * Ab da käme bei ihm nichts mehr an, weder beim Abspielen noch beim Spulen (22.12.2026). Hier bekommt jeder spätere
+     * Strom die Nummer des entsprechenden ersten; was es am Anfang nicht gab, fällt weg.
+     */
+    public static final class Pids implements Visitor {
+        private final Visitor out;
+        private byte[] firstPat;
+        private byte[] firstPmt;
+        private int firstPmtPid = -1;
+        private int pmtPid = -1;
+        private int[][] first;
+        private int firstPcrPid = -1;
+        private int pcrPid = -1;
+        /** neue Nummer → alte, -1 = weglassen; null = alles wie am Anfang */
+        private int[] map;
+        /** so oft kamen Bild und Ton plötzlich unter anderen Nummern */
+        public int changes;
+
+        public Pids(Visitor out) {
+            this.out = out;
+        }
+
+        @Override
+        public void packet(byte[] b, int o, long pos) throws IOException {
+            int pid = pid(b, o);
+            boolean start = (b[o + 1] & 0x40) != 0;
+            if (pid == 0 && start) {
+                int p = pmtOf(b, o);
+                if (p > 0) {
+                    pmtPid = p;
+                    if (firstPmtPid < 0) {
+                        firstPmtPid = p;
+                        firstPat = copy(b, o);
+                    } else if (p != firstPmtPid) {
+                        table(firstPat, b, o, pos);
+                        return;
+                    }
+                }
+            } else if (pid == pmtPid && pid > 0) {
+                if (start) {
+                    int[] pcr = {-1};
+                    int[][] s = streamsOf(b, o, pcr);
+                    if (s != null && first == null) {
+                        first = s;
+                        firstPcrPid = pcr[0];
+                        firstPmt = copy(b, o);
+                    } else if (s != null) {
+                        compare(s, pcr[0]);
+                    }
+                }
+                if (map != null || pid != firstPmtPid) {
+                    if (start && firstPmt != null) table(firstPmt, b, o, pos);
+                    return;
+                }
+            } else if (map != null && pid != 0x1FFF) {
+                int to = map[pid];
+                long pcr = pid == pcrPid ? pcrOf(b, o) : -1;
+                if (pcr >= 0 && to != firstPcrPid) clock(pcr, pos);
+                if (to < 0) return;
+                if (to != pid) {
+                    byte[] c = copy(b, o);
+                    setPid(c, to);
+                    out.packet(c, 0, pos);
+                    return;
+                }
+            }
+            out.packet(b, o, pos);
+        }
+
+        /** Tabelle vom Anfang an Stelle der jetzigen (Paketzähler bleibt) */
+        private void table(byte[] t, byte[] b, int o, long pos) throws IOException {
+            byte[] c = t.clone();
+            c[3] = (byte) ((c[3] & 0xF0) | (b[o + 3] & 0x0F));
+            out.packet(c, 0, pos);
+        }
+
+        /** Uhr (PCR) unter der Nummer vom Anfang: eigenes Paket ohne Nutzdaten */
+        private void clock(long pcr, long pos) throws IOException {
+            byte[] c = new byte[PACKET];
+            java.util.Arrays.fill(c, (byte) 0xFF);
+            c[0] = SYNC;
+            c[1] = 0;
+            setPid(c, firstPcrPid);
+            c[3] = 0x20;
+            c[4] = (byte) (PACKET - 5);
+            c[5] = 0x10;
+            c[10] = 0x7E;
+            c[11] = 0;
+            writePcr(c, 0, pcr);
+            out.packet(c, 0, pos);
+        }
+
+        private void compare(int[][] now, int nowPcr) {
+            int[] m = new int[8192];
+            for (int i = 0; i < m.length; i++) m[i] = i;
+            boolean[] used = new boolean[first.length];
+            boolean[] done = new boolean[now.length];
+            // gleiche Nummer, dann gleiche Art der Daten (z. B. AAC), dann wenigstens Bild zu Bild und Ton zu Ton
+            for (int round = 0; round < 3; round++) {
+                for (int i = 0; i < now.length; i++) {
+                    if (done[i] || now[i][2] == 0) continue;
+                    for (int k = 0; k < first.length; k++) {
+                        if (used[k] || first[k][2] != now[i][2]) continue;
+                        if (round == 0 && first[k][0] != now[i][0]) continue;
+                        if (round == 1 && first[k][1] != now[i][1]) continue;
+                        used[k] = true;
+                        done[i] = true;
+                        m[now[i][0]] = first[k][0];
+                        break;
+                    }
+                }
+            }
+            boolean other = nowPcr != firstPcrPid;
+            for (int i = 0; i < now.length; i++) if (done[i] && m[now[i][0]] != now[i][0]) other = true;
+            if (!other) {
+                map = null;
+                pcrPid = nowPcr;
+                return;
+            }
+            for (int i = 0; i < now.length; i++) {
+                if (done[i]) continue;
+                // neuer Strom: unter seiner Nummer nur, wenn die am Anfang nicht vergeben war
+                boolean taken = now[i][2] != 0;
+                for (int[] f : first) taken |= f[0] == now[i][0];
+                if (taken) m[now[i][0]] = -1;
+            }
+            if (map == null || !java.util.Arrays.equals(map, m)) changes++;
+            map = m;
+            pcrPid = nowPcr;
+        }
+
+        private static byte[] copy(byte[] b, int o) {
+            byte[] c = new byte[PACKET];
+            System.arraycopy(b, o, c, 0, PACKET);
+            return c;
+        }
+
+        private static void setPid(byte[] b, int pid) {
+            b[1] = (byte) ((b[1] & 0xE0) | (pid >> 8));
+            b[2] = (byte) pid;
+        }
+
+        /** Beginn der Tabelle {@code id} im Paket, wenn sie ganz darin steht, sonst -1 */
+        private static int section(byte[] b, int o, int id) {
+            if ((b[o + 3] & 0x10) == 0) return -1;
+            int p = o + 4;
+            if ((b[o + 3] & 0x20) != 0) p += 1 + (b[o + 4] & 0xFF);
+            if (p >= o + PACKET) return -1;
+            p += 1 + (b[p] & 0xFF);
+            if (p + 12 > o + PACKET || (b[p] & 0xFF) != id) return -1;
+            int len = ((b[p + 1] & 0x0F) << 8) | (b[p + 2] & 0xFF);
+            return len >= 9 && p + 3 + len <= o + PACKET ? p : -1;
+        }
+
+        /** Nummer der Stromliste des ersten Programms */
+        private static int pmtOf(byte[] b, int o) {
+            int p = section(b, o, 0);
+            if (p < 0) return -1;
+            int end = p + 3 + (((b[p + 1] & 0x0F) << 8) | (b[p + 2] & 0xFF)) - 4;
+            for (int i = p + 8; i + 4 <= end; i += 4) {
+                if (((b[i] & 0xFF) << 8 | (b[i + 1] & 0xFF)) != 0) return ((b[i + 2] & 0x1F) << 8) | (b[i + 3] & 0xFF);
+            }
+            return -1;
+        }
+
+        /** Ströme der Liste: {Nummer, Art der Daten, 1 = Bild / 2 = Ton / 0 = anderes}; null = nicht lesbar */
+        private static int[][] streamsOf(byte[] b, int o, int[] pcr) {
+            int p = section(b, o, 2);
+            if (p < 0) return null;
+            int end = p + 3 + (((b[p + 1] & 0x0F) << 8) | (b[p + 2] & 0xFF)) - 4;
+            pcr[0] = ((b[p + 8] & 0x1F) << 8) | (b[p + 9] & 0xFF);
+            int i = p + 12 + (((b[p + 10] & 0x0F) << 8) | (b[p + 11] & 0xFF));
+            ArrayList<int[]> list = new ArrayList<>();
+            while (i + 5 <= end) {
+                int type = b[i] & 0xFF;
+                int pid = ((b[i + 1] & 0x1F) << 8) | (b[i + 2] & 0xFF);
+                int len = ((b[i + 3] & 0x0F) << 8) | (b[i + 4] & 0xFF);
+                if (type == 6) {
+                    // DVB: Tonart steht in der Beschreibung
+                    for (int d = i + 5; d + 2 <= Math.min(end, i + 5 + len); d += 2 + (b[d + 1] & 0xFF)) {
+                        int tag = b[d] & 0xFF;
+                        if (tag == 0x6A) type = 0x81;
+                        else if (tag == 0x7A) type = 0x87;
+                    }
+                }
+                list.add(new int[]{pid, type, kindOf(type)});
+                i += 5 + len;
+            }
+            return list.isEmpty() ? null : list.toArray(new int[0][]);
+        }
+
+        private static int kindOf(int type) {
+            switch (type) {
+                case 0x01: case 0x02: case 0x10: case 0x1B: case 0x24:
+                    return 1;
+                case 0x03: case 0x04: case 0x0F: case 0x11: case 0x81: case 0x87:
+                    return 2;
+                default:
+                    return 0;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Bild- und Tonformat
+
+    /**
+     * Format einer Einheit, deren Kopf (00 00 01 …) bei {@code p} beginnt: oben die Art wie in der Stromliste (0x0F AAC,
+     * 0x1B H.264 …), unten eine Kennung aus Abtastrate/Kanälen bzw. Profil/Bildgröße. 0 = hier nicht zu erkennen.
+     */
+    static long esFormat(byte[] b, int p, int end) {
+        if (p < 0 || p + 9 > end || b[p] != 0 || b[p + 1] != 0 || b[p + 2] != 1) return 0;
+        int sid = b[p + 3] & 0xFF;
+        int q = p + 9 + (b[p + 8] & 0xFF);
+        if ((sid & 0xF0) == 0xE0) {
+            for (int i = q; i + 16 <= end; i++) {
+                if (b[i] != 0 || b[i + 1] != 0 || b[i + 2] != 1) continue;
+                int h = b[i + 3] & 0xFF;
+                boolean avc = h == 0x67 || h == 0x47 || h == 0x27;
+                if (!avc && !(h == 0x42 && b[i + 4] == 1)) continue;
+                int x = 17;
+                for (int k = 3; k < 15; k++) x = x * 31 + b[i + k];
+                return ((avc ? 0x1BL : 0x24L) << 32) | (x & 0xFFFFFFFFL);
+            }
+            return 0;
+        }
+        return (sid & 0xE0) == 0xC0 || sid == 0xBD || sid == 0xFD ? audioFormat(b, q, end) : 0;
+    }
+
+    /** Tonformat, wenn bei {@code q} ein Ton-Kopf beginnt, sonst 0 */
+    static long audioFormat(byte[] b, int q, int end) {
+        if (q + 7 > end) return 0;
+        int b0 = b[q] & 0xFF;
+        int b1 = b[q + 1] & 0xFF;
+        int b2 = b[q + 2] & 0xFF;
+        int b3 = b[q + 3] & 0xFF;
+        // AC3 und LATM: Wechsel darin macht der Player selbst mit
+        if (b0 == 0x0B && b1 == 0x77) return ((b[q + 5] & 0xFF) >> 3 > 10 ? 0x87L : 0x81L) << 32;
+        if (b0 == 0x56 && (b1 & 0xE0) == 0xE0) return 0x11L << 32;
+        if (b0 != 0xFF || (b1 & 0xE0) != 0xE0) return 0;
+        int rate = (b2 >> 2) & 15;
+        if ((b1 & 0xF6) == 0xF0) {
+            if (rate > 12) return 0;
+            return (0x0FL << 32) | (b1 & 8) << 12 | (b2 >> 6) << 8 | rate << 4 | (b2 & 1) << 2 | b3 >> 6;
+        }
+        // MPEG-Ton: Version, Ebene, Abtastrate, mono
+        if ((b1 & 6) == 0 || (b1 & 0x18) == 8 || (b2 >> 4) == 15 || (b2 >> 4) == 0 || (rate & 3) == 3) return 0;
+        return (0x03L << 32) | (b1 & 0x1E) << 8 | (rate & 3) << 4 | (b3 >> 6 == 3 ? 1 : 0);
+    }
+
+    // ------------------------------------------------------------------ Auffälligkeiten
+
+    /**
+     * Schreibt beim Prüfen/Reparieren mit, was in der Aufnahme passiert (Lücken, andere Formate, andere Stromnummern) –
+     * mit Spielzeit und Byte-Stelle, zur Fehlersuche ohne die Datei selbst. Keine Bild- oder Toninhalte.
+     */
+    public static final class Report implements PacketSink {
+        private static final int MAX = 300;
+        private final ArrayList<String> lines = new ArrayList<>();
+        private final long[] formats = new long[8192];
+        private final long[] lastPes = new long[8192];
+        private final long[] units = new long[8192];
+        private long firstTime = -1;
+        private long clock = -1;
+        private long lastOffset;
+        Pids pids;
+        private int seenChanges;
+        /** so oft wechselt das Bild- oder Tonformat */
+        public int formatChanges;
+        private int more;
+
+        Report() {
+            java.util.Arrays.fill(lastPes, -1);
+        }
+
+        private void add(long pos, String what) {
+            if (lines.size() >= MAX) {
+                more++;
+                return;
+            }
+            long s = clock >= 0 && firstTime >= 0 ? Math.max(0, clock - firstTime) / SECOND : 0;
+            lines.add(String.format(java.util.Locale.ROOT, "%d:%02d:%02d @%d %s", s / 3600, s / 60 % 60, s % 60, pos, what));
+        }
+
+        @Override
+        public void packet(byte[] b, int o, long pos, long offset) {
+            if (offset != lastOffset) {
+                add(pos, "Zeitsprung herausgerechnet: " + unwrap((offset - lastOffset) & MASK, 0) / 90 + " ms");
+                lastOffset = offset;
+            }
+            if (pids != null && pids.changes != seenChanges) {
+                seenChanges = pids.changes;
+                add(pos, "andere Stromnummern");
+            }
+            int pid = pid(b, o);
+            long pcr = pcrOf(b, o);
+            if (pcr >= 0) {
+                if (firstTime < 0) firstTime = pcr;
+                long u = clock < 0 ? pcr : unwrap(pcr, clock);
+                if (clock >= 0 && u - clock > SECOND) add(pos, "Lücke " + (u - clock) / 90 + " ms");
+                if (u > clock) clock = u;
+            }
+            int p = pesAt(b, o);
+            if (p < 0) return;
+            units[pid]++;
+            long t = pesTime(b, o);
+            if (t >= 0 && clock >= 0) {
+                t = unwrap(t, clock);
+                if (lastPes[pid] >= 0 && Math.abs(t - lastPes[pid]) > SECOND) {
+                    add(pos, "PID " + pid + ": Zeit " + (t - lastPes[pid]) / 90 + " ms weiter");
+                }
+                lastPes[pid] = t;
+            }
+            long f = esFormat(b, p, o + PACKET);
+            if (f != 0 && f != formats[pid]) {
+                if (formats[pid] != 0) formatChanges++;
+                formats[pid] = f;
+                add(pos, "PID " + pid + ": Format " + Long.toHexString(f));
+            }
+        }
+
+        public String text() {
+            StringBuilder s = new StringBuilder();
+            for (String l : lines) s.append(l).append('\n');
+            if (more > 0) s.append("… und ").append(more).append(" weitere\n");
+            for (int i = 0; i < 8192; i++) {
+                if (units[i] == 0) continue;
+                s.append("PID ").append(i).append(": ").append(units[i]).append(" Einheiten, letzte ")
+                    .append(lastPes[i] < 0 || firstTime < 0 ? -1 : (lastPes[i] - firstTime) / SECOND).append(" s\n");
+            }
+            return s.toString();
+        }
+    }
+
     // ------------------------------------------------------------------ Aufnehmen
 
     /**
@@ -638,6 +975,7 @@ public final class TsFix {
     public static final class Stream {
         private final Timeline timeline;
         private final Filler filler;
+        private final Pids pids;
         private final Sync sync = new Sync();
         private final byte[] buf = new byte[256 * 1024];
         private int n;
@@ -645,7 +983,8 @@ public final class TsFix {
 
         public Stream(PacketSink out) {
             timeline = new Timeline(out);
-            filler = new Filler(timeline);
+            pids = new Pids(timeline);
+            filler = new Filler(pids);
         }
 
         public void feed(byte[] b, int off, int len) throws IOException {
@@ -675,6 +1014,11 @@ public final class TsFix {
             return timeline.jumps;
         }
 
+        /** so oft kamen Bild und Ton unter anderen Nummern */
+        public int pidChanges() {
+            return pids.changes;
+        }
+
         /** so viele Bytes Ersatzfilm wurden weggelassen */
         public long filler() {
             return filler.dropped;
@@ -697,11 +1041,14 @@ public final class TsFix {
         public final long[] pos;
         public final long[] offset;
         public final int jumps;
-        /** Ersatzfilm des Anbieters gefunden: an Ort und Stelle geht nichts, die Datei muss neu geschrieben werden */
-        public final boolean filler;
+        /**
+         * Ersatzfilm des Anbieters oder andere Stromnummern gefunden: an Ort und Stelle geht nichts, die Datei muss neu
+         * geschrieben werden
+         */
+        public final boolean rewrite;
 
-        Plan(long[] pos, long[] offset, int jumps, boolean filler) {
-            this.filler = filler;
+        Plan(long[] pos, long[] offset, int jumps, boolean rewrite) {
+            this.rewrite = rewrite;
             this.pos = pos;
             this.offset = offset;
             this.jumps = jumps;
@@ -730,7 +1077,7 @@ public final class TsFix {
     }
 
     /** Datei lesen und feststellen, wo die Zeitstempel springen (schreibt nichts) */
-    public static Plan analyze(RandomIo io, Progress p) throws IOException {
+    public static Plan analyze(RandomIo io, Report report, Progress p) throws IOException {
         final long len = io.length();
         final ArrayList<long[]> changes = new ArrayList<>();
         final long[] last = {0};
@@ -739,8 +1086,11 @@ public final class TsFix {
                 changes.add(new long[]{pos, off});
                 last[0] = off;
             }
+            if (report != null) report.packet(b, o, pos, off);
         });
-        Filler f = new Filler(t);
+        Pids pids = new Pids(t);
+        if (report != null) report.pids = pids;
+        Filler f = new Filler(pids);
         Sync s = new Sync();
         byte[] buf = new byte[CHUNK];
         long pos = 0;
@@ -751,11 +1101,11 @@ public final class TsFix {
             int used = scan(buf, n, eof, pos, s, f);
             if (used <= 0) break;
             pos += used;
-            if (f.dropped > 0) return new Plan(new long[0], new long[0], 0, true);
+            if (f.dropped > 0 || pids.changes > 0) return new Plan(new long[0], new long[0], 0, true);
             if (p != null && !p.update(pos, len)) throw new IOException("abgebrochen");
         }
         f.finish();
-        if (f.dropped > 0) return new Plan(new long[0], new long[0], 0, true);
+        if (f.dropped > 0 || pids.changes > 0) return new Plan(new long[0], new long[0], 0, true);
         t.finish();
         long[] ps = new long[changes.size()];
         long[] os = new long[changes.size()];
@@ -771,12 +1121,16 @@ public final class TsFix {
         void write(byte[] b, int len) throws IOException;
     }
 
-    /** Datei ohne Ersatzfilm und mit durchgehenden Zeitstempeln neu schreiben; liefert die weggelassenen Bytes */
-    public static long rewrite(RandomIo io, Sink sink, Progress p) throws IOException {
+    /**
+     * Datei ohne Ersatzfilm, mit durchgehenden Zeitstempeln und Stromnummern neu schreiben; liefert die weggelassenen
+     * Bytes (Ersatzfilm)
+     */
+    public static long rewrite(RandomIo io, Sink sink, Report report, Progress p) throws IOException {
         final long len = io.length();
         final byte[] out = new byte[PACKET * 5577]; // knapp 1 MB
         final int[] n = {0};
         Stream s = new Stream((b, o, pos, off) -> {
+            if (report != null) report.packet(b, o, pos, off);
             System.arraycopy(b, o, out, n[0], PACKET);
             n[0] += PACKET;
             if (n[0] == out.length) {
@@ -784,6 +1138,7 @@ public final class TsFix {
                 n[0] = 0;
             }
         });
+        if (report != null) report.pids = s.pids;
         byte[] buf = new byte[CHUNK];
         long pos = 0;
         while (pos < len) {

@@ -301,28 +301,29 @@ internal object RecordingWake {
 }
 
 /**
- * Markierungen für Aufnahmen: rot = läuft gerade, gelb = geplant. Zustand als Bits ([REC], [PLAN]), dazu die
- * passende Grafik (ein Punkt bzw. beide nebeneinander).
+ * Markierungen für Aufnahmen: rot = läuft gerade, gelb = geplant – gleich, auf welchem Gerät (Nutzerwunsch
+ * 22.12.2026: überall auf allen Geräten dasselbe Bild; Aufnahmen der anderen kommen aus [RecShare]). Zustand als
+ * Bits ([REC], [PLAN]), dazu die passende Grafik (ein Punkt bzw. beide nebeneinander).
  */
 object RecDots {
     const val REC = 1
     const val PLAN = 2
-
-    /** auf einem ANDEREN Gerät (geteilte Liste, [RecShare]): Ring statt Punkt – nur in der Programmübersicht */
-    const val F_REC = 4
-    const val F_PLAN = 8
 
     /** Zustand für einen Sender, der unter diesen Adressen läuft (Fassungen FHD/HD …) */
     fun stateOf(c: Context, urls: Collection<String>): Int {
         var s = 0
         if (LiveRecorder.active?.url?.let { it in urls } == true) s = s or REC
         if (RecordingPlans.urls(c).any { it in urls }) s = s or PLAN
+        val f = RecShare.foreignUrls(c)
+        if (f.running.any { it in urls }) s = s or REC
+        if (f.planned.any { it in urls }) s = s or PLAN
         return s
     }
 
     /** Zustand insgesamt (Startseiten-Kachel, Kategorie „Sendungen“) */
     fun anyState(c: Context): Int =
-        (if (LiveRecorder.active != null) REC else 0) or (if (RecordingPlans.urls(c).isNotEmpty()) PLAN else 0)
+        (if (LiveRecorder.active != null) REC else 0) or (if (RecordingPlans.urls(c).isNotEmpty()) PLAN else 0) or
+            RecShare.anyForeignState()
 
     /** Grafik für Listen (Kategorie, Reiter); 0 = keine */
     fun drawable(state: Int): Int = when (state) {
@@ -345,9 +346,8 @@ object RecDots {
 }
 
 /**
- * Unten rechts auf der Live-TV-Kachel (als foreground): Punkte für eigene Aufnahmen (rot läuft, gelb geplant) wie
- * bisher, dazu Ringe für Aufnahmen anderer Geräte ([RecDots.F_REC], [RecDots.F_PLAN]) – Reihenfolge von rechts
- * wie in der Programmübersicht, halb durchsichtig.
+ * Unten rechts auf der Live-TV-Kachel (als foreground): Punkte für Aufnahmen (rot läuft, gelb geplant) auf diesem oder
+ * einem anderen Gerät – Reihenfolge von rechts wie in der Programmübersicht, halb durchsichtig.
  */
 class RecCornerMarks(c: Context, private val state: Int) : android.graphics.drawable.Drawable() {
     private val density = c.resources.displayMetrics.density
@@ -359,24 +359,14 @@ class RecCornerMarks(c: Context, private val state: Int) : android.graphics.draw
         val r = 4f * density // 8 dp wie die bisherigen Punkte
         var cx = b.right - 12f * density - r
         val cy = b.bottom - 12f * density - r
-        fun mark(color: Int, ring: Boolean) {
+        fun mark(color: Int) {
             paint.color = color
             paint.alpha = paint.alpha * alphaFactor / 255
-            if (ring) {
-                paint.style = android.graphics.Paint.Style.STROKE
-                paint.strokeWidth = 1.6f * density
-                canvas.drawCircle(cx, cy, r - paint.strokeWidth / 2, paint)
-            } else {
-                paint.style = android.graphics.Paint.Style.FILL
-                canvas.drawCircle(cx, cy, r, paint)
-            }
+            canvas.drawCircle(cx, cy, r, paint)
             cx -= 12f * density
         }
-        if (state and RecDots.REC != 0) mark(DOT_RED, false)
-        if (state and RecDots.PLAN != 0) mark(DOT_YELLOW, false)
-        // Ringe etwas kräftiger, sonst verschwinden die dünnen Linien
-        if (state and RecDots.F_REC != 0) mark(RING_RED, true)
-        if (state and RecDots.F_PLAN != 0) mark(RING_YELLOW, true)
+        if (state and RecDots.REC != 0) mark(DOT_RED)
+        if (state and RecDots.PLAN != 0) mark(DOT_YELLOW)
     }
 
     override fun setAlpha(alpha: Int) {
@@ -393,8 +383,6 @@ class RecCornerMarks(c: Context, private val state: Int) : android.graphics.draw
     private companion object {
         const val DOT_RED = 0x99E53935.toInt()
         const val DOT_YELLOW = 0x99FDD835.toInt()
-        const val RING_RED = 0xCCE53935.toInt()
-        const val RING_YELLOW = 0xCCFDD835.toInt()
     }
 }
 

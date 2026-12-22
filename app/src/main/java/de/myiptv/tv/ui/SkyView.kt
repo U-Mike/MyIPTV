@@ -33,6 +33,7 @@ import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.tan
 import kotlin.math.max
 import kotlin.math.min
@@ -2589,6 +2590,31 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         }
     }
 
+    /**
+     * Eigener Zufall mit wechselndem Startwert: [rnd] beginnt bei jedem Start gleich, die ersten Sternschnuppen kamen
+     * darum immer an denselben Stellen (Nutzer 22.12.2026).
+     */
+    private val meteorRnd = Random(System.nanoTime())
+    /** Anfangsstellen der letzten Sternschnuppen */
+    private val lastMeteors = ArrayDeque<Pair<Float, Float>>()
+
+    /** Anfang irgendwo am Himmel: von acht zufälligen Stellen die, die am weitesten von den letzten weg liegt */
+    private fun meteorStart(w: Int, h: Int): Pair<Float, Float> {
+        var best = w / 2f to 0f
+        var bestGap = -1f
+        repeat(8) {
+            val x = w * (0.02f + 0.96f * meteorRnd.nextFloat())
+            val room = (skylineAt(x, w, h) - h * 0.12f).coerceAtLeast(h * 0.1f)
+            val y = room * meteorRnd.nextFloat()
+            val gap = lastMeteors.minOfOrNull { (px, py) -> hypot((x - px) / w, (y - py) / h) } ?: Float.MAX_VALUE
+            if (gap > bestGap) {
+                bestGap = gap
+                best = x to y
+            }
+        }
+        return best
+    }
+
     private fun drawShootingStar(canvas: Canvas, w: Int, h: Int, dt: Float) {
         var s = shooting
         if (s == null) {
@@ -2596,18 +2622,20 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             // (0,3–0,6 s), Richtung leicht verschieden, meist schräg nach unten
             // bei Bewölkung seltener (nur durch Lücken sichtbar), bei geschlossener Decke gar nicht
             val clear = ((0.95f - cover) / 0.95f).coerceIn(0f, 1f)
-            if (night > 0.6f && clear > 0f && rnd.nextFloat() < dt / 20f * clear) {
-                val dir = if (rnd.nextBoolean()) 1f else -1f
-                val speed = w * (1.4f + rnd.nextFloat() * 0.9f)
-                val angle = 0.25f + rnd.nextFloat() * 0.35f
+            if (night > 0.6f && clear > 0f && meteorRnd.nextFloat() < dt / 20f * clear) {
+                // kleiner als früher (Nutzer 22.12.2026) und über den ganzen Himmel verteilt, auch flach und steil
+                val dir = if (meteorRnd.nextBoolean()) 1f else -1f
+                val speed = w * (0.55f + meteorRnd.nextFloat() * 0.45f)
+                val angle = 0.1f + meteorRnd.nextFloat() * 1.1f
+                val from = meteorStart(w, h)
                 // Helligkeit wie in echt: meist schwach, selten eine hellere (Nutzer: manche waren zu auffällig);
                 // dazu passend kurzer Schweif
-                val r = rnd.nextFloat()
+                val r = meteorRnd.nextFloat()
                 val bright = 0.25f + 0.45f * r * r * r
                 s = floatArrayOf(
-                    rnd.nextFloat() * w * 0.8f + w * 0.1f, rnd.nextFloat() * h * 0.25f,
-                    dir * speed * cos(angle), speed * sin(angle), 0f, 0.3f + rnd.nextFloat() * 0.3f,
-                    bright, 0.03f + 0.03f * r,
+                    from.first, from.second,
+                    dir * speed * cos(angle), speed * sin(angle), 0f, 0.25f + meteorRnd.nextFloat() * 0.25f,
+                    bright, 0.03f + 0.025f * r,
                 )
                 // nur am Himmel: verglüht, bevor sie der Stadt-Silhouette nahe kommt (Abstand 4 % der Höhe)
                 val margin = h * 0.04f
@@ -2621,6 +2649,8 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                 if (t < s[5]) s[5] = t * 0.9f
                 if (s[5] < 0.15f) return
                 shooting = s
+                lastMeteors.addLast(from)
+                if (lastMeteors.size > 6) lastMeteors.removeFirst()
             } else {
                 return
             }
@@ -2636,7 +2666,7 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         val fade = sin(PI * s[4] / life).toFloat()
         val tail = s[7]
         paint.shader = LinearGradient(x, y, x - s[2] * tail, y - s[3] * tail, withAlpha(Color.WHITE, (255 * s[6] * fade * (1f - cover * 0.6f)).toInt()), withAlpha(Color.WHITE, 0), Shader.TileMode.CLAMP)
-        paint.strokeWidth = h / 900f
+        paint.strokeWidth = max(1f, h / 1200f)
         canvas.drawLine(x, y, x - s[2] * tail, y - s[3] * tail, paint)
         paint.shader = null
     }

@@ -40,7 +40,7 @@ import java.util.concurrent.Executors
  * einem Gerät, während ein anderes aufnimmt, stört man die Aufnahme. Deshalb legt jedes MyIPTV-Gerät seine
  * geplanten und laufenden Aufnahmen als eigene Datei im privaten GitHub-Repo [REPO] ab (`geraete/<Kennung>.json`,
  * auch unterwegs erreichbar) und liest die Dateien der anderen:
- * - Programmübersicht, Live-TV-Kachel und Downloads zeigen die Aufnahmen der anderen Geräte (Ringe statt Punkte).
+ * - Senderlisten, Kategorien, Programmübersicht, Live-TV-Kachel und Downloads zeigen sie wie die eigenen (Punkte).
  * - Vor dem Abspielen bzw. kurz vor Beginn einer fremden Aufnahme fragt der Player; ohne Antwort hat die Aufnahme
  *   Vorrang. Die Antwort („auslassen“/„beenden“) steht in der Datei des fragenden Geräts – das aufnehmende liest sie
  *   beim Start der Aufnahme und währenddessen alle 30 s ([RecordingService]).
@@ -607,10 +607,40 @@ object RecShare {
 
     fun deviceCount(): Int = others.size
 
-    /** gibt es Aufnahmen anderer Geräte: [RecDots.F_REC] = läuft, [RecDots.F_PLAN] = geplant (Live-TV-Kachel) */
+    /** Sender-Adressen (wie `source.streamUrl`) der Aufnahmen anderer Geräte – für Senderlisten und Kategorien */
+    class ForeignUrls(val running: Set<String>, val planned: Set<String>) {
+        val isEmpty: Boolean get() = running.isEmpty() && planned.isEmpty()
+    }
+
+    private val noUrls = ForeignUrls(emptySet(), emptySet())
+
+    /** „Zugang|Sender“ → Adresse; Profile lesen und Prüfsummen rechnen nicht bei jeder Zeile einer Liste */
+    @Volatile private var urlsFor: Pair<List<Pair<String, Boolean>>, ForeignUrls>? = null
+    @Volatile private var urlsAt = 0L
+
+    fun foreignUrls(c: Context): ForeignUrls {
+        val list = foreign()
+        if (list.isEmpty()) return noUrls
+        val key = list.map { it.acct + "|" + it.sid to it.running }
+        // (hin und wieder neu: inzwischen kann ein Profil dazugekommen sein)
+        val now = android.os.SystemClock.elapsedRealtime()
+        urlsFor?.let { if (it.first == key && now - urlsAt < 30_000L) return it.second }
+        val running = HashSet<String>()
+        val planned = HashSet<String>()
+        for (e in list) {
+            val url = urlFor(c, e.acct, e.sid) ?: continue
+            (if (e.running) running else planned) += url
+        }
+        return ForeignUrls(running, planned).also {
+            urlsFor = key to it
+            urlsAt = now
+        }
+    }
+
+    /** gibt es Aufnahmen anderer Geräte: [RecDots.REC] = läuft, [RecDots.PLAN] = geplant */
     fun anyForeignState(): Int {
         var s = 0
-        for (e in foreign()) s = s or (if (e.running) RecDots.F_REC else RecDots.F_PLAN)
+        for (e in foreign()) s = s or (if (e.running) RecDots.REC else RecDots.PLAN)
         return s
     }
 
@@ -1287,6 +1317,17 @@ object RecShare {
             }
             return PUB_RETRY
         }
+    }
+
+    /** Prüfbericht einer Aufnahme ([TsRepair]) unter „berichte/“ ablegen (blockierend); ohne Schlüssel nichts */
+    fun putReport(c: Context, name: String, text: String) {
+        val token = token(c) ?: return
+        val path = "berichte/" + sha(name) + ".txt"
+        val req = JSONObject().put("message", deviceName(c) + ": Prüfbericht")
+            .put("content", Base64.encodeToString(text.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
+        shaOf(token, path)?.let { req.put("sha", it) }
+        val r = request("PUT", API + path, token, body = req.toString())
+        Log.i(TAG, "Prüfbericht gespeichert: ${r.code}")
     }
 
     private fun shaOf(token: String, path: String): String? {

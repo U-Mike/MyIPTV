@@ -633,7 +633,7 @@ class GuideActivity : AppCompatActivity() {
         }
         source = src
         profile = prof
-        // Aufnahmen der anderen Geräte (Ringe) nachladen – kommt etwas Neues, zeichnet reloadPlans() neu
+        // Aufnahmen der anderen Geräte nachladen – kommt etwas Neues, zeichnet reloadPlans() neu
         RecShare.start(this)
         RecShare.refreshAsync(this, 60_000L)
         setContentView(R.layout.activity_guide)
@@ -673,7 +673,7 @@ class GuideActivity : AppCompatActivity() {
     /** Adressen aller Fassungen eines Senders – aufgenommen/geplant kann jede davon sein */
     private fun urlsOf(variants: List<StreamItem>): List<String> = variants.map { urlOf(it) }
 
-    /** Aufnahmen der ANDEREN Geräte (geteilte Liste, [RecShare]) – im Raster als Ringe */
+    /** Aufnahmen der ANDEREN Geräte (geteilte Liste, [RecShare]) – markiert wie eigene */
     private var foreignAll: List<RecShare.Entry> = emptyList()
 
     /** davon die geplanten als „Zugang|Sender|Sendungsbeginn“ */
@@ -687,7 +687,7 @@ class GuideActivity : AppCompatActivity() {
         updateTabDots()
     }
 
-    /** Sendung: [RecDots.REC] wird gerade aufgenommen, [RecDots.PLAN] Aufnahme geplant (F_… auf anderem Gerät) */
+    /** Sendung: [RecDots.REC] wird gerade aufgenommen, [RecDots.PLAN] Aufnahme geplant – hier oder auf einem anderen Gerät */
     private fun showState(urls: List<String>, e: EpgEntry): Int {
         var s = 0
         if (urls.any { "$it|${e.startMs}" in planKeys }) s = s or RecDots.PLAN
@@ -697,23 +697,12 @@ class GuideActivity : AppCompatActivity() {
         if (foreignAll.isNotEmpty()) {
             for (u in urls) {
                 val k = RecShare.keyOf(u)
-                if ("$k|${e.startMs}" in foreignPlanKeys) s = s or RecDots.F_PLAN
+                if ("$k|${e.startMs}" in foreignPlanKeys) s = s or RecDots.PLAN
                 if (foreignAll.any {
                         it.running && it.acct + "|" + it.sid == k && e.endMs > it.showStart && e.startMs < it.showEnd && e.endMs > now
                     }
-                ) s = s or RecDots.F_REC
+                ) s = s or RecDots.REC
             }
-        }
-        return s
-    }
-
-    /** Sender: wird auf einem anderen Gerät aufgenommen bzw. ist dort eine Aufnahme geplant? */
-    private fun foreignChannelState(urls: List<String>): Int {
-        if (foreignAll.isEmpty()) return 0
-        var s = 0
-        for (u in urls) {
-            val k = RecShare.keyOf(u)
-            for (f in foreignAll) if (f.acct + "|" + f.sid == k) s = s or (if (f.running) RecDots.F_REC else RecDots.F_PLAN)
         }
         return s
     }
@@ -728,7 +717,7 @@ class GuideActivity : AppCompatActivity() {
         }
     }
 
-    /** Platz, den die Punkte/Ringe oben rechts in einer Sendung brauchen */
+    /** Platz, den die Punkte oben rechts in einer Sendung brauchen */
     private fun dotsRoom(state: Int): Float =
         if (state == 0) 0f else (16f + (Integer.bitCount(state) - 1) * 13.5f) * density
 
@@ -737,12 +726,13 @@ class GuideActivity : AppCompatActivity() {
         if (!::tabs.isInitialized) return
         val recUrl = LiveRecorder.active?.url
         val planUrls = RecordingPlans.urls(this)
+        val foreign = RecShare.foreignUrls(this)
         val d = density
         val rec = LiveRecorder.active
         for (k in 0 until tabs.childCount) {
             val tab = tabs.getChildAt(k) as? TextView ?: continue
             var s = 0
-            if (recUrl != null || planUrls.isNotEmpty()) {
+            if (recUrl != null || planUrls.isNotEmpty() || foreignAll.isNotEmpty()) {
                 if (k < sportTabs.size) {
                     // Sport-Reiter: nur wenn genau das Spiel aufgenommen wird bzw. geplant ist (nicht irgendeine
                     // andere Sendung desselben Senders)
@@ -754,6 +744,7 @@ class GuideActivity : AppCompatActivity() {
                             val start = h.startMs
                             if (urls.any { "$it|$start" in planKeys }) s = s or RecDots.PLAN
                             if (rec != null && rec.isOn(urls) && rec.covers(start, start + 60_000L)) s = s or RecDots.REC
+                            if (foreignAll.isNotEmpty()) s = s or showState(urls, h)
                         }
                     }
                 } else {
@@ -763,8 +754,8 @@ class GuideActivity : AppCompatActivity() {
                         for (v in row.variants) {
                             if (v.group != row.item.group) continue
                             val u = urlOf(v)
-                            if (u == recUrl) s = s or RecDots.REC
-                            if (u in planUrls) s = s or RecDots.PLAN
+                            if (u == recUrl || u in foreign.running) s = s or RecDots.REC
+                            if (u in planUrls || u in foreign.planned) s = s or RecDots.PLAN
                         }
                         if (s == RecDots.REC or RecDots.PLAN) break
                     }
@@ -776,8 +767,7 @@ class GuideActivity : AppCompatActivity() {
     }
 
     /**
-     * Punkte nebeneinander zeichnen (gelb geplant, rot läuft), rechtsbündig an [right]; Aufnahmen eines anderen
-     * Geräts als Ring in derselben Farbe
+     * Punkte nebeneinander zeichnen (gelb geplant, rot läuft), rechtsbündig an [right]
      */
     private fun drawDots(canvas: Canvas, paint: Paint, state: Int, right: Float, cy: Float) {
         val r = 4.5f * density
@@ -790,25 +780,7 @@ class GuideActivity : AppCompatActivity() {
         if (state and RecDots.PLAN != 0) {
             paint.color = RecDots.YELLOW
             canvas.drawCircle(x, cy, r, paint)
-            x -= 3 * r
         }
-        if (state and (RecDots.F_REC or RecDots.F_PLAN) == 0) return
-        val style = paint.style
-        val width = paint.strokeWidth
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 1.8f * density
-        val ring = r - paint.strokeWidth / 2
-        if (state and RecDots.F_REC != 0) {
-            paint.color = RecDots.RED
-            canvas.drawCircle(x, cy, ring, paint)
-            x -= 3 * r
-        }
-        if (state and RecDots.F_PLAN != 0) {
-            paint.color = RecDots.YELLOW
-            canvas.drawCircle(x, cy, ring, paint)
-        }
-        paint.style = style
-        paint.strokeWidth = width
     }
 
     override fun onStart() {
@@ -842,7 +814,7 @@ class GuideActivity : AppCompatActivity() {
         val urls = urlsOf(row.variants)
         val plan = urls.firstNotNullOfOrNull { RecordingPlans.find(this, it, e.startMs) }
         val active = LiveRecorder.active?.takeIf { it.isOn(urls) && it.covers(e.startMs, e.endMs) && e.endMs > now }
-        // auf einem anderen Gerät geplant/aufgenommen bzw. dorthin beauftragt (Ring)
+        // auf einem anderen Gerät geplant/aufgenommen bzw. dorthin beauftragt
         val foreign = foreignOf(urls, e)
         val options = ArrayList<Pair<String, () -> Unit>>()
         when {
@@ -1938,7 +1910,7 @@ class GuideActivity : AppCompatActivity() {
             // leuchtete RTL an jedem Tag, weil heute etwas geplant ist)
             val urls = urlsOf(variants.ifEmpty { listOf(it) })
             val chState = if (hits.isNotEmpty()) hits.fold(0) { s, e -> s or showState(urls, e) }
-            else RecDots.stateOf(context, urls) or foreignChannelState(urls)
+            else RecDots.stateOf(context, urls)
             if (chState != 0) drawDots(canvas, fill, chState, nameWidth - 4.5f * density, top + 9 * density)
 
             // Sport-Reiter: rechts die Übertragungen dieses Tages als Liste statt des Zeitrasters (Nutzerwunsch)

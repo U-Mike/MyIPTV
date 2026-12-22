@@ -90,20 +90,27 @@ object TsRepair {
         val msg = try {
             val started = System.currentTimeMillis()
             open(file).use { io ->
-                val plan = TsFix.analyze(io) { done, total ->
+                val size = io.length()
+                val report = TsFix.Report()
+                val plan = TsFix.analyze(io, report) { done, total ->
                     job.percent = if (total > 0) (done * 100 / total).toInt() else 0
                     !job.cancel
                 }
                 Log.i(TAG, "Reparatur „${job.title}“: ${plan.jumps} Zeitsprünge (${(System.currentTimeMillis() - started) / 1000} s geprüft)")
-                if (plan.filler) {
+                if (plan.rewrite) {
                     job.writing = true
                     job.copying = true
                     job.percent = 0
-                    val removed = rewrite(app, file, io, job)
+                    val again = TsFix.Report()
+                    val removed = rewrite(app, file, io, job, again)
+                    share(app, file, job, size = size, text = again.text())
                     Log.i(TAG, "Reparatur „${job.title}“: $removed Bytes Ersatzfilm entfernt, fertig nach ${(System.currentTimeMillis() - started) / 1000} s")
-                    "✔ „$title“ repariert – der Ersatzfilm des Anbieters ist entfernt"
+                    if (removed > 0) "✔ „$title“ repariert – der Ersatzfilm des Anbieters ist entfernt"
+                    else "✔ „$title“ repariert – Bild und Ton haben jetzt durchgehend dieselbe Nummer"
                 } else if (!plan.needed()) {
-                    "„$title“: Zeitstempel sind in Ordnung – nichts zu reparieren"
+                    share(app, file, job, size = size, text = report.text())
+                    if (report.formatChanges > 0) "„$title“: Das Bild- oder Tonformat wechselt mittendrin, das spielt der Player jetzt ab – nichts zu reparieren"
+                    else "„$title“: Zeitstempel sind in Ordnung – nichts zu reparieren"
                 } else {
                     job.writing = true
                     job.percent = 0
@@ -111,6 +118,7 @@ object TsRepair {
                         job.percent = if (total > 0) (done * 100 / total).toInt() else 0
                         !job.cancel
                     }
+                    share(app, file, job, size = size, text = report.text())
                     Log.i(TAG, "Reparatur „${job.title}“ fertig nach ${(System.currentTimeMillis() - started) / 1000} s")
                     "✔ „$title“ repariert – Länge und Spulen stimmen jetzt"
                 }
@@ -129,6 +137,15 @@ object TsRepair {
         main.post { runCatching { GlassToast.makeText(app, msg, GlassToast.LENGTH_LONG).show() } }
     }
 
+    /**
+     * Was in der Aufnahme auffiel (Zeiten, Formate – keine Inhalte), ins private Repo für geteilte Aufnahmen, wenn es
+     * eingerichtet ist: So lässt sich ein Fehler auch ohne PC und ohne die Datei klären.
+     */
+    private fun share(app: Context, file: File, job: Job, size: Long, text: String) {
+        Log.i(TAG, "Prüfbericht „${job.title}“:\n$text")
+        runCatching { RecShare.putReport(app, file.name, "${job.title}\n$size Bytes\n$text") }
+    }
+
     /** Grund, der so angezeigt werden darf */
     private class Refused(message: String) : java.io.IOException(message)
 
@@ -138,7 +155,7 @@ object TsRepair {
     private const val WRITE_TRIES = 6
 
     /** Aufnahme ohne Ersatzfilm neu schreiben und die alte Datei ersetzen; liefert die weggelassenen Bytes */
-    private fun rewrite(app: Context, file: File, source: Io, job: Job): Long {
+    private fun rewrite(app: Context, file: File, source: Io, job: Job, report: TsFix.Report): Long {
         val nas = Nas.isNas(file)
         val temp = File(file.path + NEW)
         val size = source.length()
@@ -156,7 +173,7 @@ object TsRepair {
                     removed = TsFix.rewrite(input, { b, n ->
                         output.write(written, b, 0, n)
                         written += n
-                    }) { done, total ->
+                    }, report) { done, total ->
                         job.percent = if (total > 0) (done * 100 / total).toInt() else 0
                         !job.cancel
                     }
