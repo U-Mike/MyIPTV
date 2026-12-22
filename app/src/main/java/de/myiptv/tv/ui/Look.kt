@@ -22,13 +22,18 @@ abstract class AppActivity : AppCompatActivity() {
 }
 
 /**
- * Selbst gewählte Farben (Nutzerwunsch 22.12.2026), je Gerät: „Auswahl“ (Kachel, Zeile oder Knopf im Fokus, Balken) und
- * „Hintergrund“ (Seiten, Menüs, Infofelder, Meldungen). Alle Grafiken holen ihre Farbe aus dem Design (`?attr/sel…`,
- * `?attr/bg…`, siehe attrs.xml); eine Wahl legt ein kleines Design aus farben.xml darüber. Feste Farben für Fokus oder
+ * Selbst gewählte Farben (Nutzerwunsch 22.12.2026), je Gerät: „Auswahl“ (Kachel, Zeile oder Knopf im Fokus, Balken),
+ * „Hintergrund“ (Seiten, Menüs, Infofelder, Meldungen) und „Rahmen“ (Linien um Kacheln, Knöpfe, Fenster, Felder). Alle Grafiken holen ihre Farbe aus dem Design (`?attr/sel…`,
+ * `?attr/bg…`, `?attr/edge…`, siehe attrs.xml); eine Wahl legt ein kleines Design aus farben.xml darüber. Feste Farben für Fokus oder
  * Flächen daher nie direkt in Grafiken oder Code schreiben, sondern [color] bzw. `?attr/` nehmen.
  */
 object Look {
-    enum class Kind(val styles: Int) { SELECTION(R.array.sel_styles), BACKGROUND(R.array.back_styles) }
+    /** [styles] = Designs der Skala, [sample] = Farbe, die das Feld der Skala zeigt */
+    enum class Kind(val styles: Int, val sample: Int) {
+        SELECTION(R.array.sel_styles, R.attr.selSolid),
+        BACKGROUND(R.array.back_styles, R.attr.bgPageCenter),
+        FRAME(R.array.edge_styles, R.attr.edgeFocus),
+    }
 
     /** Aufbau der Skala, muss zu tools/farben.py passen: Farbtöne und Grau nebeneinander, hell bis dunkel untereinander */
     const val COLUMNS = 37
@@ -53,14 +58,13 @@ object Look {
 
     /** Kontext, als wäre für [kind] das Feld [index] gewählt (Vorschau) */
     fun preview(c: Context, kind: Kind, index: Int): Context = ContextThemeWrapper(c, R.style.AppTheme).also {
-        val other = Kind.entries.first { k -> k != kind }
-        for ((k, i) in listOf(kind to index, other to Store.lookColor(c, other.name))) {
-            val style = styleOf(c, k, i)
+        for (k in Kind.entries) {
+            val style = styleOf(c, k, if (k == kind) index else Store.lookColor(c, k.name))
             if (style != 0) it.theme.applyStyle(style, true)
         }
     }
 
-    /** Farbe [attr] (R.attr.sel… / R.attr.bg…) */
+    /** Farbe [attr] (R.attr.sel… / bg… / edge…) */
     fun color(c: Context, attr: Int): Int {
         val v = TypedValue()
         if (!c.theme.resolveAttribute(attr, v, true)) themed(c).theme.resolveAttribute(attr, v, true)
@@ -69,7 +73,7 @@ object Look {
 
     /** alle Farben der Skala, zeilenweise */
     fun scale(c: Context, kind: Kind): IntArray {
-        val attr = intArrayOf(if (kind == Kind.SELECTION) R.attr.selSolid else R.attr.bgPageCenter)
+        val attr = intArrayOf(kind.sample)
         val styles = c.resources.obtainTypedArray(kind.styles)
         return IntArray(styles.length()) { i ->
             val a = c.theme.obtainStyledAttributes(styles.getResourceId(i, 0), attr)

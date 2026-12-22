@@ -18,6 +18,9 @@
         <item name="bgToastEnd">#CC0E1830</item>
         <item name="bgPanelStart">#B31C2638</item>
         <item name="bgPanelEnd">#99101826</item>
+        <item name="edgeFocus">#F2FFFFFF</item>
+        <item name="edgeStrong">#73FFFFFF</item>
+        <item name="edgeSoft">#59FFFFFF</item>
         <item name="colorPrimary">?attr/selSolid</item>
         <item name="colorAccent">?attr/selSolid</item>
         <item name="android:textColor">@color/text</item>

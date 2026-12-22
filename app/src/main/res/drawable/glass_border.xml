@@ -2,6 +2,6 @@
 <!-- nur der Rand der Glas-Kachel (wie glass_panel) – liegt als Vordergrund über Bildern, damit er sichtbar bleibt -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
     <solid android:color="@android:color/transparent" />
-    <stroke android:width="1dp" android:color="#59FFFFFF" />
+    <stroke android:width="1dp" android:color="?attr/edgeSoft" />
     <corners android:radius="16dp" />
 </shape>

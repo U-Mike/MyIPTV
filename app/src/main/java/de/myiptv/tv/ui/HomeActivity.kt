@@ -84,6 +84,7 @@ class HomeActivity : AppActivity() {
         private const val MENU_SELECTION = 14
         private const val MENU_BACKGROUND = 15
         private const val MENU_TILES = 16
+        private const val MENU_FRAME = 17
 
         // Bereiche des Einstellungsmenüs (erste Ebene)
         private const val GROUP_PROFILE = 100
@@ -98,7 +99,7 @@ class HomeActivity : AppActivity() {
             MENU_LOUDNESS to GROUP_PLAY, MENU_PLAYER_CLOCK to GROUP_PLAY, MENU_LIVE_RESERVE to GROUP_PLAY,
             MENU_SHARE to GROUP_RECORD, MENU_STORAGE to GROUP_RECORD,
             MENU_SEASON to GROUP_LOOK, MENU_IDLE to GROUP_LOOK, MENU_3D to GROUP_LOOK,
-            MENU_SELECTION to GROUP_LOOK, MENU_BACKGROUND to GROUP_LOOK, MENU_TILES to GROUP_LOOK,
+            MENU_SELECTION to GROUP_LOOK, MENU_BACKGROUND to GROUP_LOOK, MENU_TILES to GROUP_LOOK, MENU_FRAME to GROUP_LOOK,
             MENU_UPDATE to GROUP_SYSTEM, MENU_ANDROID to GROUP_SYSTEM,
         )
 
@@ -931,6 +932,8 @@ class HomeActivity : AppActivity() {
                     value = { chosen(Look.Kind.SELECTION) }, more = true) { colorMenu(Look.Kind.SELECTION) }
                 list += MenuRow(MENU_BACKGROUND, R.drawable.ic_m_color, "Hintergrundfarbe", "Seiten, Menüs und Infofelder",
                     value = { chosen(Look.Kind.BACKGROUND) }, more = true) { colorMenu(Look.Kind.BACKGROUND) }
+                list += MenuRow(MENU_FRAME, R.drawable.ic_m_frame, "Rahmenfarbe", "Linien um Kacheln, Fenster und Felder",
+                    value = { chosen(Look.Kind.FRAME) }, more = true) { colorMenu(Look.Kind.FRAME) }
                 list += MenuRow(MENU_TILES, R.drawable.ic_m_tiles, "Kacheln", "YouTube, Prime Video, Wetter, Musik",
                     more = true) { tilesMenu() }
                 list += MenuRow(MENU_SEASON, R.drawable.ic_m_season, "Jahreszeit", "Bild von Dresden auf der Startseite",
@@ -1067,12 +1070,14 @@ class HomeActivity : AppActivity() {
 
     /** Farbskala; nach der Wahl baut sich die Startseite neu auf und das Menü öffnet sich wieder an derselben Stelle */
     private fun colorMenu(kind: Look.Kind) {
-        val selection = kind == Look.Kind.SELECTION
-        val entry = if (selection) MENU_SELECTION else MENU_BACKGROUND
+        val (entry, title) = when (kind) {
+            Look.Kind.SELECTION -> MENU_SELECTION to "Farbe der Auswahl"
+            Look.Kind.BACKGROUND -> MENU_BACKGROUND to "Hintergrundfarbe"
+            Look.Kind.FRAME -> MENU_FRAME to "Rahmenfarbe"
+        }
         val current = Store.lookColor(this, kind.name)
         openDialog = colorPicker(
-            if (selection) "Farbe der Auswahl" else "Hintergrundfarbe",
-            "◄ ► Farbton   ▲ ▼ heller, dunkler   OK übernimmt",
+            title, "◄ ► Farbton   ▲ ▼ heller, dunkler   OK weiter zu „Übernehmen“",
             kind, current, onBack = { showSettings(entry) },
         ) { index ->
             if (index == current) {

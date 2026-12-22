@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Erzeugt res/values/farben.xml: die Farbskala für „Farbe der Auswahl“ und „Hintergrundfarbe“ (ui/Look.kt).
+"""Erzeugt res/values/farben.xml: die Farbskala für „Farbe der Auswahl“, „Hintergrundfarbe“ und „Rahmenfarbe“ (ui/Look.kt).
 
 Je Feld der Skala ein kleines Design, das über das Design der Seite gelegt wird. Spalten = Farbton (36 in 10°-Schritten,
 dazu Grau), Zeilen = Helligkeit von hell nach dunkel. Gerechnet wird mit der wahrgenommenen Helligkeit (Leuchtdichte),
@@ -12,6 +12,7 @@ import os
 HUES = 36
 SEL = [.30, .24, .19, .145, .105, .07, .045]
 BACK = [.11, .075, .05, .032, .02, .012, .006]
+EDGE = [.85, .66, .48, .34, .22, .13, .07]
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../app/src/main/res/values/farben.xml")
 
 
@@ -64,7 +65,11 @@ def main():
             "bgPanelStart": color(h, s, t * .95, 0xB3), "bgPanelEnd": color(h, s, t * .45, 0x99),
         }
         x.append(f'<style name="Back{i:03d}">' + "".join(f'<item name="{k}">{c}</item>' for k, c in v.items()) + "</style>")
-    for name, p in (("sel_styles", "Sel"), ("back_styles", "Back")):
+    for i, (h, c, t) in enumerate(cells(EDGE)):
+        s = .85 if c else 0
+        x.append(f'<style name="Edge{i:03d}"><item name="edgeFocus">{color(h, s, t)}</item>'
+                 f'<item name="edgeStrong">{color(h, s, t, 0xCC)}</item><item name="edgeSoft">{color(h, s, t, 0x99)}</item></style>')
+    for name, p in (("sel_styles", "Sel"), ("back_styles", "Back"), ("edge_styles", "Edge")):
         x.append(f'<array name="{name}">' + "".join(f"<item>@style/{p}{i:03d}</item>" for i in range(n)) + "</array>")
     x.append("</resources>")
     with open(OUT, "w", encoding="utf-8") as f:
