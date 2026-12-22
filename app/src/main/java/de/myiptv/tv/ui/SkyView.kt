@@ -12,6 +12,7 @@ import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PointF
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.RadialGradient
@@ -794,15 +795,6 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         const val DRESDEN_LON = 13.74
         /** Höhe des Himmelspols (Polarstern) im Bild, Anteil der Höhe */
         const val POLE_Y = 0.07f
-        /** Namen in der Reihenfolge von `constellations` (null = Gruppe einzelner Sterne) */
-        val CONSTELLATION_NAMES = listOf(
-            "Kleiner Wagen", "Großer Wagen", "Kassiopeia", "Kepheus", "Drache", "Schwan", "Leier", "Fuhrmann",
-            "Perseus", "Pegasus", "Orion", "Zwillinge", "Kleiner Hund", "Stier", "Widder", "Löwe", "Bärenhüter",
-            "Nördliche Krone", "Herkules", "Adler", null,
-        )
-        /** Alkyone (hellster Plejadenstern) in der letzten Gruppe */
-        const val PLEIADES_INDEX = 3
-
         /** Sonnenhöhe bei Auf-/Untergang (Oberrand am Horizont, mit Lichtbrechung) */
         const val SUN_HORIZON = -0.833
 
@@ -1390,19 +1382,23 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private val clouds = ArrayList<Cloud>()
     private val drops = ArrayList<Drop>()
     /**
-     * Hintergrundsterne: zufällig, aber fest an der Himmelskugel (gleichmäßig verteilt bis −35° Deklination),
+     * Hintergrundsterne: zufällig, aber fest an der Himmelskugel (bis −40° Deklination),
      * drehen sich daher mit den echten Sternbildern um den Polarstern. Felder: Polabstand (rad), sin/cos RA,
      * sin/cos Dek., Größe, Phase, Funkeltempo, Farbnummer (in [starTints]). Wie am echten Himmel viele
      * schwache und nur wenige helle; leicht bläulich, weiß oder gelblich.
      */
     private val starTints = intArrayOf(0xFFCFE0FF.toInt(), Color.WHITE, Color.WHITE, 0xFFFFF2D6.toInt(), 0xFFFFE2C4.toInt())
     private val stars = Random(7).let { r ->
-        // Polabstand ∝ √Zufall: im Bild (Polabstand linear) überall gleich dicht – auch an den Seiten, wo der
-        // Polabstand 90–120° erreicht (Nutzer: links/rechts zu wenig Sterne)
-        List(780) {
+        // zu großen Polabständen hin dichter gesät: dort (links/rechts im Bild) zieht die Projektion den Himmel
+        // auseinander – so ist das Bild überall etwa gleich dicht (Nutzer: links/rechts zu wenig Sterne)
+        List(1500) {
             val m = r.nextFloat()
             val size = 0.35f + m * m * m * 1.6f // meist winzig, selten hell (die hellen liefert der Katalog)
-            val dec = PI / 2 - Math.toRadians(120.0) * sqrt(r.nextDouble())
+            var dec: Double
+            do {
+                dec = asin(1 - r.nextDouble() * (1 + sin(Math.toRadians(40.0))))
+                val pd = min(100.0, 90 - Math.toDegrees(dec)) / 90
+            } while (r.nextDouble() > (1 + 2.2 * pd * pd) / 3.8)
             val sd = sin(dec).toFloat()
             val ra = r.nextDouble() * 2 * PI
             floatArrayOf(
@@ -1412,13 +1408,17 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         }
     }
 
-    // Projektion des Nachthimmels (je Bild einmal gesetzt): Polarstern oben mittig, Blick nach Norden,
-    // Sterne kreisen nach echter Sternzeit für Dresden gegen den Uhrzeigersinn um den Pol
+    // Projektion des Nachthimmels (je Bild einmal gesetzt): Blick nach Norden, Polarstern oben mittig, Sterne kreisen
+    // nach echter Sternzeit für Dresden gegen den Uhrzeigersinn um den Pol. Stereografisch um den Nordpunkt des
+    // Horizonts (wie in Planetariumsprogrammen, seit 22.12.2026): Der Horizont ist eine gerade Linie von Westen (linker
+    // Rand) bis Osten (rechter Rand), Sternbilder behalten ihre Form, zu den Seiten hin werden sie größer. Vorher war
+    // der Abstand vom Pol linear – dann lag links und rechts unten alles unter dem Horizont, die Ecken blieben leer.
     private var skySinL = 0f
     private var skyCosL = 1f
     private var poleX = 0f
     private var poleY = 0f
-    private var skyScale = 1f // Bildpunkte je Bogenmaß Polabstand
+    private var skyScale = 1f // doppelter Radius der Himmelskugel in Bildpunkten
+    private var skyHorizon = 0f
     private var projX = 0f
     private var projY = 0f
     private val sinLat = sin(Math.toRadians(DRESDEN_LAT)).toFloat()
@@ -1431,20 +1431,24 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         skyCosL = cos(lst).toFloat()
         poleX = w / 2f
         poleY = h * POLE_Y
-        // genau unter dem Pol liegt der Nordhorizont – Polabstand = geografische Breite
-        val horizon = if (moonHorizonY > 0f) moonHorizonY else h * 0.5f
-        skyScale = (horizon - poleY) / Math.toRadians(DRESDEN_LAT).toFloat()
+        // genau unter dem Pol liegt der Nordhorizont, der Pol steht um die geografische Breite darüber
+        skyHorizon = if (moonHorizonY > 0f) moonHorizonY else h * 0.5f
+        skyScale = (skyHorizon - poleY) / tan(Math.toRadians(DRESDEN_LAT) / 2).toFloat()
     }
 
-    /** Stern an die Bildstelle ([projX], [projY]) rechnen; Ergebnis = Sichtbarkeit 0…1 (unter dem Horizont 0) */
-    private fun projectStar(pd: Float, sinRa: Float, cosRa: Float, sinDec: Float, cosDec: Float): Float {
+    /** Stern an die Bildstelle ([projX], [projY]) rechnen; Ergebnis = Sichtbarkeit 0…1 (unter dem
+     * Horizont 0, weit hinter dem Betrachter −1 = keine brauchbare Bildstelle) */
+    private fun projectStar(sinRa: Float, cosRa: Float, sinDec: Float, cosDec: Float): Float {
         // Stundenwinkel H = Sternzeit − RA (über Additionstheoreme, ohne Winkelfunktionen je Stern)
         val sinH = skySinL * cosRa - skyCosL * sinRa
         val cosH = skyCosL * cosRa + skySinL * sinRa
-        val r = pd * skyScale
-        projX = poleX - r * sinH // H = 0 (Kulmination) oben, danach nach links (Westen), unten, rechts (Osten)
-        projY = poleY - r * cosH
+        // Richtung am Himmel: Osten, Norden, oben
         val sinAlt = sinLat * sinDec + cosLat * cosDec * cosH
+        val east = -cosDec * sinH
+        val denom = 1f + cosLat * sinDec - sinLat * cosDec * cosH
+        if (denom < 0.25f) { projX = -1e4f; projY = 1e4f; return -1f }
+        projX = poleX + skyScale * east / denom
+        projY = skyHorizon - skyScale * sinAlt / denom
         return (sinAlt / 0.05f).coerceIn(0f, 1f)
     }
     private var shooting: FloatArray? = null // x, y, vx, vy, Lebenszeit
@@ -1782,7 +1786,7 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             setupSkyProjection(w, h)
             for (s in stars) {
                 // Hintergrundsterne: nur die Lage zählt (die Landschaft verdeckt ohnehin alles unter dem Horizont)
-                projectStar(s[0], s[1], s[2], s[3], s[4])
+                projectStar(s[1], s[2], s[3], s[4])
                 val vis = 1f
                 val x = projX
                 val y = projY
@@ -2007,9 +2011,10 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
      * je Stern Rektaszension (Stunden), Deklination (Grad), Helligkeit (mag), Farbnummer (in [starTints]);
      * dazu Verbindungslinien (Paare von Sternnummern). Ohne Linien = einzelne helle Sterne.
      */
-    private class Constellation(data: Array<DoubleArray>, val lines: IntArray) {
+    private class Constellation(val name: String?, data: Array<DoubleArray>, val lines: IntArray) {
         val n = data.size
-        val pd = FloatArray(n) { Math.toRadians(90 - data[it][1]).toFloat() }
+        /** Stern steht schon in einem anderen Sternbild: Linien ja, Punkt nein */
+        val hidden = BooleanArray(n) { data[it][2] > 90 }
         val sinRa = FloatArray(n) { sin(Math.toRadians(data[it][0] * 15)).toFloat() }
         val cosRa = FloatArray(n) { cos(Math.toRadians(data[it][0] * 15)).toFloat() }
         val sinDec = FloatArray(n) { sin(Math.toRadians(data[it][1])).toFloat() }
@@ -2023,9 +2028,14 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
     private fun st(raH: Double, dec: Double, mag: Double, tint: Int = 1) = doubleArrayOf(raH, dec, mag, tint.toDouble())
 
+    /**
+     * Alle Sternbilder, die in Dresden über den Horizont kommen (22.12.2026, vorher nur 20): Kleiner und Großer Wagen
+     * hier, die übrigen 63 aus `assets/sternbilder.txt` (echte Sternörter und übliche Linien, nichts erfunden).
+     */
     private val constellations = listOf(
         // Kleiner Wagen: Polaris, Yildun, ε, ζ, Kochab, Pherkad, η
         Constellation(
+            "Kleiner Wagen",
             arrayOf(
                 st(2.530, 89.264, 1.98, 3), st(17.537, 86.586, 4.36), st(16.766, 82.037, 4.21),
                 st(15.734, 77.795, 4.32), st(14.845, 74.156, 2.08, 4), st(15.346, 71.834, 3.05), st(16.292, 75.755, 4.95),
@@ -2034,133 +2044,40 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         ),
         // Großer Wagen: Dubhe, Merak, Phecda, Megrez, Alioth, Mizar, Alkaid, Alcor
         Constellation(
+            "Großer Wagen",
             arrayOf(
                 st(11.062, 61.751, 1.79, 4), st(11.031, 56.382, 2.37), st(11.897, 53.695, 2.44), st(12.257, 57.033, 3.31),
                 st(12.900, 55.960, 1.77), st(13.399, 54.925, 2.27), st(13.792, 49.313, 1.86, 0), st(13.420, 54.988, 3.99),
             ),
             intArrayOf(0, 1, 1, 2, 2, 3, 3, 0, 3, 4, 4, 5, 5, 6),
         ),
-        // Kassiopeia: Caph, Schedar, Navi, Ruchbah, Segin
+    ) + loadConstellations() + listOf(
+        // Plejaden, Alkyone (der hellste) zuerst
         Constellation(
-            arrayOf(st(0.153, 59.150, 2.27), st(0.675, 56.537, 2.24, 4), st(0.945, 60.717, 2.15, 0), st(1.430, 60.235, 2.68), st(1.907, 63.670, 3.38)),
-            intArrayOf(0, 1, 1, 2, 2, 3, 3, 4),
-        ),
-        // Kepheus: Alderamin, Alfirk, Errai, ι, ζ
-        Constellation(
-            arrayOf(st(21.310, 62.586, 2.45), st(21.478, 70.561, 3.23), st(23.656, 77.632, 3.21, 3), st(22.828, 66.201, 3.52, 3), st(22.181, 58.201, 3.35, 4)),
-            intArrayOf(0, 1, 1, 2, 2, 3, 3, 4, 4, 0, 1, 3),
-        ),
-        // Drache: λ, κ, Thuban, ι, θ, η, ζ, ε, δ, ξ, Eltanin, Rastaban, ν
-        Constellation(
+            null,
             arrayOf(
-                st(11.523, 69.331, 3.84, 4), st(12.558, 69.788, 3.87), st(14.073, 64.376, 3.65), st(15.416, 58.966, 3.29, 4),
-                st(16.031, 58.565, 4.01), st(16.400, 61.514, 2.73, 3), st(17.146, 65.715, 3.17), st(19.803, 70.268, 3.83),
-                st(19.209, 67.661, 3.07, 3), st(17.892, 56.873, 3.75), st(17.943, 51.489, 2.24, 4), st(17.507, 52.301, 2.79, 3),
-                st(17.537, 55.184, 4.88),
-            ),
-            intArrayOf(0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 9),
-        ),
-        // Schwan: Deneb, Sadr, η, Albireo, Gienah, δ
-        Constellation(
-            arrayOf(st(20.691, 45.280, 1.25), st(20.370, 40.257, 2.23, 3), st(19.938, 35.083, 3.89), st(19.512, 27.960, 3.05, 3), st(20.770, 33.970, 2.48, 3), st(19.750, 45.131, 2.87, 0)),
-            intArrayOf(0, 1, 1, 2, 2, 3, 1, 4, 1, 5),
-        ),
-        // Leier: Wega, ζ, Sheliak, Sulafat, δ
-        Constellation(
-            arrayOf(st(18.616, 38.784, 0.03, 0), st(18.746, 37.605, 4.36), st(18.835, 33.363, 3.52), st(18.982, 32.690, 3.25, 0), st(18.908, 36.899, 4.30, 4)),
-            intArrayOf(0, 1, 1, 2, 2, 3, 3, 4, 4, 1),
-        ),
-        // Fuhrmann: Kapella, Menkalinan, θ, Elnath, Hassaleh
-        Constellation(
-            arrayOf(st(5.278, 45.998, 0.08, 3), st(5.992, 44.948, 1.90), st(5.995, 37.213, 2.62), st(5.438, 28.607, 1.65, 0), st(4.950, 33.166, 2.69, 4)),
-            intArrayOf(0, 1, 1, 2, 2, 3, 3, 4, 4, 0),
-        ),
-        // Perseus: Mirfak, Algol, γ, δ, ε, ζ
-        Constellation(
-            arrayOf(st(3.405, 49.861, 1.79, 3), st(3.136, 40.956, 2.12, 0), st(3.080, 53.506, 2.93, 3), st(3.715, 47.787, 3.01, 0), st(3.964, 40.010, 2.89, 0), st(3.902, 31.884, 2.85, 0)),
-            intArrayOf(2, 0, 0, 3, 3, 4, 4, 5, 0, 1),
-        ),
-        // Pegasus-Quadrat + Andromeda: Markab, Scheat, Alpheratz, Algenib, Mirach, Almach
-        Constellation(
-            arrayOf(st(23.079, 15.205, 2.49), st(23.063, 28.083, 2.42, 4), st(0.140, 29.091, 2.06, 0), st(0.220, 15.184, 2.83, 0), st(1.162, 35.621, 2.05, 4), st(2.065, 42.330, 2.26, 3)),
-            intArrayOf(0, 1, 1, 2, 2, 3, 3, 0, 2, 4, 4, 5),
-        ),
-        // Orion: Beteigeuze, Bellatrix, Mintaka, Alnilam, Alnitak, Saiph, Rigel
-        Constellation(
-            arrayOf(
-                st(5.919, 7.407, 0.50, 4), st(5.419, 6.350, 1.64, 0), st(5.533, -0.299, 2.23, 0), st(5.603, -1.202, 1.69, 0),
-                st(5.679, -1.943, 1.77, 0), st(5.796, -9.670, 2.06, 0), st(5.242, -8.202, 0.13, 0),
-            ),
-            intArrayOf(0, 1, 0, 4, 1, 2, 2, 3, 3, 4, 4, 5, 2, 6),
-        ),
-        // Zwillinge: Kastor, Pollux, Alhena, Mebsuta, Tejat, Wasat, Mekbuda, Propus
-        Constellation(
-            arrayOf(
-                st(7.577, 31.888, 1.58), st(7.755, 28.026, 1.14, 3), st(6.629, 16.399, 1.93), st(6.732, 25.131, 2.98, 3),
-                st(6.383, 22.514, 2.87, 4), st(7.335, 21.982, 3.53), st(7.068, 20.570, 3.79, 3), st(6.248, 22.507, 3.28, 4),
-            ),
-            intArrayOf(0, 1, 0, 3, 3, 4, 4, 7, 1, 5, 5, 6, 6, 2),
-        ),
-        // Kleiner Hund: Prokyon, Gomeisa
-        Constellation(arrayOf(st(7.655, 5.225, 0.34, 3), st(7.453, 8.289, 2.89, 0)), intArrayOf(0, 1)),
-        // Stier: Aldebaran, ζ, Hyaden-V (θ², γ, δ, ε), λ
-        Constellation(
-            arrayOf(
-                st(4.599, 16.509, 0.85, 4), st(5.627, 21.143, 3.00, 0), st(4.478, 15.871, 3.40), st(4.330, 15.628, 3.65, 3),
-                st(4.382, 17.543, 3.76, 3), st(4.477, 19.180, 3.53, 3), st(4.011, 12.490, 3.47, 0),
-            ),
-            intArrayOf(1, 0, 0, 2, 2, 3, 3, 4, 4, 5, 3, 6),
-        ),
-        // Widder: Hamal, Sheratan, Mesarthim
-        Constellation(arrayOf(st(2.120, 23.462, 2.00, 4), st(1.911, 20.808, 2.64), st(1.892, 19.294, 3.88)), intArrayOf(0, 1, 1, 2)),
-        // Löwe: Regulus, η, Algieba, Adhafera, Rasalas, ε, Zosma, Chertan, Denebola
-        Constellation(
-            arrayOf(
-                st(10.140, 11.967, 1.35, 0), st(10.122, 16.763, 3.48), st(10.333, 19.842, 2.08, 4), st(10.278, 23.417, 3.43),
-                st(9.879, 26.007, 3.88, 4), st(9.764, 23.774, 2.98, 3), st(11.235, 20.524, 2.56), st(11.237, 15.430, 3.33),
-                st(11.818, 14.572, 2.13),
-            ),
-            intArrayOf(0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 2, 6, 6, 8, 8, 7, 7, 6, 7, 0),
-        ),
-        // Bärenhüter: Arktur, Izar, δ, Nekkar, Seginus, ρ, Muphrid
-        Constellation(
-            arrayOf(
-                st(14.261, 19.182, -0.05, 4), st(14.750, 27.074, 2.35, 4), st(15.258, 33.315, 3.47, 3), st(15.032, 40.391, 3.50, 3),
-                st(14.535, 38.308, 3.03), st(14.531, 30.371, 3.58, 4), st(13.911, 18.398, 2.68, 3),
-            ),
-            intArrayOf(0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 0, 0, 6),
-        ),
-        // Nördliche Krone: θ, β, Gemma, γ, δ, ε
-        Constellation(
-            arrayOf(st(15.549, 31.359, 4.14), st(15.464, 29.106, 3.66), st(15.578, 26.715, 2.23, 0), st(15.712, 26.296, 3.81), st(15.827, 26.068, 4.59, 3), st(15.960, 26.878, 4.15, 4)),
-            intArrayOf(0, 1, 1, 2, 2, 3, 3, 4, 4, 5),
-        ),
-        // Herkules: Schlussstein ζ, η, π, ε, dazu Kornephoros, δ, Ras Algethi
-        Constellation(
-            arrayOf(
-                st(16.688, 31.603, 2.81, 3), st(16.715, 38.922, 3.53, 3), st(17.251, 36.809, 3.16, 4), st(17.005, 30.926, 3.92),
-                st(16.504, 21.490, 2.77, 3), st(17.250, 24.839, 3.14), st(17.244, 14.390, 3.10, 4),
-            ),
-            intArrayOf(0, 1, 1, 2, 2, 3, 3, 0, 0, 4, 3, 5),
-        ),
-        // Adler: Atair, Tarazed, Alshain, δ, ζ, θ, λ
-        Constellation(
-            arrayOf(
-                st(19.846, 8.868, 0.77), st(19.771, 10.613, 2.72, 4), st(19.922, 6.407, 3.71, 3), st(19.425, 3.115, 3.36),
-                st(19.090, 13.863, 2.99), st(20.188, -0.821, 3.23, 0), st(19.104, -4.883, 3.43, 0),
-            ),
-            intArrayOf(1, 0, 0, 2, 2, 5, 0, 3, 3, 6, 4, 3),
-        ),
-        // einzelne helle Sterne: Ras Alhague, Vindemiatrix, Spica und die Plejaden
-        Constellation(
-            arrayOf(
-                st(17.582, 12.560, 2.08), st(13.036, 10.959, 2.83, 3), st(13.420, -11.161, 0.97, 0),
                 st(3.791, 24.105, 2.87, 0), st(3.819, 24.053, 3.62, 0), st(3.747, 24.113, 3.70, 0), st(3.764, 24.368, 3.87, 0),
                 st(3.772, 23.948, 4.18, 0), st(3.753, 24.467, 4.30, 0),
             ),
             intArrayOf(),
         ),
     )
+
+    /** `assets/sternbilder.txt` lesen; fehlt die Datei oder ist eine Zeile unbrauchbar, bleibt es bei den übrigen */
+    private fun loadConstellations(): List<Constellation> = runCatching {
+        context.assets.open("sternbilder.txt").bufferedReader().useLines { rows ->
+            rows.filter { it.isNotBlank() && !it.startsWith("//") }.mapNotNull { row ->
+                runCatching {
+                    val (name, lines, data) = row.split('|')
+                    Constellation(
+                        name,
+                        data.split(' ').map { p -> p.split(',').map { it.toDouble() }.toDoubleArray() }.toTypedArray(),
+                        lines.split(' ', ',').map { it.toInt() }.toIntArray(),
+                    )
+                }.getOrNull()
+            }.toList()
+        }
+    }.getOrDefault(emptyList())
 
     /**
      * Sternbilder dezent: echte Sterne nach Helligkeit und hauchdünne Verbindungslinien, nur bei klarer Nacht.
@@ -2174,7 +2091,7 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         }
         for ((n, c) in constellations.withIndex()) {
             for (i in 0 until c.n) {
-                c.vis[i] = projectStar(c.pd[i], c.sinRa[i], c.cosRa[i], c.sinDec[i], c.cosDec[i])
+                c.vis[i] = projectStar(c.sinRa[i], c.cosRa[i], c.sinDec[i], c.cosDec[i])
                 c.x[i] = projX
                 c.y[i] = projY
             }
@@ -2185,24 +2102,30 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                 for (k in c.lines.indices step 2) {
                     val a = c.lines[k]
                     val b = c.lines[k + 1]
-                    val v = min(c.vis[a], c.vis[b])
-                    if (v <= 0f) continue
+                    // geht ein Sternbild gerade auf oder unter bzw. ragt es aus dem Bild: die Linie läuft bis hinter
+                    // die Stadt/zum Bildrand weiter (Nutzerwunsch: anteilig zeigen)
+                    if (min(c.vis[a], c.vis[b]) < 0f) continue
+                    val v = max(c.vis[a], c.vis[b])
+                    if (v <= 0f || max(c.x[a], c.x[b]) < 0f || min(c.x[a], c.x[b]) > w || max(c.y[a], c.y[b]) < 0f) continue
                     paint.alpha = ((22 + 38 * label) * sky * v * lineFade).toInt()
                     canvas.drawLine(c.x[a], c.y[a], c.x[b], c.y[b], paint)
                 }
             }
-            // Name dezent in der Mitte der sichtbaren Sterne (nur wenn das Sternbild großteils über dem Horizont steht)
-            val name = CONSTELLATION_NAMES.getOrNull(n)
-            if (label > 0f && name != null) {
-                var sx = 0f; var sy = 0f; var cnt = 0
-                for (i in 0 until c.n) if (c.vis[i] > 0f) { sx += c.x[i]; sy += c.y[i]; cnt++ }
-                if (cnt * 2 > c.n) {
-                    sx /= cnt; sy /= cnt
-                    drawSkyLabel(canvas, name, sx, sy, w, h, sky * label * 0.55f, fixed = false)
+            // Name dezent in der Mitte der Sterne, die im Bild zu sehen sind (ab zwei, auch bei angeschnittenen)
+            if (label > 0f && c.name != null) {
+                var sx = 0f; var sy = 0f
+                val seen = ArrayList<PointF>()
+                for (i in 0 until c.n) {
+                    if (c.vis[i] <= 0f || c.x[i] < 0f || c.x[i] > w || c.y[i] < 0f || c.y[i] > skylineAt(c.x[i], w, h)) continue
+                    sx += c.x[i]; sy += c.y[i]
+                    seen += PointF(c.x[i], c.y[i])
+                }
+                if (seen.size >= 2) {
+                    pendingLabels += SkyLabel(c.name, sx / seen.size, sy / seen.size, sky * label * 0.55f, false, seen)
                 }
             }
             for (i in 0 until c.n) {
-                if (c.vis[i] <= 0f || c.x[i] < -6f || c.x[i] > w + 6f || c.y[i] < -6f || c.y[i] > h) continue
+                if (c.hidden[i] || c.vis[i] <= 0f || c.x[i] < -6f || c.x[i] > w + 6f || c.y[i] < -6f || c.y[i] > h) continue
                 val b = c.bright[i]
                 val flicker = sin(seconds * (1.5f + i * 0.37f) + n * 2.1f + i)
                 paint.color = starTints[c.tint[i]]
@@ -2220,8 +2143,8 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             val umi = constellations[0]
             drawSkyLabel(canvas, "Polarstern", umi.x[0], umi.y[0] + h * 0.03f, w, h, sky * label * 0.55f)
             val single = constellations.last()
-            if (single.vis[PLEIADES_INDEX] > 0f) {
-                drawSkyLabel(canvas, "Plejaden", single.x[PLEIADES_INDEX], single.y[PLEIADES_INDEX] + h * 0.025f, w, h, sky * label * 0.55f)
+            if (single.vis[0] > 0f) {
+                drawSkyLabel(canvas, "Plejaden", single.x[0], single.y[0] + h * 0.025f, w, h, sky * label * 0.55f)
             }
         }
         drawPlanets(canvas, w, h, sky, unit, label)
@@ -2263,10 +2186,16 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     }
 
     /** Name, der in diesem Bild noch gesetzt werden muss; [fixed] = gehört zu einem Punkt (Stern/Planet) */
-    private class SkyLabel(val text: String, val x: Float, val y: Float, val alpha: Float, val fixed: Boolean)
+    private class SkyLabel(val text: String, val x: Float, val y: Float, val alpha: Float, val fixed: Boolean,
+        /** Sternbild: seine sichtbaren Sterne – letzte Ausweichstellen für den Namen */
+        val stars: List<PointF> = emptyList(),
+    )
     private val pendingLabels = ArrayList<SkyLabel>()
     private val placedLabels = ArrayList<RectF>()
     private val labelRect = RectF()
+
+    /** Flächen, die Namen frei lassen (Uhr und Temperatur der Ruheansicht), in Bildpunkten dieser Ansicht */
+    var labelAvoid: List<RectF> = emptyList()
 
     /**
      * Ausweichstellen eines Namens, falls er sich mit einem schon gesetzten überschneidet (Nutzer: „Kleiner Wagen“
@@ -2274,38 +2203,58 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
      */
     private val labelSlots = floatArrayOf(
         0f, 0f, 0f, -1f, 0f, 1f, 0f, -2f, 0f, 2f, 1.2f, 0f, -1.2f, 0f,
-        1.2f, -1f, -1.2f, -1f, 1.2f, 1f, -1.2f, 1f, 0f, -3f, 0f, 3f,
+        1.2f, -1f, -1.2f, -1f, 1.2f, 1f, -1.2f, 1f, 0f, -3f, 0f, 3f, 0f, -4f, 0f, 4f,
     )
 
     /** Namen nur vormerken – gezeichnet werden sie gesammelt in [flushSkyLabels], damit sie sich nicht überlappen */
     private fun drawSkyLabel(@Suppress("UNUSED_PARAMETER") canvas: Canvas, text: String, x: Float, y: Float, w: Int, h: Int, alpha: Float, fixed: Boolean = true) {
         if (alpha <= 0.01f) return
-        val half = labelPaint.measureText(text) / 2f
-        if (x + half < 0f || x - half > w || y < labelPaint.textSize || y > h) return
+        // der Punkt selbst (Stern/Planet) muss im Bild und über der Stadt stehen
+        if (x < 0f || x > w || y < 0f || y > skylineAt(x, w, h) + h * 0.03f) return
         pendingLabels += SkyLabel(text, x, y, alpha, fixed)
     }
 
     /**
      * Alle vorgemerkten Namen setzen: Namen an Punkten (Polarstern, Plejaden, Planeten) zuerst, dann die
      * Sternbilder; überschneidet sich einer mit einem schon gesetzten, rückt er auf die nächste freie Ausweichstelle,
-     * findet er keine, entfällt er in diesem Bild.
+     * findet er keine, entfällt er in diesem Bild. Jeder Name steht vollständig im Bild, über der Stadt und neben der
+     * großen Uhr ([labelAvoid]): Am Rand rückt er nach innen (Nutzerwunsch 22.12.2026: immer ganz lesbar).
      */
     private fun flushSkyLabels(canvas: Canvas, w: Int, h: Int) {
         if (pendingLabels.isEmpty()) return
         placedLabels.clear()
         val lh = labelPaint.textSize * 1.25f
         val pad = labelPaint.textSize * 0.4f
-        val order = pendingLabels.sortedBy { if (it.fixed) 0 else 1 }
+        if (labelAvoid.isNotEmpty()) placedLabels += labelAvoid
+        // Punkte zuerst, dann kleine Sternbilder vor großen (die finden leichter eine andere Stelle)
+        val order = pendingLabels.sortedBy { if (it.fixed) 0 else it.stars.size }
         for (l in order) {
-            val half = labelPaint.measureText(l.text) / 2f
+            val half = labelPaint.measureText(l.text) / 2f + pad
+            val slots = labelSlots.size / 2
             var placed = false
             var k = 0
-            while (k < labelSlots.size && !placed) {
-                val x = l.x + labelSlots[k] * (half + pad)
-                val y = l.y + labelSlots[k + 1] * lh
-                k += 2
-                labelRect.set(x - half - pad, y - lh / 2f, x + half + pad, y + lh / 2f)
-                if (labelRect.right < 0f || labelRect.left > w || labelRect.top < 0f || labelRect.bottom > h) continue
+            while (k < slots + l.stars.size * 2 && !placed) {
+                var x: Float
+                var y: Float
+                if (k < slots) {
+                    x = l.x + labelSlots[2 * k] * half
+                    y = l.y + labelSlots[2 * k + 1] * lh
+                } else {
+                    // neben der Mitte ist nichts frei: unter bzw. über einem seiner Sterne
+                    val p = l.stars[(k - slots) / 2]
+                    x = p.x
+                    y = p.y + if ((k - slots) % 2 == 0) lh else -lh
+                }
+                k++
+                if (half * 2 >= w) break
+                x = x.coerceIn(half, w - half)
+                // nicht hinter die Stadt: Oberkante unter dem ganzen Namen
+                var roof = h.toFloat()
+                for (q in 0..8) roof = min(roof, skylineAt(x - half + half * q / 4f, w, h))
+                val low = roof - lh * 0.65f
+                if (low < lh * 0.6f) continue
+                y = y.coerceIn(lh * 0.6f, low)
+                labelRect.set(x - half, y - lh / 2f, x + half, y + lh / 2f)
                 if (placedLabels.any { RectF.intersects(it, labelRect) }) continue
                 placedLabels += RectF(labelRect)
                 labelPaint.alpha = (255 * l.alpha).toInt().coerceIn(0, 255)
@@ -2399,7 +2348,7 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         updatePlanets()
         for ((i, p) in planets.withIndex()) {
             val q = planetPos[i]
-            val vis = projectStar(q[0], q[1], q[2], q[3], q[4])
+            val vis = projectStar(q[1], q[2], q[3], q[4])
             if (vis <= 0f) continue
             val x = projX
             val y = projY
@@ -2422,7 +2371,7 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     /**
      * Satelliten (Nutzerwunsch 17.12.2026): ganz kleine, ruhige Lichtpunkte (funkeln nicht), ziehen in zufälliger
      * Richtung langsam über den Himmel. Meist vom Bildrand (oben/links/rechts) herein und durch bis zum Rand bzw.
-     * hinter die Stadt; je 10 % tauchen mitten am Himmel aus dem Erdschatten auf bzw. verschwinden darin. Wie in echt zum Horizont hin langsamer (weiter weg = kleinere Winkelgeschwindigkeit):
+     * hinter die Stadt, seit 22.12.2026 auch von unten hinter der Stadt herauf; je 10 % tauchen mitten am Himmel aus dem Erdschatten auf bzw. verschwinden darin. Wie in echt zum Horizont hin langsamer (weiter weg = kleinere Winkelgeschwindigkeit):
      * Tempo × (0,08 + 0,92 · Höhe^1,4), über die unteren 15 % Bildhöhe über der Stadt langsam ausgeblendet, Höhe = Anteil zwischen Horizont und Bildoberkante – waagerecht ziehende
      * behalten ihr Tempo. Im Schnitt etwa alle 30 s ein neuer (unabhängig von Wolken), bis zu 3 gleichzeitig; Bewölkung dämpft wie bei den Sternen; nahe der
      * Stadt-Silhouette ausgeblendet.
@@ -2444,13 +2393,20 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                 angle = rnd.nextFloat() * 2f * pi
                 fadeIn = 3f
             } else {
-                // sonst kommt er vom Rand herein (Nutzerwunsch): oben, links oder rechts – Rand nach Länge gewichtet,
+                // sonst kommt er vom Rand herein (Nutzerwunsch): oben, links, rechts oder unten hinter der
+                // Stadt hervor – Rand nach Länge gewichtet,
                 // knapp außerhalb des Bildes beginnend und nach innen gerichtet
                 val side = (horizon * 0.8f).coerceAtLeast(1f)
-                val pick = rnd.nextFloat() * (w + 2f * side)
+                val pick = rnd.nextFloat() * (2f * w + 2f * side)
                 when {
                     pick < w -> { x0 = pick; y0 = -6f; angle = pi * (0.1f + 0.8f * rnd.nextFloat()) }
                     pick < w + side -> { x0 = -6f; y0 = h * 0.03f + (side - h * 0.03f) * rnd.nextFloat(); angle = pi * (-0.45f + 0.9f * rnd.nextFloat()) }
+                    pick > w + 2f * side -> {
+                        // steigt über den Horizont: beginnt ausgeblendet und langsam, wird nach oben heller und schneller
+                        x0 = pick - w - 2f * side
+                        y0 = skylineAt(x0, w, h) - h * 0.04f - 1f
+                        angle = -pi * (0.15f + 0.7f * rnd.nextFloat())
+                    }
                     else -> { x0 = w + 6f; y0 = h * 0.03f + (side - h * 0.03f) * rnd.nextFloat(); angle = pi * (0.55f + 0.9f * rnd.nextFloat()) }
                 }
             }

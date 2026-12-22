@@ -437,6 +437,18 @@ class HomeActivity : AppCompatActivity() {
         val h = findViewById<View>(R.id.root)?.height ?: 0
         if (h <= 0 || box.height <= 0) return
         box.translationY = h * IDLE_HORIZON - box.height
+        if (idle) keepLabelsClear()
+    }
+
+    /** Sternbild-Namen weichen der großen Uhr und der Temperatur aus – außer die sind ganz weggeblendet */
+    private fun keepLabelsClear() {
+        val sky = findViewById<SkyView>(R.id.sky) ?: return
+        sky.post {
+            sky.labelAvoid = if (idleLevel == 0) emptyList() else listOf(R.id.idleClockBox, R.id.idleWeatherBox)
+                .mapNotNull { findViewById<View>(it) }
+                .filter { it.width > 0 && (it.id == R.id.idleClockBox || idleWeatherShown) }
+                .map { android.graphics.RectF(it.x, it.y, it.x + it.width, it.y + it.height) }
+        }
     }
 
     private fun enterIdle() {
@@ -458,6 +470,7 @@ class HomeActivity : AppCompatActivity() {
             findViewById<View>(R.id.idleWeatherBox).animate().alpha(idleAlpha()).setStartDelay(IDLE_IN_MS / 2)
                 .setDuration(IDLE_IN_MS * 2).setInterpolator(interp).start()
         }
+        keepLabelsClear()
     }
 
     private var idleWeatherShown = false
@@ -475,6 +488,7 @@ class HomeActivity : AppCompatActivity() {
         val level = (idleLevel + delta).coerceIn(0, IDLE_LEVELS)
         if (level == idleLevel) return
         idleLevel = level
+        keepLabelsClear()
         val a = idleAlpha()
         findViewById<View>(R.id.idleClockBox).animate().alpha(a).setStartDelay(0).setDuration(150).start()
         if (idleWeatherShown) {

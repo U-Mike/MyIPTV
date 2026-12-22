@@ -68,6 +68,7 @@ Während eine Aufnahme läuft, kann nur derselbe Sender angesehen werden. Vorher
 
 # Startseite und Himmel | moon
 Der Himmel zeigt den echten Stand von Sonne, Mond, Sternen und Planeten über Dresden, dazu das aktuelle Wetter. Blickrichtung ist Norden.
+Am linken Bildrand ist Westen, am rechten Osten. Zu sehen sind alle Sternbilder, die gerade in diesem Teil des Himmels stehen, am Rand und über der Stadt auch angeschnitten. Sie wandern im Lauf der Nacht und des Jahres weiter.
 ## Ruheansicht
 ▲ auf der Startseite = Ruheansicht sofort starten
 ▲ ▼ = Uhr und Temperatur heller oder dunkler, bis sie verschwinden
