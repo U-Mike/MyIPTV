@@ -135,10 +135,10 @@ private struct WeatherBody: View {
         let hi = first(d, "temperature_2m_max"), lo = first(d, "temperature_2m_min"), feel = c.dbl("apparent_temperature"), sum = first(d, "precipitation_sum"), prob = r(first(d, "precipitation_probability_max"))
         let from = ["N", "NO", "O", "SO", "S", "SW", "W", "NW"][Int((c.dbl("wind_direction_10m") + 382.5) / 45) % 8]
         let l: [(String, String, String, Color)] = [
-            ("⬆\u{FE0E}", "\(r(hi))°", "Höchstwert", Weather.color(hi)), ("⬇\u{FE0E}", "\(r(lo))°", "Tiefstwert", Weather.color(lo)), ("🌡", "\(r(feel))°", "gefühlt", Weather.color(feel)),
+            ("↑", "\(r(hi))°", "Höchstwert", Weather.color(hi)), ("↓", "\(r(lo))°", "Tiefstwert", Weather.color(lo)), ("🌡", "\(r(feel))°", "gefühlt", Weather.color(feel)),
             ("🍃", "\(r(c.dbl("wind_speed_10m"))) km/h", "Wind aus \(from)", dim), ("🌬", "\(r(c.dbl("wind_gusts_10m"))) km/h", "Böen", dim),
             ("☔", sum >= 0.1 ? mm(sum) : "\(prob) %", sum >= 0.1 ? "Regen (\(prob) %)" : "Regen", blue), ("💧", "\(c.int("relative_humidity_2m")) %", "Luftfeuchte", blue),
-            ("☁\u{FE0E}", "\(c.int("cloud_cover")) %", "Bewölkung", dim), ("⏲", "\(r(c.dbl("pressure_msl")))", "hPa", dim), ("🌅", String(text(d, "sunrise", 0).suffix(5)), "Aufgang", Color(hex: 0xFFD27A)),
+            ("☁️", "\(c.int("cloud_cover")) %", "Bewölkung", dim), ("⏲", "\(r(c.dbl("pressure_msl")))", "hPa", dim), ("🌅", String(text(d, "sunrise", 0).suffix(5)), "Aufgang", Color(hex: 0xFFD27A)),
             ("🌇", String(text(d, "sunset", 0).suffix(5)), "Untergang", Color(hex: 0xFFA86B)), ("☀", "\(r(first(d, "uv_index_max")))", "UV-Index", Color(hex: 0xFFE27A))]
         return VStack(spacing: 0) {
             ForEach(0..<(12 / columns), id: \.self) { row in
