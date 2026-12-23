@@ -199,11 +199,11 @@ struct HomeView: View {
         guard !syncing, let s = store.source else { return }
         syncing = true
         await s.reload()
-        var error: String?
-        for k in Kind.allCases { do { _ = try await s.categories(k); _ = try await s.items(k, categoryAll) } catch { error = error ?? "" ; self.toast = "Aktualisierung fehlgeschlagen: " + error.plain } }
+        var failed = false
+        for k in Kind.allCases { do { _ = try await s.categories(k); _ = try await s.items(k, categoryAll) } catch { failed = true; toast = "Aktualisierung fehlgeschlagen: " + error.plain } }
         library = await s.libraryTime()
         syncing = false
-        if error == nil { withAnimation { toast = "Playliste aktualisiert" } }
+        if !failed { withAnimation { toast = "Playliste aktualisiert" } }
         try? await Task.sleep(for: .seconds(2.5))
         withAnimation { toast = nil }
     }
