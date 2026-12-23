@@ -40,6 +40,7 @@ struct PlayerView: View {
         .persistentSystemOverlays(controls ? .automatic : .hidden)
         .onAppear { orient(.landscape); m.open(); arm() }
         .onDisappear { m.close(); orient(.all) }
+        .onChange(of: m.loading) { if !m.loading { arm() } }
         .onChange(of: m.finished) { if m.finished { dismiss() } }
         .onChange(of: phase) {
             if phase == .background { m.background() }
@@ -73,9 +74,12 @@ struct PlayerView: View {
     private func arm() {
         hide?.cancel()
         guard controls else { return }
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["MYIPTV_HOLD"] != nil { return }
+        #endif
         hide = Task {
             try? await Task.sleep(for: .seconds(5))
-            if !Task.isCancelled, m.playing, drag == nil { withAnimation(.easeIn(duration: 0.3)) { controls = false } }
+            if !Task.isCancelled, m.playing, !m.loading, drag == nil { withAnimation(.easeIn(duration: 0.3)) { controls = false } }
         }
     }
 
