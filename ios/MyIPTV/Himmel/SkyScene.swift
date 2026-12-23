@@ -469,7 +469,10 @@ final class SkyScene: SKScene {
             }()
             n.fontSize = fs
             let half = n.frame.width / 2 + fs * 0.4
-            for p in slots.map({ (l.x + $0.0 * half, l.y + $0.1 * lh) }) + l.stars.flatMap({ [($0.x, $0.y + lh), ($0.x, $0.y - lh)] }) where half * 2 < w {
+            var spots: [(Double, Double)] = []
+            for o in slots { spots.append((l.x + o.0 * half, l.y + o.1 * lh)) }
+            for q in l.stars { spots.append((Double(q.x), Double(q.y) + lh)); spots.append((Double(q.x), Double(q.y) - lh)) }
+            for p in spots where half * 2 < w {
                 let x = min(w - half, max(half, p.0))
                 let low = (0...8).map { skyline(x - half + half * Double($0) / 4) }.min()! - lh * 0.65
                 if low < lh * 0.6 { continue }

@@ -447,7 +447,7 @@ private struct OutlineText: View {
     private func path(_ s: CGFloat) -> Path {
         let f = UIFont.monospacedDigitSystemFont(ofSize: s, weight: .medium)
         let l = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: f, .kern: s * spacing]))
-        var out = CGMutablePath()
+        let out = CGMutablePath()
         for run in CTLineGetGlyphRuns(l) as! [CTRun] {
             let n = CTRunGetGlyphCount(run), font = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] as! CTFont
             var g = [CGGlyph](repeating: 0, count: n), q = [CGPoint](repeating: .zero, count: n)
