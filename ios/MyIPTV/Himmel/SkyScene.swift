@@ -555,7 +555,7 @@ final class SkyScene: SKScene {
 
     // MARK: Wolken, Regen, Schnee
 
-    private final class Cloud { var x = 0.0, y = 0.0, w = 0.0, speed = 0.0, depth = 0.0; let n = SKSpriteNode() }
+    @MainActor private final class Cloud { var x = 0.0, y = 0.0, w = 0.0, speed = 0.0, depth = 0.0; let n = SKSpriteNode() }
     private var clouds: [Cloud] = [], cloudTex: [SKTexture] = [], cloudTarget = 0, cloudCover = 0.25, cloudsFor = CGSize.zero, spawnIn = 0.0, appear = 1.0
     private var cloudTint = UIColor.white
     private struct Fall { var n: SKSpriteNode; var x, y, v, size, sway, freq, phase, spin, depth: Double }

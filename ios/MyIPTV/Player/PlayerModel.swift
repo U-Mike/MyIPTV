@@ -1,6 +1,6 @@
 import AVFoundation
 import SwiftUI
-import VLCKitSPM
+@preconcurrency import VLCKitSPM
 
 struct PlayRequest: Identifiable {
     let id = UUID()
@@ -109,8 +109,9 @@ final class PlayerModel: ObservableObject {
     private static func end(_ p: VLCMediaPlayer?) async {
         guard let p else { return }
         p.drawable = nil
+        nonisolated(unsafe) let old = p
         await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in
-            DispatchQueue.global(qos: .userInitiated).async { p.stop(); k.resume() }
+            DispatchQueue.global(qos: .userInitiated).async { old.stop(); k.resume() }
         }
         lastClosed = Date()
     }

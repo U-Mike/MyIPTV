@@ -117,7 +117,7 @@ final class Sync: ObservableObject {
         let added = s.times("added"), edited = s.times("edited")
         let accounts: [[String: Any]] = s.profiles.map {
             ["name": $0.name, "type": $0.type.rawValue, "url": $0.url, "user": $0.user, "pass": $0.pass,
-             "t": added[$0.hash] ?? 1, "e": edited[$0.hash] ?? 0]
+             "t": added[$0.hash, default: 1], "e": edited[$0.hash, default: 0]]
         }
         return ["app": "MyIPTV", "v": 1, "profiles": profiles, "accounts": accounts, "removed": s.times("removed"), "moved": s.moved,
                 "pin": ["h": s.pinHash, "t": s.pinStamp] as [String: Any], "share": ["k": s.shareToken, "t": s.shareStamp] as [String: Any]]
