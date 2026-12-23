@@ -128,7 +128,7 @@ final class PlayerModel: ObservableObject {
         if isLive {
             let i = item
             Task {
-                let e = await Store.shared.source?.epg(i, limit: 4) ?? []
+                let e = await EpgLoader.shared.load(i, limit: 4)
                 if i.id == item.id { epg = e }
             }
         }
@@ -154,7 +154,7 @@ final class PlayerModel: ObservableObject {
             let p = VLCMediaPlayer()
             let m = VLCMedia(url: url)
             m.addOption(":http-user-agent=\(Http.agent)")
-            m.addOption(":network-caching=\(isLive ? 2500 : 3000)")
+            m.addOption(":network-caching=\(isLive ? 2500 + 1000 * UserDefaults.standard.integer(forKey: "live_reserve") : 3000)")
             m.addOption(":http-reconnect")
             m.addOption(":audio-language=\(UserDefaults.standard.string(forKey: "audio_lang") ?? "de,deu,ger")")
             m.addOption(":sub-track=-1")

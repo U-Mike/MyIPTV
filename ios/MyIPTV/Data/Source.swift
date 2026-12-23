@@ -31,6 +31,10 @@ protocol Source: Actor {
     func epg(_ item: StreamItem, limit: Int) async -> [EpgEntry]
     func connections() async -> (active: Int, max: Int)?
     func expiry() async -> Date?
+    /// Zeitpunkt, zu dem die Gesamtliste geladen wurde
+    func libraryTime() async -> Date?
+    /// schon geladene Filmdetails (Genre, Freigabe) nach Film-Nummer
+    func known() async -> [String: MovieInfo]
     func reload() async
     nonisolated func streamURL(_ item: StreamItem) -> URL?
 }
@@ -157,6 +161,9 @@ actor XtreamSource: Source {
         }.joined(separator: "\n")
         try? text.write(to: file(kind), atomically: true, encoding: .utf8)
     }
+
+    func libraryTime() -> Date? { (try? file(.movie).resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate }
+    func known() -> [String: MovieInfo] { movies }
 
     private func readFile(_ kind: Kind) -> [StreamItem]? {
         let f = file(kind)
@@ -330,6 +337,8 @@ actor M3uSource: Source {
     func epg(_ item: StreamItem, limit: Int) async -> [EpgEntry] { [] }
     func connections() async -> (active: Int, max: Int)? { nil }
     func expiry() async -> Date? { nil }
+    func libraryTime() async -> Date? { nil }
+    func known() -> [String: MovieInfo] { [:] }
     func reload() { all = nil }
     nonisolated func streamURL(_ item: StreamItem) -> URL? { URL(string: item.url) }
 }

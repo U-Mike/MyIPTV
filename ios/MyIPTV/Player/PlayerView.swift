@@ -15,6 +15,10 @@ struct PlayerView: View {
     @State private var hide: Task<Void, Never>?
     @State private var drag: Double?
     @State private var flash: String?
+    @State private var upright = false
+    @AppStorage("player_clock") private var clockOn = false
+    @ObservedObject private var theme = Theme.shared
+    private var k: CGFloat { UIDevice.current.userInterfaceIdiom == .pad ? 1.2 : 1 }
 
     init(_ r: PlayRequest) { _m = StateObject(wrappedValue: PlayerModel(r)) }
 
@@ -31,6 +35,10 @@ struct PlayerView: View {
                 if let n = m.notice { Text(n).padding(10).background(.black.opacity(0.6), in: .capsule).offset(y: 60).allowsHitTesting(false) }
                 if let flash { Text(flash).font(.title2.bold()).padding(14).background(.black.opacity(0.5), in: .capsule).allowsHitTesting(false) }
                 if let p = m.problem { failure(p) } else if controls { overlay }
+                if clockOn, !controls {
+                    TimelineView(.everyMinute) { t in Text(t.date.clock).font(.system(size: 15 * k)).monospacedDigit().opacity(0.4) }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(.top, 8).padding(.trailing, 14 + max(0, g.safeAreaInsets.trailing)).allowsHitTesting(false)
+                }
             }
             .onChange(of: g.size) { m.applyFit() }
         }
@@ -39,7 +47,7 @@ struct PlayerView: View {
         .statusBarHidden(!controls)
         .persistentSystemOverlays(controls ? .automatic : .hidden)
         .onAppear { orient(.landscape); m.open(); arm() }
-        .onDisappear { m.close(); orient(.all) }
+        .onDisappear { m.close(); if upright { orient(.portrait) } }
         .onChange(of: m.loading) { if !m.loading { arm() } }
         .onChange(of: m.finished) { if m.finished { dismiss() } }
         .onChange(of: phase) {
@@ -86,6 +94,7 @@ struct PlayerView: View {
     private func orient(_ o: UIInterfaceOrientationMask) {
         guard UIDevice.current.userInterfaceIdiom == .phone,
               let s = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        if o == .landscape { upright = s.interfaceOrientation.isPortrait; if !upright { return } }
         // während der Einblendung verwirft iOS die Drehung – deshalb danach
         Task {
             try? await Task.sleep(for: .seconds(o == .landscape ? 0.6 : 0.1))
@@ -99,11 +108,11 @@ struct PlayerView: View {
             Image(systemName: "exclamationmark.triangle").font(.largeTitle)
             Text(t).multilineTextAlignment(.center).frame(maxWidth: 420)
             HStack {
-                Button("Zurück") { dismiss() }.buttonStyle(.bordered)
-                Button("Erneut versuchen") { m.retry() }.buttonStyle(.borderedProminent)
+                Button("Zurück") { dismiss() }.buttonStyle(GlassButton())
+                Button("Erneut versuchen") { m.retry() }.buttonStyle(GlassButton(on: true))
             }
         }
-        .padding(30).background(.black.opacity(0.7), in: .rect(cornerRadius: 20))
+        .padding(30).background(LinearGradient(colors: theme.toast, startPoint: .topLeading, endPoint: .bottomTrailing), in: .rect(cornerRadius: 18)).overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(theme.edge))
     }
 
     private var overlay: some View {
@@ -122,13 +131,16 @@ struct PlayerView: View {
             }
             .opacity(m.loading ? 0.35 : 1)
             Spacer()
-            bottom
+            // Infofeld wie auf dem Fernseher: Glas-Kachel am unteren Rand
+            bottom.padding(.horizontal, 18).padding(.vertical, 12)
+                .background(LinearGradient(colors: theme.info, startPoint: .topLeading, endPoint: .bottomTrailing), in: .rect(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(theme.edgeSoft))
         }
-        .padding(.horizontal, 28).padding(.vertical, 20)
+        .padding(.horizontal, 16).padding(.vertical, 14)
         .safeAreaPadding(.all)
         .background {
             LinearGradient(stops: [.init(color: .black.opacity(0.7), location: 0), .init(color: .clear, location: 0.35),
-                                   .init(color: .clear, location: 0.6), .init(color: .black.opacity(0.8), location: 1)],
+                                   .init(color: .clear, location: 0.7), .init(color: .black.opacity(0.35), location: 1)],
                            startPoint: .top, endPoint: .bottom).allowsHitTesting(false)
         }
         .transition(.opacity)
@@ -175,6 +187,7 @@ struct PlayerView: View {
         if m.isLive {
             VStack(alignment: .leading, spacing: 6) {
                 if let now = m.epg.first(where: \.isNow) {
+                    Text(m.item.displayName).font(.subheadline).foregroundStyle(theme.selText)
                     HStack { Text(now.title).font(.title3.bold()).lineLimit(1); Spacer(); Text(now.timeText).monospacedDigit() }
                     ProgressView(value: now.progress).tint(Look.accent)
                     if let n = m.epg.first(where: { $0.start >= now.end }) {

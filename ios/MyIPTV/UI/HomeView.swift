@@ -1,133 +1,459 @@
+import CoreText
+import Network
 import SwiftUI
 
-enum Page: Hashable { case browse(Kind), favorites, guide, downloads, settings, detail(StreamItem) }
+enum Page: Hashable { case browse(Kind), favorites, guide, downloads, detail(StreamItem), weather, help, episodes(StreamItem), login(Profile?) }
+extension Profile: Hashable { func hash(into h: inout Hasher) { h.combine(key) } }
 
+/// Startseite nach `activity_home.xml`: Querformat genau wie auf dem Fire TV Stick 4K
 struct HomeView: View {
     @ObservedObject private var store = Store.shared
-    @ObservedObject private var downloads = Downloads.shared
-    @State private var path: [Page] = HomeView.demoPath
-    @Environment(\.horizontalSizeClass) private var width
-
-    /// Probelauf im Simulator: gleich eine bestimmte Seite öffnen
-    private static var demoPath: [Page] {
-        #if DEBUG
-        switch ProcessInfo.processInfo.environment["MYIPTV_PAGE"] {
-        case "live": return [.browse(.live)]
-        case "movies": return [.browse(.movie)]
-        case "series": return [.browse(.series)]
-        case "guide": return [.guide]
-        case "downloads": return [.downloads]
-        case "settings": return [.settings]
-        case "detail": return [.detail(StreamItem(kind: .movie, id: "1", name: "Testfilm 1 - 2024", ext: "mp4", rating: "7.3"))]
-        case "show": return [.detail(StreamItem(kind: .series, id: "1", name: "Testserie 1", folder: true))]
-        default: break
-        }
-        #endif
-        return []
-    }
+    @ObservedObject private var wx = WeatherService.shared
+    @ObservedObject private var rec = RecBoard.shared
+    @ObservedObject private var theme = Theme.shared
+    @ObservedObject private var player = Launcher.shared
+    @State private var path: [Page] = Demo.path
+    @State private var menu: MenuPage? = Demo.menu
+    @State private var idle = false
+    @State private var labels = false
+    @State private var avoid: [String: CGRect] = [:]
+    @State private var touched = Date()
+    @State private var library: Date?
+    @State private var syncing = false
+    @State private var expiry = ""
+    @State private var toast: String?
+    @AppStorage("home_tile") private var selected = "live"
+    @AppStorage("idle_delay") private var idleDelay = 30
+    @AppStorage("idle_level") private var level = 10
+    @AppStorage("idle_lines") private var lines = true
+    @AppStorage("season") private var season = "auto"
+    @AppStorage("tiles_off") private var tilesOff = ""
+    @AppStorage("music") private var music = "amazon"
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                VStack(spacing: 22) {
-                    header
-                    Spacer(minLength: width == .regular ? 150 : 40)
-                    if !store.continueList.isEmpty { strip }
-                    tiles
-                    footer
-                }
-                .padding(.horizontal, width == .regular ? 36 : 18).padding(.vertical, 12)
-                .frame(maxWidth: 1200)
-                .containerRelativeFrame(.vertical, alignment: .bottom) { h, _ in h }
-                .frame(maxWidth: .infinity)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .background { SkyView() }
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: Page.self) { p in
-                switch p {
-                case .browse(let k): BrowseView(kind: k)
-                case .favorites: FavoritesView()
-                case .guide: GuideView()
-                case .downloads: DownloadsView()
-                case .settings: SettingsView()
-                case .detail(let i): DetailView(item: i)
-                }
-            }
-        }
-        .modifier(PlayerHost())
-        #if DEBUG
-        .task {
-            let page = ProcessInfo.processInfo.environment["MYIPTV_PAGE"]
-            if page == "play", let l = try? await store.source?.items(.live, categoryAll) { Launcher.shared.play(l, 0) }
-            let film = StreamItem(kind: .movie, id: "1", name: "(DE) Testfilm 1 - 2024", ext: "mp4")
-            if page == "film" { Launcher.shared.play([film], 0) }
-            if page == "downloads" { Downloads.shared.start(); try? await Task.sleep(for: .seconds(1)); Downloads.shared.add(film, title: "Testfilm 1") }
-        }
-        #endif
-    }
-
-    private var header: some View {
-        TimelineView(.everyMinute) { t in
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(t.date.clock).font(.system(size: 52, weight: .medium)).monospacedDigit()
-                    Text(t.date.formatted(.dateTime.weekday(.wide).day().month(.wide))).font(.title3)
-                }
-                .shadow(color: .black.opacity(0.5), radius: 4)
-                Spacer()
-                NavigationLink(value: Page.settings) { Image(systemName: "gearshape.fill").font(.title2).frame(width: 48, height: 48).background(.black.opacity(0.35), in: .circle) }
-                    .accessibilityLabel("Einstellungen")
-            }
-            .foregroundStyle(.white)
-        }
-    }
-
-    private var tiles: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: width == .regular ? 6 : 3), spacing: 12) {
-            tile("Live-TV", "tv", .browse(.live))
-            tile("Filme", "film", .browse(.movie))
-            tile("Serien", "rectangle.stack.badge.play", .browse(.series))
-            tile("Programm", "calendar", .guide)
-            tile("Favoriten", "star.fill", .favorites)
-            tile("Downloads", "arrow.down.circle", .downloads)
-        }
-    }
-
-    private func tile(_ t: String, _ s: String, _ p: Page) -> some View {
-        NavigationLink(value: p) {
-            VStack(spacing: width == .regular ? 10 : 4) {
-                Image(systemName: s).font(.system(size: width == .regular ? 30 : 24)).frame(height: width == .regular ? 36 : 30)
-                Text(t).font(width == .regular ? .headline : .subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity).frame(height: width == .regular ? 130 : 84)
-            .background(.ultraThinMaterial, in: .rect(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.22)))
-        }
-    }
-
-    private var strip: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Weiterschauen").font(.headline).shadow(radius: 4)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(store.continueList, id: \.item.favKey) { e in
-                        Button { Launcher.shared.play([e.item], 0) } label: { Poster(item: e.item).frame(width: 96) }
-                            .contextMenu {
-                                if e.item.kind == .movie { Button("Infos", systemImage: "info.circle") { path.append(.detail(e.item)) } }
-                                Button("Aus Weiterschauen entfernen", systemImage: "trash", role: .destructive) { store.setProgress(e.item, pos: 0, dur: 0, soon: true) }
-                            }
+            GeometryReader { g in
+                let w = g.size.width, wide = w > g.size.height
+                ZStack {
+                    if wide { tv.environment(\.u, w / 960).environment(\.wide, true) } else { tall.environment(\.u, min(1.5, w / 400)) }
+                    if idle { idleView(g.size.height + g.safeAreaInsets.top + g.safeAreaInsets.bottom, g.safeAreaInsets).environment(\.u, max(w, g.size.height * 0.75) / 960 * (wide ? 1 : 1.25)) }
+                    if let toast {
+                        Text(toast).sp(15).padding(.horizontal, 22).padding(.vertical, 12)
+                            .background(LinearGradient(colors: theme.toast, startPoint: .topLeading, endPoint: .bottomTrailing), in: .rect(cornerRadius: 18))
+                            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(theme.edge)).frame(maxHeight: .infinity, alignment: .bottom).padding(40).transition(.opacity)
                     }
                 }
-                .padding(12)
+                .frame(width: w, height: g.size.height)
             }
-            .background(.black.opacity(0.35), in: .rect(cornerRadius: 16))
+            .foregroundStyle(.white)
+            .background {
+                SkyView(weather: wx.now, labels: idle && labels, lines: lines, avoid: idle && level > 0 ? Array(avoid.values) : [],
+                        active: path.isEmpty && player.request == nil && phase == .active, season: season).ignoresSafeArea()
+            }
+            .overlay { if let menu { MenuPanel(start: menu, close: { self.menu = nil; touched = Date() }, open: { self.menu = nil; path.append($0) }) } }
+            .contentShape(.rect)
+            .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded(swipe))
+            .toolbar(.hidden, for: .navigationBar)
+            .statusBarHidden()
+            .persistentSystemOverlays(idle ? .hidden : .automatic)
+            .navigationDestination(for: Page.self) { destination($0).toolbar(.hidden, for: .navigationBar) }
         }
-        .foregroundStyle(.white)
+        .modifier(PlayerHost())
+        .task(id: phase) { if phase == .active { await tick() } }
+        .task(id: store.activeHash) { await loadExpiry(); await refreshLibrary() }
+        .task { await Demo.start() }
+        .onChange(of: path) { touched = Date() }
+        .onChange(of: player.request?.id) { touched = Date() }
+    }
+
+    @ViewBuilder private func destination(_ p: Page) -> some View {
+        switch p {
+        case .browse(let k): BrowseView(kind: k)
+        case .favorites: FavoritesView()
+        case .guide: GuideView()
+        case .downloads: DownloadsView()
+        case .detail(let i): DetailView(item: i)
+        case .episodes(let i): EpisodesView(series: i)
+        case .weather: WeatherView()
+        case .help: HelpView()
+        case .login(let p): Screen { LoginView(edit: p, first: false) }
+        }
+    }
+
+    // MARK: Kacheln
+
+    private func hidden(_ t: String) -> Bool { tilesOff.split(separator: ",").contains { $0 == t } }
+    private func go(_ id: String, _ p: Page) { selected = id; path.append(p) }
+
+    private var tv: some View { TVHome(left: { small(["youtube", "prime"]) }, big: { bigTiles }, right: { small(["weather", "music"]) }, footer: { footer }, clock: { ClockBox() },
+                                       showLeft: !(hidden("youtube") && hidden("prime")), showRight: !(hidden("weather") && hidden("music")))
+        .opacity(idle ? 0 : 1).animation(.easeInOut(duration: idle ? 1.8 : 1.2), value: idle).allowsHitTesting(!idle) }
+
+    private var bigTiles: [AnyView] {
+        [("live", "Live-TV", "ic_tile_live", Page.browse(.live)), ("movies", "Filme", "ic_tile_movie", .browse(.movie)), ("series", "Serien", "ic_tile_series", .browse(.series)),
+         ("fav", "Favoriten", "ic_tile_fav", .favorites), ("downloads", "Downloads", "ic_tile_download", .downloads)].map { t in
+            AnyView(BigTile(title: t.1, icon: t.2, on: selected == t.0, dots: t.0 == "live" ? rec.any : []) { go(t.0, t.3) })
+        }
+    }
+
+    @ViewBuilder private func small(_ ids: [String]) -> some View {
+        ForEach(ids.filter { !hidden($0) }, id: \.self) { id in
+            switch id {
+            case "youtube": SmallTile(on: selected == id, label: "YouTube", icon: "ic_tile_youtube") { selected = id; openApp(["youtube://", "https://www.youtube.com"]) }
+            case "prime": SmallTile(on: selected == id, label: "Prime", icon: "ic_tile_prime") { selected = id; openApp(["https://app.primevideo.com"]) }
+            case "music": SmallTile(on: selected == id, label: music == "spotify" ? "Spotify" : "Music", icon: "ic_tile_music") {
+                selected = id; openApp(music == "spotify" ? ["spotify:", "https://open.spotify.com"] : ["https://music.amazon.de"]) }
+            default: WeatherTile(on: selected == id, weather: wx.now) { go(id, .weather) }
+            }
+        }
+    }
+
+    /// installierte App öffnen, sonst ihre Webseite
+    private func openApp(_ urls: [String]) {
+        guard let f = urls.first, let u = URL(string: f) else { return }
+        UIApplication.shared.open(u) { ok in if !ok { Task { @MainActor in openApp(Array(urls.dropFirst())) } } }
     }
 
     private var footer: some View {
-        Text(store.active?.name ?? "").font(.footnote).foregroundStyle(.white.opacity(0.85)).shadow(radius: 3).frame(maxWidth: .infinity, alignment: .leading)
+        Footer(sync: syncing, status: syncing ? "Aktualisiere Playliste …" : library.map { "Aktualisiert " + ago($0) } ?? "Playliste noch nicht geladen",
+               profile: "Playliste: \(store.active?.name ?? "")" + expiry, settings: { menu = .root }, reload: { Task { await reload() } })
+    }
+
+    /// Hochformat: dieselben Bausteine untereinander
+    private var tall: some View {
+        GeometryReader { g in
+            let u = min(1.5, g.size.width / 400), side = (g.size.width - 32 * u - 20 * u) / 3
+            VStack(alignment: .leading, spacing: 10 * u) {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(side), spacing: 10 * u), count: 3), spacing: 10 * u) {
+                    ForEach(bigTiles.indices, id: \.self) { bigTiles[$0].environment(\.tileSide, side) }
+                    AnyView(BigTile(title: "Programm", icon: "ic_calendar", on: selected == "guide") { go("guide", .guide) }).environment(\.tileSide, side)
+                }
+                HStack(spacing: 10 * u) { small(["youtube", "prime", "weather", "music"]) }.frame(maxWidth: .infinity)
+                Spacer()
+                HStack(alignment: .bottom) { footer; Spacer(minLength: 0); ClockBox() }
+            }
+            .padding(.horizontal, 16 * u).padding(.vertical, 12 * u)
+        }
+        .opacity(idle ? 0 : 1).animation(.easeInOut(duration: idle ? 1.8 : 1.2), value: idle).allowsHitTesting(!idle)
+    }
+
+    // MARK: Ruheansicht
+
+    private func idleView(_ full: CGFloat, _ safe: EdgeInsets) -> some View {
+        let a = 0.9 * Double(level) / 10
+        return ZStack(alignment: .top) {
+            Color.black.opacity(0.001)
+            TimelineView(.everyMinute) { t in
+                VStack(spacing: 0) {
+                    OutlineText(text: t.date.clock, size: 84, line: 1.6)
+                    OutlineText(text: TVDate.short(t.date), size: 26, line: 1, spacing: 0.05)
+                }
+                .background(GeometryReader { g in Color.clear.preference(key: Avoid.self, value: ["uhr": g.frame(in: .global)]) })
+                // Unterkante bei 47 % der Bildhöhe, knapp über dem Horizont
+                .frame(height: max(60, full * 0.47 - safe.top), alignment: .bottom)
+            }
+            if let w = wx.now {
+                OutlineText(text: "\(Int(w.temperature.rounded()))°", size: 40, line: 1.3).padding(.top, 20).padding(.trailing, 28)
+                    .background(GeometryReader { g in Color.clear.preference(key: Avoid.self, value: ["grad": g.frame(in: .global)]) })
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        .opacity(a).animation(.easeInOut(duration: 0.15), value: level)
+        .onPreferenceChange(Avoid.self) { avoid = $0 }
+        .onTapGesture { wake() }
+        .transition(.asymmetric(insertion: .opacity.animation(.easeInOut(duration: 3.6).delay(0.9)), removal: .opacity.animation(.easeInOut(duration: 0.6))))
+        .accessibilityElement().accessibilityLabel("Ruheansicht").accessibilityHint("Tippen führt zur Startseite zurück").accessibilityAction { wake() }
+    }
+    private func wake() { withAnimation { idle = false }; labels = false; touched = Date() }
+    private func rest() { guard menu == nil, path.isEmpty, player.request == nil else { return }; withAnimation { idle = true } }
+
+    /// Wischen ersetzt das Steuerkreuz: ▲ startet die Ruheansicht; darin ▲▼ Helligkeit, ◄ Namen, ► Linien
+    private func swipe(_ v: DragGesture.Value) {
+        touched = Date()
+        guard menu == nil, path.isEmpty else { return }
+        let x = v.translation.width, y = v.translation.height
+        if !idle { if y < -60, abs(y) > abs(x) * 1.5 { rest() }; return }
+        if abs(y) > abs(x) { level = min(10, max(0, level + (y < 0 ? 1 : -1))) } else if x < 0 { labels.toggle() } else { lines.toggle() }
+    }
+
+    // MARK: Hintergrundarbeit
+
+    private func tick() async {
+        touched = Date()
+        var n = 0
+        while !Task.isCancelled {
+            if n % 30 == 0 { await wx.refresh(); await rec.refresh() }
+            if n % 60 == 0 { await refreshLibrary() }
+            n += 1
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled, !idle, idleDelay > 0, Date().timeIntervalSince(touched) > Double(idleDelay) { rest() }
+            if Demo.idle, n == 3 { rest(); labels = true }
+        }
+    }
+    private func refreshLibrary() async {
+        library = await store.source?.libraryTime()
+        if let l = library, Date().timeIntervalSince(l) > 6 * 3600, store.active?.type == .xtream { await reload() }
+    }
+    private func reload() async {
+        guard !syncing, let s = store.source else { return }
+        syncing = true
+        await s.reload()
+        var error: String?
+        for k in Kind.allCases { do { _ = try await s.categories(k); _ = try await s.items(k, categoryAll) } catch { error = error ?? "" ; self.toast = "Aktualisierung fehlgeschlagen: " + error.plain } }
+        library = await s.libraryTime()
+        syncing = false
+        if error == nil { withAnimation { toast = "Playliste aktualisiert" } }
+        try? await Task.sleep(for: .seconds(2.5))
+        withAnimation { toast = nil }
+    }
+    private func loadExpiry() async {
+        expiry = ""
+        guard store.active?.type == .xtream, let s = store.source else { return }
+        guard let d = await s.expiry() else { return }
+        let t = d.formatted(Date.FormatStyle(locale: Locale(identifier: "de_DE")).day(.twoDigits).month(.twoDigits).year())
+        expiry = d < Date() ? "  ·  abgelaufen am \(t)" : "  ·  gültig bis \(t)"
+    }
+    private func ago(_ d: Date) -> String {
+        let m = max(0, Int(Date().timeIntervalSince(d) / 60))
+        return m < 1 ? "gerade eben" : m < 60 ? "vor \(m) Min." : m < 1440 ? "vor \(m / 60) Std." : m < 2880 ? "vor 1 Tag" : "vor \(m / 1440) Tagen"
+    }
+}
+
+/// Probelauf im Simulator: bestimmte Seite öffnen
+@MainActor
+enum Demo {
+    private static var page: String {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["MYIPTV_PAGE"] ?? ""
+        #else
+        ""
+        #endif
+    }
+    static var idle: Bool { page == "ruhe" }
+    static let film = StreamItem(kind: .movie, id: "1", name: "(DE) Testfilm 1 - 2024", group: "2", ext: "mp4", rating: "7.3")
+    static var path: [Page] {
+        switch page {
+        case "live": [.browse(.live)]
+        case "movies": [.browse(.movie)]
+        case "series": [.browse(.series)]
+        case "guide": [.guide]
+        case "weather": [.weather]
+        case "help": [.help]
+        case "favorites": [.favorites]
+        case "downloads": [.downloads]
+        case "detail": [.detail(film)]
+        case "show": [.episodes(StreamItem(kind: .series, id: "1", name: "Testserie 1", folder: true))]
+        default: []
+        }
+    }
+    static var menu: MenuPage? { page == "settings" ? .root : page == "look" ? .look : page == "color" ? .color(.selection) : nil }
+    static func start() async {
+        if page == "play", let l = try? await Store.shared.source?.items(.live, categoryAll) { Launcher.shared.play(l, 0) }
+        if page == "film" { Launcher.shared.play([film], 0) }
+        if page == "downloads" { Downloads.shared.start(); try? await Task.sleep(for: .seconds(1)); Downloads.shared.add(film, title: "Testfilm 1") }
+    }
+}
+
+private struct Avoid: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue()) { $1 } }
+}
+private struct TileSide: EnvironmentKey { static let defaultValue: CGFloat? = nil }
+extension EnvironmentValues { var tileSide: CGFloat? { get { self[TileSide.self] } set { self[TileSide.self] = newValue } } }
+
+/// Anordnung im Querformat, Maße in dp aus activity_home.xml
+private struct TVHome<L: View, R: View, F: View, C: View>: View {
+    @ViewBuilder let left: () -> L
+    let big: () -> [AnyView]
+    @ViewBuilder let right: () -> R
+    @ViewBuilder let footer: () -> F
+    @ViewBuilder let clock: () -> C
+    let showLeft, showRight: Bool
+    @Environment(\.u) private var u
+    var body: some View {
+        ZStack {
+            VStack(spacing: 0) {
+                HStack(alignment: .top, spacing: 0) {
+                    if showLeft { VStack(spacing: 16 * u) { left() }.padding(.horizontal, 5 * u); Spacer(minLength: 0) }
+                    let b = big()
+                    ForEach(b.indices, id: \.self) { i in
+                        if i > 0 { Spacer(minLength: 0) }
+                        b[i].padding(.horizontal, 5 * u)
+                    }
+                    if showRight { Spacer(minLength: 0); VStack(spacing: 16 * u) { right() }.padding(.horizontal, 5 * u) }
+                }
+                .padding(.top, 28 * u).padding(.leading, 17 * u).padding(.trailing, 14 * u)
+                Spacer(minLength: 0)
+            }
+            footer().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(.leading, 12 * u).padding(.bottom, 8 * u)
+            clock().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(.trailing, 19 * u).padding(.bottom, 12 * u)
+            StatusBar().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(.top, 4 * u).padding(.trailing, 21 * u)
+        }
+    }
+}
+
+private struct BigTile: View {
+    let title: String, icon: String
+    let on: Bool
+    var dots: RecBoard.Dots = []
+    let action: () -> Void
+    @Environment(\.u) private var u
+    @Environment(\.tileSide) private var side
+    var body: some View {
+        let s = side ?? 138 * u, k = s / 138
+        Button(action: action) {
+            VStack(spacing: 8 * k) {
+                Image(icon).resizable().scaledToFit().frame(width: 40 * k, height: 40 * k)
+                Text(title).font(.system(size: 18 * k, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .padding(.top, 8 * k).frame(width: s, height: s)
+            .overlay(alignment: .bottomTrailing) { RecDots(state: dots).opacity(0.75).padding(10 * k) }
+            .environment(\.u, k).tile(on: on).environment(\.u, k)
+        }
+        .buttonStyle(PressTile(on: on))
+    }
+}
+private struct SmallTile: View {
+    let on: Bool
+    let label: String, icon: String
+    let action: () -> Void
+    @Environment(\.u) private var u
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 2 * u) { Icon(icon, 24); Text(label).sp(10, .medium).lineLimit(1) }.padding(.top, 3 * u).frame(width: 61 * u, height: 61 * u).tile(on: on, r: 14, shine: 30)
+        }.buttonStyle(PressTile(on: on))
+    }
+}
+private struct WeatherTile: View {
+    let on: Bool
+    let weather: Weather?
+    let action: () -> Void
+    @Environment(\.u) private var u
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 2 * u) {
+                if let w = weather { Text(Weather.emoji(w.code, w.isDay)).sp(17); Text("\(Int(w.temperature.rounded()))°").sp(17, .medium).foregroundStyle(Weather.color(w.temperature)).shadow(color: .black.opacity(0.6), radius: 1.5, y: 1) }
+                else { Text("–°").sp(17, .medium) }
+            }
+            .frame(width: 61 * u, height: 61 * u).tile(on: on, r: 14, shine: 30)
+        }.buttonStyle(PressTile(on: on)).accessibilityLabel("Wetter in Dresden" + (weather.map { ", \(Int($0.temperature.rounded())) Grad" } ?? ""))
+    }
+}
+/// die gewählte Kachel ist wie im Fokus der Fernbedienung etwas größer
+private struct PressTile: ButtonStyle {
+    let on: Bool
+    func makeBody(configuration c: Configuration) -> some View {
+        c.label.scaleEffect(c.isPressed ? 1.03 : on ? 1.08 : 1).animation(.easeOut(duration: 0.14), value: c.isPressed).animation(.easeOut(duration: 0.14), value: on).zIndex(on ? 1 : 0)
+    }
+}
+
+private struct Footer: View {
+    let sync: Bool
+    let status, profile: String
+    let settings, reload: () -> Void
+    @Environment(\.u) private var u
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                Button(action: settings) { Icon("ic_m_settings", 22).frame(width: max(40, 42 * u), height: max(38, 38 * u)) }.accessibilityLabel("Einstellungen")
+                Button(action: reload) {
+                    TimelineView(.animation(paused: !sync)) { t in
+                        Icon("ic_sync", 22).rotationEffect(.degrees(sync ? -360 * t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) : 0))
+                    }.frame(width: max(38, 36 * u), height: max(38, 38 * u))
+                }.accessibilityLabel("Playliste aktualisieren")
+                Text(status).sp(12).opacity(0.85).padding(.leading, 8 * u)
+            }
+            .buttonStyle(ItemStyle()).opacity(0.85)
+            Text(profile).sp(12).opacity(0.8).padding(.leading, 10 * u)
+        }
+        .lineLimit(1).shadow(color: .black.opacity(0.6), radius: 2)
+    }
+}
+
+enum TVDate {
+    private static let f: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.dateFormat = "EE dd.MM.yy"; return f }()
+    static func short(_ d: Date) -> String { f.string(from: d) }
+}
+private struct ClockBox: View {
+    @Environment(\.u) private var u
+    var body: some View {
+        TimelineView(.everyMinute) { t in
+            VStack(alignment: .trailing, spacing: -2 * u) {
+                Text(t.date.clock).sp(44, .medium).monospacedDigit()
+                Text(TVDate.short(t.date)).sp(16, .medium)
+            }
+            .foregroundStyle(LinearGradient(colors: [.white, Color(hex: 0xE6EEFF, 0.95), Color(hex: 0xF2F6FF, 0.85)], startPoint: .top, endPoint: .bottom))
+            .shadow(color: .black.opacity(0.6), radius: 1.5, y: 1)
+        }
+    }
+}
+
+private struct StatusBar: View {
+    @State private var level: Float = -1
+    @State private var charging = false
+    @State private var net: Bool? = true // nil = kein WLAN, aber Mobilfunk
+    @Environment(\.u) private var u
+    var body: some View {
+        HStack(spacing: 8 * u) {
+            if level >= 0 {
+                HStack(spacing: 4 * u) {
+                    Text("\(Int((level * 100).rounded())) %").sp(11).shadow(radius: 2)
+                    HStack(spacing: 0) {
+                        RoundedRectangle(cornerRadius: 2 * u).strokeBorder(.white.opacity(0.9), lineWidth: 1.3 * u).frame(width: 18 * u, height: 10 * u)
+                            .overlay(alignment: .leading) {
+                                Rectangle().fill(charging || level >= 0.5 ? Color(hex: 0x5BD46B) : level < 0.2 ? Color(hex: 0xFF5A4F) : Color(hex: 0xFFC94A)).frame(width: 13.4 * u * CGFloat(level), height: 5.4 * u).padding(.leading, 2.3 * u)
+                            }
+                        Rectangle().fill(.white.opacity(0.9)).frame(width: 2 * u, height: 3.6 * u)
+                    }
+                }
+            }
+            if net != nil { Image(systemName: net == true ? "wifi" : "wifi.slash").font(.system(size: 11 * u, weight: .semibold)).opacity(0.9) }
+        }
+        .frame(height: 16 * u)
+        .task {
+            UIDevice.current.isBatteryMonitoringEnabled = true
+            let m = NWPathMonitor()
+            for await p in m {
+                net = p.status != .satisfied ? false : p.usesInterfaceType(.wifi) || p.usesInterfaceType(.wiredEthernet) ? true : nil
+            }
+        }
+        .task { while !Task.isCancelled { level = UIDevice.current.batteryLevel; charging = UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full; try? await Task.sleep(for: .seconds(5)) } }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Umriss-Schrift der Ruheansicht: nur der Rand, innen scheint der Himmel durch
+private struct OutlineText: View {
+    let text: String
+    let size: CGFloat, line: CGFloat
+    var spacing: CGFloat = 0
+    @Environment(\.u) private var u
+    var body: some View {
+        let p = path(size * u), b = p.boundingRect, m = (line + 4) * u
+        Canvas { c, s in
+            c.addFilter(.shadow(color: .black.opacity(0.33), radius: 2 * u))
+            c.drawLayer { l in
+                l.translateBy(x: m - b.minX, y: m - b.minY)
+                l.stroke(p, with: .color(.white), style: StrokeStyle(lineWidth: line * 2 * u, lineJoin: .round))
+                l.fill(p, with: .color(.white))
+                l.blendMode = .destinationOut
+                l.fill(p, with: .color(.white))
+            }
+        }
+        .frame(width: b.width + 2 * m, height: b.height + 2 * m)
+        .accessibilityLabel(text)
+    }
+    private func path(_ s: CGFloat) -> Path {
+        let f = UIFont.monospacedDigitSystemFont(ofSize: s, weight: .medium)
+        let l = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: f, .kern: s * spacing]))
+        var out = CGMutablePath()
+        for run in CTLineGetGlyphRuns(l) as! [CTRun] {
+            let n = CTRunGetGlyphCount(run), font = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] as! CTFont
+            var g = [CGGlyph](repeating: 0, count: n), q = [CGPoint](repeating: .zero, count: n)
+            CTRunGetGlyphs(run, CFRange(), &g); CTRunGetPositions(run, CFRange(), &q)
+            for i in 0..<n { if let x = CTFontCreatePathForGlyph(font, g[i], nil) { out.addPath(x, transform: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: q[i].x, ty: 0)) } }
+        }
+        return Path(out)
     }
 }

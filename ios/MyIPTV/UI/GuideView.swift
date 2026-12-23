@@ -1,137 +1,391 @@
 import SwiftUI
 
-struct GuideView: View {
-    @ObservedObject private var store = Store.shared
-    @State private var categories: [Category] = []
-    @State private var selected = ""
-    @State private var channels: [StreamItem] = []
-    @State private var epg: [String: [EpgEntry]] = [:]
-    @State private var loading = true
-    @State private var error: String?
-    @State private var shown: Shown?
-    @State private var origin = GuideView.startTime()
-    @Environment(\.horizontalSizeClass) private var width
+/// Eine Zeile der Programmübersicht: Sender mit allen Fassungen; in den Sport-Reitern mit den Übertragungen eines Tages
+struct GuideRow: Identifiable {
+    let id: String
+    var day = ""
+    var variants: [StreamItem] = []
+    var hits: [EpgEntry]?
+    var ids: [String] { variants.map(\.id) }
+}
 
-    struct Shown: Identifiable { let entry: EpgEntry; let index: Int; var id: String { "\(index)|\(entry.start)" } }
-    private let row: CGFloat = 64, perMinute: CGFloat = 4.2, hours = 24
-    private var side: CGFloat { width == .regular ? 190 : 104 }
+@MainActor
+final class GuideModel: ObservableObject {
+    struct Found { let entry: EpgEntry; let variants: [StreamItem] }
+    @Published private(set) var categories: [Category] = []
+    @Published private(set) var rows: [GuideRow] = []
+    @Published private(set) var epg: [String: [EpgEntry]] = [:]
+    @Published private(set) var loading = true
+    @Published private(set) var error: String?
+    @Published private(set) var status = ""
+    @Published var tab = "sport0"
 
-    /// letzte volle halbe Stunde
-    private static func startTime() -> Date { Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 1800) * 1800) }
+    private var shown: Set<String> = []
+    private var every: [String: [StreamItem]]?
+    private var mains: [String: [StreamItem]] = [:]
+    private var found: [Int: [Found]] = [:]
+    private var done: Set<Int> = []
+    private var scan: Task<Void, Never>?
+    private static let deCal: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Europe/Berlin")!; return c }()
+
+    func open() async {
+        guard categories.isEmpty, let s = Store.shared.source else { return }
+        do {
+            let h = Store.shared.hidden(.live).ids
+            categories = try await s.categories(.live).filter { !h.contains($0.id) && !$0.isAdult }
+            shown = Set(categories.map(\.id))
+        } catch { self.error = error.plain; loading = false }
+    }
+
+    func select() async {
+        scan?.cancel()
+        error = nil; status = ""
+        guard !categories.isEmpty, let s = Store.shared.source else { return }
+        loading = true; rows = []
+        do {
+            if every == nil { try await prepare(s) }
+            if Task.isCancelled { return }
+            if let n = sport { loading = false; publish(n); let t = Task { await search(n) }; scan = t; await withTaskCancellationHandler { await t.value } onCancel: { t.cancel() }; return }
+            let l = try await s.items(.live, tab), all = every ?? [:]
+            rows = await Task.detached(priority: .userInitiated) {
+                var seen: Set<String> = [], order: [String] = [], own: [String: [StreamItem]] = [:]
+                for i in l where !Programme.isSeparator(i.name) {
+                    let k = Programme.key(i.name), key = k.isEmpty ? i.id : k
+                    if seen.insert(key).inserted { order.append(key) }
+                    own[key, default: []].append(i)
+                }
+                return order.map { k in
+                    let mine = (own[k] ?? []).sorted { Programme.rank($0.name) < Programme.rank($1.name) }, has = Set(mine.map(\.id))
+                    return GuideRow(id: mine[0].id, variants: mine + (all[k] ?? []).filter { !has.contains($0.id) })
+                }
+            }.value
+            loading = false
+        } catch { if !Task.isCancelled { self.error = error.plain; loading = false } }
+    }
+    var sport: Int? { tab.hasPrefix("sport") ? Int(tab.dropFirst(5)) : nil }
+
+    /// alle Sender nach Namen zusammenfassen, dazu Regionalfassungen ihrem Hauptsender zuordnen
+    private func prepare(_ s: any Source) async throws {
+        let l = try await s.items(.live, categoryAll), ok = shown
+        let r = await Task.detached(priority: .userInitiated) { () -> ([String: [StreamItem]], [String: [StreamItem]]) in
+            var m: [String: [StreamItem]] = [:]
+            for i in l where !i.adult && ok.contains(i.group) && !Programme.isSeparator(i.name) { let k = Programme.key(i.name); if !k.isEmpty { m[k, default: []].append(i) } }
+            for k in m.keys { m[k]!.sort { Programme.rank($0.name) < Programme.rank($1.name) } }
+            var main: [String: [StreamItem]] = [:]
+            for (k, v) in m where Programme.isRegional(v[0].name) { let b = Programme.mainKey(v[0].name); if b != k, let x = m[b] { main[k] = x } }
+            return (m, main)
+        }.value
+        every = r.0; mains = r.1
+    }
+
+    /// Programm für eine Zeile: Fassungen der Reihe nach, dann das öffentliche
+    func ensure(_ r: GuideRow) async {
+        guard let f = r.variants.first, epg[f.id] == nil else { return }
+        for v in r.variants.prefix(4) {
+            let l = await EpgLoader.shared.load(v, limit: 40, fallback: false)
+            if Task.isCancelled { return }
+            if l.contains(where: { $0.end > Date() }) { epg[f.id] = l; return }
+        }
+        let l = await PublicEpg.shared.epg(f.name)
+        if !Task.isCancelled { epg[f.id] = l }
+    }
+
+    // MARK: Sport-Reiter
+
+    private func search(_ n: Int) async {
+        guard !done.contains(n), let all = every else { return }
+        let s = Programme.sports[n], names = Dictionary(categories.map { ($0.id, $0.name) }) { a, _ in a }
+        let list = await Task.detached(priority: .userInitiated) { () -> [[StreamItem]] in
+            var out: [(Int, [StreamItem])] = []
+            for v in all.values where !v.contains(where: { Programme.has(Programme.gamePass, $0.name) }) {
+                let named = v.contains { s.named($0.name) }
+                guard named || v.contains(where: { Programme.has(s.broadcaster, $0.name) || Programme.has(s.category, names[$0.group] ?? "") }) else { continue }
+                out.append((named ? 0 : v.contains { Programme.has(s.main, $0.name) } ? 1 : 2, v))
+            }
+            return out.sorted { ($0.0, $0.1[0].name) < ($1.0, $1.1[0].name) }.prefix(400).map(\.1)
+        }.value
+        found[n] = []
+        var checked = 0
+        await withTaskGroup(of: ([StreamItem], [EpgEntry], [EpgEntry]).self) { g in
+            var it = list.makeIterator()
+            func more() { if !Task.isCancelled, let v = it.next() { g.addTask { let r = await Self.check(s, v); return (v, r.hits, r.all) } } }
+            for _ in 0..<10 { more() }
+            while let (v, hits, all) = await g.next() {
+                checked += 1
+                if Task.isCancelled { break }
+                if !hits.isEmpty { add(n, s, hits, all, v) } else if epg[v[0].id] == nil, !all.isEmpty { epg[v[0].id] = all }
+                if checked % 10 == 0 || !hits.isEmpty { publish(n); status = "\(count(n))  ·  Suche läuft … (\(checked) von \(list.count))" }
+                more()
+            }
+        }
+        if Task.isCancelled { return }
+        done.insert(n); publish(n)
+        status = found[n]!.isEmpty ? "Keine \(s.noun)-Live-Übertragungen im Programm gefunden" : count(n)
+    }
+    private func count(_ n: Int) -> String {
+        let l = found[n] ?? [], days = Set(l.map { Self.deCal.startOfDay(for: $0.entry.start) }).count
+        return (l.count == 1 ? "1 Live-Übertragung" : "\(l.count) Live-Übertragungen") + (days > 1 ? " an \(days) Tagen" : "")
+    }
+
+    /// Live-Übertragungen auf einem Sender – laufende und kommende, an allen Tagen mit Programm
+    private nonisolated static func check(_ s: Programme.Sport, _ v: [StreamItem]) async -> (hits: [EpgEntry], all: [EpgEntry]) {
+        let named = v.contains { s.named($0.name) }
+        // Event-Sender: Spiel und Anstoß stehen im Namen
+        if named, let t = Programme.eventStart(v[0].name) {
+            guard t.addingTimeInterval(s.length) > Date() else { return ([], []) }
+            let e = EpgEntry(title: Programme.eventTitle(v[0].name), text: "Live-Übertragung (Zeit laut Sendername)", start: t, end: t.addingTimeInterval(s.length))
+            return ([e], [e])
+        }
+        func hits(_ l: [EpgEntry]) -> [EpgEntry] { l.filter { $0.end > Date() && (named || s.content($0)) && s.live($0) && !Programme.has(Programme.gamePass, $0.title) } }
+        let deep = named || v.contains { Programme.has(s.main, $0.name) }
+        for i in v.prefix(3) {
+            var l = await EpgLoader.shared.load(i, limit: deep ? 400 : 40, fallback: false)
+            if Task.isCancelled { return ([], []) }
+            guard l.contains(where: { $0.end > Date() }) else { continue }
+            if !deep, l.contains(where: s.content) { let more = await EpgLoader.shared.load(i, limit: 400, fallback: false); if more.count > l.count { l = more } }
+            return (hits(l), l)
+        }
+        let l = await PublicEpg.shared.epg(v[0].name, days: named ? 14 : 2)
+        return (hits(l), l)
+    }
+
+    private func add(_ n: Int, _ s: Programme.Sport, _ hits: [EpgEntry], _ all: [EpgEntry], _ v: [StreamItem]) {
+        // Regionalfassung (RTL Bayern) steht unter dem Hauptsender (RTL)
+        let to = mains[Programme.key(v[0].name)] ?? v, id = to[0].id, name = v[0].name, event = Programme.eventStart(name) != nil
+        if epg[id] == nil { epg[id] = to[0].id == v[0].id ? all : hits }
+        func key(_ f: Found) -> String {
+            let x = f.variants[0].name
+            return Programme.eventStart(x) != nil ? Programme.gameKey(x, s) + "|\(Self.deCal.startOfDay(for: f.entry.start))" : f.entry.title.lowercased().filter { $0.isLetter || $0.isNumber } + "|\(f.entry.start)"
+        }
+        var l = found[n] ?? []
+        for h in hits {
+            let f = Found(entry: h, variants: to), k = event ? Programme.gameKey(name, s) + "|\(Self.deCal.startOfDay(for: h.start))" : key(f)
+            let old = l.firstIndex { key($0) == k }
+            if l.indices.contains(where: { $0 != old && l[$0].variants[0].id == id && l[$0].entry.start < h.end && h.start < l[$0].entry.end }) { continue }
+            if let old { if Programme.showRank(to[0].name) >= Programme.showRank(l[old].variants[0].name) { continue }; l.remove(at: old) }
+            l.append(f)
+        }
+        found[n] = l.sorted { $0.entry.start < $1.entry.start }
+    }
+
+    /// je Tag eine Überschrift, darunter je Sender eine Zeile mit seinen Übertragungen
+    private func publish(_ n: Int) {
+        guard sport == n else { return }
+        let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.timeZone = Self.deCal.timeZone
+        var out: [GuideRow] = []
+        let days = Dictionary(grouping: found[n] ?? []) { Self.deCal.startOfDay(for: $0.entry.start) }
+        for day in days.keys.sorted() {
+            let l = days[day]!, off = Self.deCal.dateComponents([.day], from: Self.deCal.startOfDay(for: Date()), to: day).day ?? 0
+            f.dateFormat = "EEEE, dd.MM."
+            let word = [-1: "Gestern · ", 0: "Heute · ", 1: "Morgen · "][off] ?? ""
+            out.append(GuideRow(id: "tag\(day)", day: word + f.string(from: day) + "   " + (l.count == 1 ? "1 Live-Übertragung" : "\(l.count) Live-Übertragungen")))
+            var order: [String] = []
+            for x in l where !order.contains(x.variants[0].id) { order.append(x.variants[0].id) }
+            for id in order { let same = l.filter { $0.variants[0].id == id }; out.append(GuideRow(id: "\(id)|\(day)", variants: same[0].variants, hits: same.map(\.entry))) }
+        }
+        rows = out
+        if done.contains(n) { status = out.isEmpty ? "Keine \(Programme.sports[n].noun)-Live-Übertragungen im Programm gefunden" : count(n) }
+    }
+}
+
+struct GuideView: View { var body: some View { Screen { GuideBody() } } }
+
+/// Programmübersicht nach `activity_guide.xml`: Infofeld, Reiter, Zeitleiste, Raster über drei Stunden
+private struct GuideBody: View {
+    @StateObject private var m = GuideModel()
+    @ObservedObject private var rec = RecBoard.shared
+    @ObservedObject private var theme = Theme.shared
+    @State private var start = GuideBody.half()
+    @State private var base: Date?
+    @State private var picked: (row: GuideRow, entry: EpgEntry?)?
+    @State private var tick = Date()
+    @Environment(\.u) private var u
+    @Environment(\.wide) private var wide
+    @Environment(\.dismiss) private var dismiss
+
+    private static func half() -> Date { Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 1800) * 1800) }
+    private var window: Double { (wide ? 180 : 90) * 60 }
+    private var side: CGFloat { (wide ? 165 : 104) * u }
+    private var high: CGFloat { wide ? 62 * u : 60 }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 8) {
-                    ForEach(categories) { c in
-                        Button(c.display(.live)) { selected = c.id }.buttonStyle(.bordered).tint(selected == c.id ? Look.accent : .white)
-                    }
-                }.padding(.horizontal, 14)
-            }.frame(height: 52)
-            if let error { ContentUnavailableView(error, systemImage: "wifi.exclamationmark") }
-            else if loading { ProgressView().controlSize(.large).frame(maxWidth: .infinity, maxHeight: .infinity) }
-            else { grid }
+        VStack(alignment: .leading, spacing: 6 * u) {
+            info
+            tabs
+            if m.sport == nil { times }
+            if let e = m.error { EmptyHint(text: e) }
+            else if m.loading { ProgressView().controlSize(.large).frame(maxWidth: .infinity, maxHeight: .infinity) }
+            else { table }
         }
-        .page().navigationTitle("Programm").navigationBarTitleDisplayMode(.inline)
-        .task {
-            guard categories.isEmpty, let s = store.source else { return }
-            do {
-                let h = store.hidden(.live).ids
-                categories = try await s.categories(.live).filter { !h.contains($0.id) && !$0.isAdult }
-                selected = categories.first?.id ?? ""
-                if categories.isEmpty { loading = false }
-            } catch { self.error = error.plain }
-        }
-        .task(id: selected) { await load() }
-        .sheet(item: $shown) { s in details(s) }
+        .padding(.horizontal, wide ? 16 * u : 10).padding(.top, wide ? 10 * u : 4)
+        .task { await m.open(); await rec.refresh() }
+        .task(id: "\(m.tab)|\(m.categories.count)") { start = Self.half(); picked = nil; await m.select() }
+        .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(30)); tick = Date() } }
     }
 
-    private func load() async {
-        guard !selected.isEmpty, let s = store.source else { return }
-        loading = true; error = nil
-        do {
-            let l = try await s.items(.live, selected)
-            if Task.isCancelled { return }
-            channels = Array(l.prefix(300)); origin = Self.startTime(); loading = false
-        } catch { if !Task.isCancelled { self.error = error.plain } }
+    private var info: some View {
+        HStack(alignment: .top, spacing: 6 * u) {
+            Button { dismiss() } label: { Icon("ic_m_more", 26).rotationEffect(.degrees(180)).frame(width: 40, height: 40).contentShape(.rect) }.accessibilityLabel("Zurück")
+            VStack(alignment: .leading, spacing: 2 * u) {
+                Text(picked?.entry?.title ?? picked?.row.variants.first?.displayName ?? "Programmübersicht").sp(wide ? 23 : 19, .bold).lineLimit(1)
+                Text(line).sp(wide ? 16 : 13.5).foregroundStyle(Color(hex: 0x8FB8FF)).lineLimit(1)
+                Text(picked?.entry?.text ?? "").sp(wide ? 15 : 13).foregroundStyle(Look.dim).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            if let p = picked { Button { play(p.row) } label: { HStack { Icon("ic_m_play", 18); if wide { Text("Ansehen") } } }.buttonStyle(GlassButton(on: true)).accessibilityLabel("Sender ansehen") }
+        }
+        .padding(8 * u).frame(height: (wide ? 104 : 100) * u, alignment: .top).frame(maxWidth: .infinity).glass()
+    }
+    private var line: String {
+        guard let p = picked else { return m.status }
+        guard let e = p.entry else { return "Kein Programm verfügbar" }
+        let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.dateFormat = "EE dd.MM."
+        return [p.row.variants.first?.displayName ?? "", (Calendar.current.isDateInToday(e.start) ? "" : f.string(from: e.start) + " ") + e.timeText, e.isNow ? "läuft" : ""].filter { !$0.isEmpty }.joined(separator: "  ·  ")
     }
 
-    private var grid: some View {
-        ScrollView {
-            HStack(alignment: .top, spacing: 0) {
-                LazyVStack(spacing: 4) {
-                    ForEach(Array(channels.enumerated()), id: \.element.id) { n, c in
-                        Button { Launcher.shared.play(channels, n) } label: {
-                            HStack(spacing: 8) {
-                                if width == .regular { RemoteImage(url: c.icon, size: 160, symbol: "tv").frame(width: 50, height: 38) }
-                                Text(c.displayName).font(.footnote.bold()).lineLimit(2).multilineTextAlignment(.leading).minimumScaleFactor(0.85)
-                                Spacer(minLength: 0)
+    private var tabs: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(spacing: 6 * u) {
+                ForEach(Programme.sports.indices, id: \.self) { tab("sport\($0)", Programme.sports[$0].label) }
+                ForEach(m.categories) { tab($0.id, $0.display(.live)) }
+            }
+        }.frame(height: max(38, 38 * u))
+    }
+    private func tab(_ id: String, _ t: String) -> some View {
+        Button { m.tab = id } label: { Text(t).sp(wide ? 17 : 15, id == m.tab ? .bold : .regular).lineLimit(1).padding(.horizontal, 12 * u).frame(height: max(38, 36 * u)) }.buttonStyle(ItemStyle(soft: id == m.tab)).accessibilityAddTraits(id == m.tab ? .isSelected : [])
+    }
+
+    private func x(_ d: Date, _ w: CGFloat) -> CGFloat { CGFloat(d.timeIntervalSince(start) / window) * w }
+
+    private var times: some View {
+        GeometryReader { g in
+            let w = g.size.width - side - 3 * u, first = ceil(start.timeIntervalSince1970 / 1800) * 1800
+            ZStack(alignment: .topLeading) {
+                Text(day(start)).sp(13).foregroundStyle(Look.dim).frame(width: side, height: 26 * u, alignment: .leading)
+                ForEach(0..<Int(window / 1800) + 1, id: \.self) { n in
+                    let t = Date(timeIntervalSince1970: first + Double(n) * 1800), p = x(t, w)
+                    if p > -1, p < w - 20 { Text(t.clock).sp(wide ? 15 : 12.5).monospacedDigit().foregroundStyle(Look.soft).offset(x: side + 3 * u + p) }
+                }
+            }
+        }.frame(height: 24 * u).clipped()
+    }
+    private func day(_ d: Date) -> String {
+        if Calendar.current.isDateInToday(d) { return "Heute" }
+        let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.dateFormat = "EE dd.MM."; return f.string(from: d)
+    }
+
+    private var table: some View {
+        GeometryReader { g in
+            let w = g.size.width - side - 3 * u
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 3 * u) {
+                    ForEach(m.rows) { r in
+                        if !r.day.isEmpty { Text(r.day).sp(16, .bold).foregroundStyle(theme.selText).padding(.top, 8 * u).frame(height: 34 * u) }
+                        else {
+                            HStack(spacing: 3 * u) {
+                                name(r)
+                                if let h = r.hits { sport(r, h) } else { programme(r, w) }
                             }
-                            .padding(.horizontal, 8).frame(width: side - 6, height: row).background(.white.opacity(0.1), in: .rect(cornerRadius: 8))
-                        }
-                        .buttonStyle(.plain)
-                        .task(id: c.id) {
-                            guard epg[c.id] == nil else { return }
-                            let e = await EpgLoader.shared.load(c, limit: 40)
-                            if !Task.isCancelled { epg[c.id] = e }
+                            .frame(height: high)
+                            .task(id: r.id) { if r.hits == nil { await m.ensure(r) } }
                         }
                     }
-                }
-                .frame(width: side)
-                ScrollView(.horizontal) {
-                    ZStack(alignment: .topLeading) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            ForEach(Array(channels.enumerated()), id: \.element.id) { n, c in line(c, n) }
-                        }
-                        TimelineView(.everyMinute) { t in
-                            Rectangle().fill(.red).frame(width: 2).offset(x: x(t.date)).allowsHitTesting(false)
-                        }
-                    }
-                    .frame(width: CGFloat(hours * 60) * perMinute, alignment: .leading)
                 }
             }
-            .padding(8)
+            .scrollIndicators(.hidden)
+            .overlay(alignment: .topLeading) {
+                let p = x(tick, w)
+                if m.sport == nil, p > 0, p < w { Rectangle().fill(Color(hex: 0xFF6B6B, 0.6)).frame(width: 2 * u).offset(x: side + 3 * u + p).allowsHitTesting(false) }
+            }
+            .simultaneousGesture(DragGesture(minimumDistance: 14).onChanged { v in
+                guard m.sport == nil, v.startLocation.x > 24, base != nil || abs(v.translation.width) > abs(v.translation.height) * 1.5 else { return }
+                if base == nil { base = start }
+                start = limit(base!.addingTimeInterval(-Double(v.translation.width / w) * window))
+            }.onEnded { v in
+                guard let b = base else { return }
+                base = nil
+                let t = b.addingTimeInterval(-Double(v.predictedEndTranslation.width / w) * window).timeIntervalSince1970
+                withAnimation(.easeOut(duration: 0.35)) { start = limit(Date(timeIntervalSince1970: (t / 1800).rounded() * 1800)) }
+            })
         }
-        .id(selected)
+    }
+    private func limit(_ d: Date) -> Date { min(max(d, Self.half()), Self.half().addingTimeInterval(7 * 86400)) }
+
+    private func name(_ r: GuideRow) -> some View {
+        Button { play(r) } label: {
+            HStack(spacing: 6 * u) {
+                if wide { RemoteImage(url: r.variants.first?.icon ?? "", size: 160, symbol: "tv").frame(width: 44 * u, height: 34 * u) }
+                Text(r.variants.first?.displayName ?? "").sp(wide ? 15 : 12.5, .medium).lineLimit(2).multilineTextAlignment(.leading).minimumScaleFactor(0.85)
+                Spacer(minLength: 0)
+                RecDots(state: dots(r), size: 7)
+            }
+            .padding(.horizontal, 8 * u).frame(width: side, height: high)
+        }
+        .buttonStyle(Cell(fill: .white.opacity(0.2), on: false)).contextMenu { if let i = r.variants.first { FavoriteMenu(item: i) } }
+    }
+    private func dots(_ r: GuideRow) -> RecBoard.Dots {
+        if let h = r.hits { return h.reduce(into: RecBoard.Dots()) { $0.formUnion(rec.state(r.ids, $1)) } }
+        return rec.state(r.variants.filter { $0.group == m.tab }.map(\.id))
     }
 
-    private func x(_ d: Date) -> CGFloat { CGFloat(d.timeIntervalSince(origin) / 60) * perMinute }
+    private func isOn(_ r: GuideRow, _ e: EpgEntry) -> Bool { picked?.row.id == r.id && picked?.entry?.start == e.start }
+    /// erst wählen (oben steht die Beschreibung), noch einmal tippen sieht den Sender an
+    private func tap(_ r: GuideRow, _ e: EpgEntry) { if isOn(r, e) { play(r) } else { picked = (r, e) } }
+    private func play(_ r: GuideRow) {
+        var q: [StreamItem] = [], seen: Set<String> = []
+        for x in m.rows { if let i = x.variants.first, seen.insert(i.id).inserted { q.append(i) } }
+        if let n = q.firstIndex(where: { $0.id == r.variants.first?.id }) { Launcher.shared.play(q, n) }
+    }
 
-    private func line(_ c: StreamItem, _ n: Int) -> some View {
-        let end = origin.addingTimeInterval(Double(hours) * 3600)
-        return ZStack(alignment: .topLeading) {
-            Color.clear
-            if let l = epg[c.id] {
-                if l.isEmpty { Text("Kein Programm vom Anbieter").font(.footnote).foregroundStyle(.white.opacity(0.4)).padding(.leading, 12).frame(height: row) }
-                ForEach(l.filter { $0.end > origin && $0.start < end }) { e in
-                    let a = max(0, x(e.start)), w = x(min(e.end, end)) - a
-                    Button { shown = Shown(entry: e, index: n) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(e.title).font(.footnote.bold()).lineLimit(1)
-                            Text(e.start.clock).font(.caption2).monospacedDigit().foregroundStyle(.white.opacity(0.7))
-                        }
-                        .padding(.horizontal, 8).frame(width: max(4, w - 3), height: row, alignment: .leading).clipped()
-                        .background(e.isNow ? Look.accent.opacity(0.4) : .white.opacity(0.09), in: .rect(cornerRadius: 8))
-                    }
-                    .buttonStyle(.plain).offset(x: a)
-                    .accessibilityLabel("\(e.title), \(e.timeText)")
+    @ViewBuilder private func programme(_ r: GuideRow, _ w: CGFloat) -> some View {
+        let l = m.epg[r.variants.first?.id ?? ""], end = start.addingTimeInterval(window)
+        ZStack(alignment: .topLeading) {
+            Color.white.opacity(0.03)
+            if let l {
+                let s = l.filter { $0.end > start && $0.start < end }
+                if s.isEmpty { Text("Kein Programm verfügbar").sp(14).foregroundStyle(Look.dim).padding(.leading, 10 * u).frame(height: high) }
+                ForEach(s) { e in
+                    let a = max(0, x(e.start, w)), b = min(w, x(e.end, w)), on = isOn(r, e)
+                    Button { tap(r, e) } label: { cell(e, (b - a) > 46 * u, rec.state(r.ids, e)).frame(width: max(2, b - a - 3 * u), height: high, alignment: .leading).clipped() }
+                        .buttonStyle(Cell(fill: e.isNow ? theme.sel.opacity(0.4) : .white.opacity(0.12), on: on)).offset(x: a)
+                        .accessibilityLabel("\(e.title), \(e.timeText)")
                 }
             }
         }
-        .frame(height: row)
+        .frame(width: max(0, w), height: high).clipped()
     }
-
-    private func details(_ s: Shown) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(s.entry.title).font(.title2.bold())
-                Text("\(channels[s.index].displayName)  ·  \(s.entry.start.formatted(.dateTime.weekday().day().month())), \(s.entry.timeText)").foregroundStyle(.secondary)
-                if !s.entry.text.isEmpty { Text(s.entry.text) }
-                Button { let q = channels, n = s.index; shown = nil; Task { try? await Task.sleep(for: .seconds(0.5)); Launcher.shared.play(q, n) } } label: { Label("Sender einschalten", systemImage: "play.fill") }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
+    private func cell(_ e: EpgEntry, _ text: Bool, _ d: RecBoard.Dots, full: Bool = false) -> some View {
+        HStack(spacing: 4 * u) {
+            if text {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(e.title).sp(wide ? 17 : 14, .medium).lineLimit(1)
+                    Text(full ? e.timeText + (e.isNow ? "  ·  läuft" : "") : e.start.clock).sp(wide ? 14 : 12).monospacedDigit().foregroundStyle(Look.soft).lineLimit(1)
+                }
+                Spacer(minLength: 0)
             }
-            .padding(24).frame(maxWidth: .infinity, alignment: .leading)
+            RecDots(state: d, size: 7)
+        }.padding(.horizontal, 8 * u)
+    }
+    private func sport(_ r: GuideRow, _ h: [EpgEntry]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 3 * u) {
+                ForEach(h) { e in
+                    Button { tap(r, e) } label: { cell(e, true, rec.state(r.ids, e), full: true).frame(width: (wide ? 290 : 220) * u, height: high) }
+                        .buttonStyle(Cell(fill: e.isNow ? theme.sel.opacity(0.4) : .white.opacity(0.12), on: isOn(r, e)))
+                }
+            }
         }
-        .presentationDetents([.medium, .large])
+    }
+}
+
+private struct Cell: ButtonStyle {
+    let fill: Color
+    let on: Bool
+    @Environment(\.u) private var u
+    @ObservedObject private var theme = Theme.shared
+    func makeBody(configuration c: Configuration) -> some View {
+        let f = on || c.isPressed
+        c.label.foregroundStyle(.white).contentShape(.rect).background(f ? theme.sel : fill, in: .rect(cornerRadius: 6 * u))
+            .overlay(RoundedRectangle(cornerRadius: 6 * u).strokeBorder(f ? theme.edgeFocus : .clear, lineWidth: 2 * u))
     }
 }

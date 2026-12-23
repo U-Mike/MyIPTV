@@ -1,0 +1,79 @@
+# Erste Schritte | home
+Die Kacheln der Startseite führen zu Live-TV, Filmen, Serien, Favoriten und Downloads. Das Zahnrad unten öffnet die Einstellungen, die Pfeile daneben laden die Playliste neu. Das geschieht auch von selbst, wenn sie älter als 6 Stunden ist.
+Die kleine Kachel mit der Temperatur öffnet das Wetter für Dresden mit Regenradar. YouTube, Prime Video und Musik öffnen die jeweilige App.
+Im Querformat ist die App aufgebaut wie auf dem Fire TV Stick 4K, im Hochformat stehen dieselben Teile untereinander.
+## Überall gleich
+Tippen = Auswählen
+Pfeil oben links = Ein Schritt zurück. Vom linken Rand nach rechts wischen geht auch
+Gedrückt halten = Favorit hinzufügen oder entfernen, als gesehen markieren
+## Zeichen
+Gelber Punkt = Aufnahme geplant
+Roter Punkt = Aufnahme läuft
+
+# Live-TV | tv
+## In der Senderliste
+Tippen = Sender wählen, rechts steht sein Programm. Noch einmal tippen oder „Ansehen“ schaltet ein
+Kalender = Programmübersicht
+Zahnrad = Kategorien ein- und ausblenden
+Kategorie halten = Kategorie ausblenden
+Im Hochformat schaltet das erste Tippen den Sender gleich ein.
+## Beim Fernsehen
+Tippen = Bedienung ein- und ausblenden
+Doppelt tippen = Anhalten und weiter
+Seitlich wischen = Vorheriger und nächster Sender
+Nach unten wischen = Zurück
+Nach längerem Anhalten geht es mit dem laufenden Programm weiter. Zurückspulen im Live-TV gibt es auf iPhone und iPad noch nicht.
+
+# Programmübersicht | clock
+Zeigt das Programm aller Sender als Raster. Die Reiter NFL und CL (Champions League) sammeln alle Live-Übertragungen nach Tagen, dahinter folgen die eigenen Kategorien.
+Seitlich wischen = Durch die Zeit gehen, bis zu sieben Tage
+Tippen auf eine Sendung = Beschreibung oben anzeigen. Noch einmal tippen sieht den Sender an
+Tippen auf den Sender = Sender ansehen
+
+# Filme und Serien | play
+Oben lassen sich die Titel sortieren und nach Bewertung, Genre und Altersfreigabe filtern. Jede Kategorie merkt sich ihre Sortierung.
+Tippen auf einen Titel öffnet die Infoseite: abspielen, herunterladen, zu den Favoriten hinzufügen, ähnliche Filme.
+## Beim Ansehen
+Doppelt tippen links = 10 Sekunden zurück
+Doppelt tippen rechts = 10 Sekunden vor
+Drei Punkte = Tonspur, Untertitel, Bildformat, Tempo
+Angefangene Titel laufen an der gemerkten Stelle weiter, auch auf den anderen Geräten im Heimnetz.
+
+# Aufnahmen | record
+Aufgenommen wird auf dem Fire TV Stick 4K. Unter Downloads → TV-Sendungen stehen alle geplanten und laufenden Aufnahmen der anderen Geräte.
+Nimmt ein anderes Gerät gerade auf, fragt MyIPTV vor dem Einschalten nach, denn der Zugang erlaubt nur eine Verbindung.
+Planen, Beenden und Ansehen von Aufnahmen geht zurzeit nur auf den Fernsehgeräten.
+
+# Startseite und Himmel | moon
+Der Himmel zeigt den echten Stand von Sonne, Mond, Sternen und Planeten über Dresden, dazu das aktuelle Wetter. Blickrichtung ist Norden.
+Am linken Bildrand ist Westen, am rechten Osten. Zu sehen sind alle Sternbilder, die gerade in diesem Teil des Himmels stehen.
+## Ruheansicht
+Nach oben wischen = Auf der Startseite: Ruheansicht sofort starten
+Nach oben oder unten = Uhr und Temperatur heller oder dunkler, bis sie verschwinden
+Nach links = Namen der Sternbilder und Planeten ein und aus
+Nach rechts = Linien der Sternbilder ein und aus
+Tippen = Zurück zur Startseite
+
+# Einstellungen | settings
+## Profil und Sicherheit
+Profile = Playliste wechseln, bearbeiten, hinzufügen oder löschen. Änderungen gehen an die anderen Geräte im Heimnetz
+Code = Zahlencode für den Erwachsenen-Ordner
+Jetzt abgleichen = Sofort mit den Geräten im WLAN abgleichen, sonst geschieht es von selbst
+## Wiedergabe
+Bevorzugte Tonspur = Sprache, die zuerst gewählt wird
+Uhrzeit bei Wiedergabe = Kleine Uhr oben rechts im Bild
+Vorrat bei Live-TV = So viele Sekunden hält der Player bereit, um kurze Aussetzer zu überbrücken. Das Einschalten dauert entsprechend länger
+## Darstellung
+Farben = Farbe der Auswahl, Hintergrund und Rahmen. In die Skala tippen, dann „Übernehmen“. „Standard“ stellt die Vorgabe wieder her
+Kacheln = YouTube, Prime Video, Wetter und Musik ein- und ausblenden, Musikdienst wählen
+Jahreszeit = Das Bild von Dresden nach Datum und Schnee oder fest gewählt
+Ruheansicht = Nach welcher Zeit ohne Berührung sie beginnt
+
+# Probleme lösen | repair
+## Kein Bild, Server lehnt ab
+Meist nutzt gerade ein anderes Gerät den Zugang. Dort beenden, dann hier „Erneut versuchen“.
+Die Gültigkeit der Playliste steht auf der Startseite unten links.
+## Kein anderes Gerät gefunden
+In den iOS-Einstellungen unter MyIPTV muss der Zugriff auf das lokale Netzwerk erlaubt sein. Beide Geräte brauchen dasselbe WLAN, und auf dem Fernseher muss MyIPTV geöffnet sein.
+## Kein Programm bei einem Sender
+Der Anbieter liefert nicht für jeden Sender Daten. Für viele deutsche Sender springt ein öffentlicher Programmführer ein.

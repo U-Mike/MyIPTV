@@ -1,8 +1,25 @@
 import SwiftUI
 
-enum Order: String, CaseIterable { case added = "Zuletzt hinzugefügt", year = "Jahr", name = "A–Z" }
+enum Order: String, CaseIterable {
+    case added = "Zuletzt hinzugefügt", year = "Jahr", name = "A–Z", rank = "Platz"
+    func label(_ k: Kind) -> String { self == .added && k == .series ? "Neue Folgen zuerst" : rawValue }
+}
 private let adultFolder = "__adult__"
 private let recentID = "__recent__"
+
+struct ItemFilter: Equatable, Sendable {
+    var rating = 0, genre: String?, age: String?
+    var active: Bool { rating > 0 || genre != nil || age != nil }
+    var label: String { active ? "▼ " + [rating > 0 ? "★ ab \(rating)" : nil, genre, age].compactMap { $0 }.joined(separator: " · ") : "▽ Filter" }
+    static func genres(_ s: String) -> [String] { s.split(whereSeparator: { ",/|;&".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.count > 1 } }
+    func passes(_ i: StreamItem, _ known: [String: MovieInfo]) -> Bool {
+        if rating > 0, (Double(i.rating.replacingOccurrences(of: ",", with: ".")) ?? 0) < Double(rating) { return false }
+        let k = i.kind == .movie ? known[i.id] : nil
+        if let genre, !Self.genres(i.genre.isEmpty ? k?.genre ?? "" : i.genre).contains(where: { $0.caseInsensitiveCompare(genre) == .orderedSame }) { return false }
+        if let age, k?.age != age { return false }
+        return true
+    }
+}
 
 @MainActor
 final class BrowseModel: ObservableObject {
@@ -10,34 +27,52 @@ final class BrowseModel: ObservableObject {
     @Published private(set) var categories: [Category] = []
     @Published private(set) var adult: [Category] = []
     @Published private(set) var items: [StreamItem] = []
-    @Published private(set) var loading = false
+    @Published private(set) var loading = true
     @Published private(set) var error: String?
-    @Published var selected = categoryAll
+    @Published private(set) var selected = categoryAll
     @Published var query = ""
-    @Published var order: Order { didSet { UserDefaults.standard.set(order.rawValue, forKey: "sort_\(kind.rawValue)") } }
+    @Published private(set) var order = Order.added
+    @Published var filter = ItemFilter()
     @Published var unlocked = false
-    private var allCategories: [Category] = []
+    @Published private(set) var genres: [(String, Int)] = []
+    @Published private(set) var ages: [(String, Int)] = []
+    @Published private(set) var detailsDone: Double?
+    private(set) var all: [Category] = []
+    private var raw: [StreamItem] = []
+    private let d = UserDefaults.standard
 
-    init(_ k: Kind) {
-        kind = k
-        order = Order(rawValue: UserDefaults.standard.string(forKey: "sort_\(k.rawValue)") ?? "") ?? (k == .live ? .added : .added)
+    init(_ k: Kind) { kind = k; order = saved(categoryAll) }
+
+    /// jede Kategorie merkt sich ihre Sortierung, neue beginnen mit der zuletzt gewählten; Ranglisten immer nach Platz
+    private func saved(_ id: String) -> Order {
+        if ranked(id) { return .rank }
+        let v = d.string(forKey: "sort_\(kind.rawValue)_\(id)") ?? d.string(forKey: "sort_\(kind.rawValue)") ?? ""
+        return Order(rawValue: v).flatMap { $0 == .rank ? nil : $0 } ?? .added
     }
+    func ranked(_ id: String) -> Bool { kind != .live && (all.first { $0.id == id }?.name.range(of: "\\bTop\\s*\\d+", options: [.regularExpression, .caseInsensitive]) != nil) }
+    func setOrder(_ o: Order) {
+        order = o
+        guard o != .rank else { return }
+        d.set(o.rawValue, forKey: "sort_\(kind.rawValue)")
+        d.set(o.rawValue, forKey: "sort_\(kind.rawValue)_\(selected)")
+    }
+    func choose(_ id: String) { query = ""; selected = id; order = saved(id) }
 
     var visible: [Category] { let h = Store.shared.hidden(kind).ids; return categories.filter { !h.contains($0.id) } }
     var visibleAdult: [Category] { let h = Store.shared.hidden(kind).ids; return adult.filter { !h.contains($0.id) } }
-    func title(_ id: String) -> String {
-        if id == categoryAll { return "Alle" }
-        if id == recentID { return "Zuletzt gesehen" }
-        return allCategories.first { $0.id == id }?.display(kind) ?? ""
-    }
 
-    func loadCategories() async {
-        guard let s = Store.shared.source else { return }
-        do {
-            allCategories = try await s.categories(kind)
-            categories = allCategories.filter { !$0.isAdult }
-            adult = allCategories.filter(\.isAdult)
-        } catch { self.error = error.plain }
+    func entries(_ rec: RecBoard) -> [SideEntry] {
+        var dots: [String: RecBoard.Dots] = [:]
+        if kind == .live, !rec.any.isEmpty {
+            for i in raw where !i.group.isEmpty { let s = rec.state([i.id]); if !s.isEmpty { dots[i.group, default: []].formUnion(s) } }
+        }
+        var l = [SideEntry(id: categoryAll, title: "Alle")]
+        if kind == .movie { l.append(SideEntry(id: recentID, title: "🕒 Zuletzt")) }
+        l += visible.map { SideEntry(id: $0.id, title: $0.display(kind), dots: dots[$0.id] ?? []) }
+        if !visibleAdult.isEmpty {
+            if unlocked { l += visibleAdult.map { SideEntry(id: $0.id, title: $0.display(kind)) } } else { l.append(SideEntry(id: adultFolder, title: "🔒 Erwachsene (18+)")) }
+        }
+        return l
     }
 
     func load() async {
@@ -47,19 +82,19 @@ final class BrowseModel: ObservableObject {
         loading = true; error = nil
         defer { if !Task.isCancelled { loading = false } }
         do {
-            if allCategories.isEmpty { await loadCategories() }
+            if all.isEmpty {
+                all = try await s.categories(kind)
+                categories = all.filter { !$0.isAdult }; adult = all.filter(\.isAdult)
+            }
             if Task.isCancelled { return }
             var l: [StreamItem]
-            if words.isEmpty, selected == recentID {
-                l = Store.shared.recent.filter { $0.kind == kind }
-            } else if words.isEmpty, selected != categoryAll {
-                l = try await s.items(kind, selected)
-            } else {
+            if words.isEmpty, selected == recentID { l = Store.shared.recent.filter { $0.kind == kind } }
+            else if words.isEmpty, selected != categoryAll { l = try await s.items(kind, selected) }
+            else {
                 // „Alle“ und die Suche: ohne ausgeblendete Kategorien und ohne Erwachseneninhalte
-                let out = Store.shared.hidden(kind).ids.union(adult.map(\.id))
-                let all = try await s.items(kind, categoryAll)
+                let out = Store.shared.hidden(kind).ids.union(adult.map(\.id)), every = try await s.items(kind, categoryAll)
                 l = await Task.detached(priority: .userInitiated) {
-                    all.filter { i in
+                    every.filter { i in
                         guard !i.adult, !out.contains(i.group) else { return false }
                         if words.isEmpty { return true }
                         let n = Titles.simple(i.name)
@@ -67,257 +102,207 @@ final class BrowseModel: ObservableObject {
                     }
                 }.value
             }
-            if selected != recentID || !words.isEmpty {
-                let o = order, k = kind
-                l = await Task.detached(priority: .userInitiated) { [l] in Self.sorted(l, o, k) }.value
-            }
+            if Task.isCancelled { return }
+            raw = l
+            let o = selected == recentID && words.isEmpty ? Order.added : order, k = kind, f = filter, known = f.genre != nil || f.age != nil ? await s.known() : [:]
+            l = await Task.detached(priority: .userInitiated) { [l] in Self.sorted(f.active ? l.filter { f.passes($0, known) } : l, o, k) }.value
             if !Task.isCancelled { items = l }
         } catch { if !Task.isCancelled { self.error = error.plain; items = [] } }
     }
 
     private nonisolated static func sorted(_ l: [StreamItem], _ o: Order, _ k: Kind) -> [StreamItem] {
-        if k == .live { return o == .name ? l.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending } : l }
+        if k == .live { return l }
         switch o {
         case .added: return l
         case .year: return l.map { ($0, $0.releaseYear) }.sorted { $0.1 > $1.1 }.map(\.0)
         case .name: return l.map { ($0, Titles.simple($0.displayName)) }.sorted { $0.1 < $1.1 }.map(\.0)
+        case .rank: return l.map { ($0, Int(Titles.stripPrefix($0.name).prefix { $0.isNumber }) ?? 9999) }.sorted { $0.1 < $1.1 }.map(\.0)
         }
     }
-    var allForEditing: [Category] { allCategories }
+
+    /// Genre und Freigabe stehen bei Filmen nur in den Details – für höchstens 300 angezeigte nachladen
+    func loadDetails() async {
+        guard let s = Store.shared.source, detailsDone == nil else { return }
+        let shown = Array(raw.prefix(300))
+        if kind == .movie {
+            let have = await s.known(), missing = shown.filter { have[$0.id] == nil }
+            if !missing.isEmpty {
+                detailsDone = 0
+                var n = 0
+                await withTaskGroup(of: Void.self) { g in
+                    var it = missing.makeIterator()
+                    for _ in 0..<6 { if let i = it.next() { g.addTask { _ = try? await s.movie(i) } } }
+                    while await g.next() != nil { n += 1; detailsDone = Double(n) / Double(missing.count); if let i = it.next() { g.addTask { _ = try? await s.movie(i) } } }
+                }
+                detailsDone = nil
+            }
+        }
+        let known = await s.known()
+        var g: [String: (String, Int)] = [:], a: [String: Int] = [:]
+        for i in raw {
+            let k = i.kind == .movie ? known[i.id] : nil
+            for x in ItemFilter.genres(i.genre.isEmpty ? k?.genre ?? "" : i.genre) { let c = g[x.lowercased()] ?? (x, 0); g[x.lowercased()] = (c.0, c.1 + 1) }
+            if let x = k?.age, !x.isEmpty { a[x, default: 0] += 1 }
+        }
+        genres = g.values.sorted { $0.1 > $1.1 }
+        ages = a.sorted { (Int($0.key.filter(\.isNumber)) ?? 99, $0.key) < (Int($1.key.filter(\.isNumber)) ?? 99, $1.key) }.map { ($0.key, $0.value) }
+    }
 }
 
 struct BrowseView: View {
+    let kind: Kind
+    var body: some View { Screen { BrowseBody(kind) } }
+}
+
+private struct BrowseBody: View {
     @StateObject private var m: BrowseModel
     @ObservedObject private var store = Store.shared
-    @Environment(\.horizontalSizeClass) private var width
+    @ObservedObject private var rec = RecBoard.shared
+    @Environment(\.u) private var u
     @State private var editing = false
     @State private var asking = false
+    @State private var filtering = false
 
-    init(kind: Kind) { _m = StateObject(wrappedValue: BrowseModel(kind)) }
-
-    private var key: String { "\(m.selected)|\(m.query)|\(m.order.rawValue)|\(store.hidden(m.kind).t)" }
+    init(_ kind: Kind) { _m = StateObject(wrappedValue: BrowseModel(kind)) }
+    private var key: String { "\(m.selected)|\(m.query)|\(m.order.rawValue)|\(m.filter)|\(store.hidden(m.kind).t)|\(m.selected == recentID ? store.version : 0)" }
 
     var body: some View {
-        HStack(spacing: 0) {
-            if width == .regular {
-                categoryList.frame(width: 270).background(.black.opacity(0.18))
-                Divider().overlay(.white.opacity(0.1))
-            }
-            content.frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .page()
-        .navigationTitle(width == .regular ? m.kind.title : m.title(m.selected).isEmpty ? m.kind.title : "\(m.kind.title) · \(m.title(m.selected))")
-        .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $m.query, placement: .navigationBarDrawer(displayMode: .always), prompt: "\(m.kind.title) durchsuchen")
-        .autocorrectionDisabled()
-        .toolbar {
-            if width != .regular {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu { categoryMenu } label: { Image(systemName: "list.bullet") }.accessibilityLabel("Kategorien")
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
+        SplitPage(title: m.kind.title, detail: m.items.isEmpty ? "" : "\(m.items.count.formatted(.number.locale(Locale(identifier: "de_DE")))) \(m.kind == .live ? "Sender" : "Titel")", entries: m.entries(rec), selected: m.query.isEmpty ? m.selected : "",
+                  choose: { $0 == adultFolder ? (asking = true) : m.choose($0) },
+                  hide: { e in store.setHidden(m.kind, store.hidden(m.kind).ids.union([e.id])); if m.selected == e.id { m.choose(categoryAll) } }) {
+            if m.kind != .live {
                 Menu {
-                    Picker("Sortieren", selection: $m.order) {
-                        ForEach(m.kind == .live ? [Order.added, .name] : Order.allCases, id: \.self) { Text(m.kind == .live && $0 == .added ? "Reihenfolge des Anbieters" : $0.rawValue) }
+                    Picker("Sortieren", selection: Binding(get: { m.order }, set: { m.setOrder($0) })) {
+                        ForEach(Order.allCases.filter { $0 != .rank || m.ranked(m.selected) }, id: \.self) { Text($0.label(m.kind)).tag($0) }
                     }
-                    Button("Sichtbare Kategorien …", systemImage: "eye") { editing = true }
-                } label: { Image(systemName: "line.3.horizontal.decrease.circle") }.accessibilityLabel("Sortieren und Kategorien")
+                } label: { chip("⇅ " + m.order.label(m.kind)) }
+                Button { filtering = true; Task { await m.loadDetails() } } label: { chip(m.filter.label) }
             }
-        }
-        .task(id: key) { await m.load() }
-        .sheet(isPresented: $editing) { CategoryEditor(kind: m.kind, all: m.allForEditing) }
-        .sheet(isPresented: $asking) { PinView { m.unlocked = true } }
-    }
-
-    private func choose(_ id: String) { m.query = ""; m.selected = id }
-
-    @ViewBuilder private var categoryMenu: some View {
-        Picker("Kategorie", selection: Binding(get: { m.selected }, set: { choose($0) })) {
-            Text("Alle").tag(categoryAll)
-            Text("Zuletzt gesehen").tag(recentID)
-            ForEach(m.visible) { Text($0.display(m.kind)).tag($0.id) }
-            if m.unlocked { ForEach(m.visibleAdult) { Text($0.display(m.kind)).tag($0.id) } }
-        }
-        if !m.unlocked, !m.visibleAdult.isEmpty { Button("Erwachsene", systemImage: "lock") { asking = true } }
-    }
-
-    private var categoryList: some View {
-        ScrollView {
-            LazyVStack(spacing: 2) {
-                row(categoryAll, "Alle", "square.grid.2x2")
-                row(recentID, "Zuletzt gesehen", "clock")
-                ForEach(m.visible) { c in
-                    row(c.id, c.display(m.kind), nil)
-                        .contextMenu { Button("Kategorie ausblenden", systemImage: "eye.slash") { store.setHidden(m.kind, store.hidden(m.kind).ids.union([c.id])); if m.selected == c.id { choose(categoryAll) } } }
-                }
-                if !m.visibleAdult.isEmpty {
-                    if m.unlocked { ForEach(m.visibleAdult) { row($0.id, $0.display(m.kind), nil) } }
-                    else { Button { asking = true } label: { label("Erwachsene", "lock", false) } }
-                }
+        } tools: {
+            HStack(spacing: 6 * u) {
+                SearchField(text: $m.query)
+                if m.kind == .live { NavigationLink(value: Page.guide) { Icon("ic_calendar", 20).frame(width: max(38, 36 * u), height: max(38, 36 * u)) }.buttonStyle(ItemStyle(soft: true)).accessibilityLabel("Programmübersicht") }
+                IconButton(icon: "ic_m_settings", label: "Sichtbare Kategorien") { editing = true }
             }
-            .padding(10)
-        }
+        } main: { content }
+            .task(id: key) { await m.load() }
+            .task { await rec.refresh() }
+            .sheet(isPresented: $editing) { CategoryEditor(kind: m.kind, all: m.all) }
+            .sheet(isPresented: $asking) { PinView { m.unlocked = true } }
+            .sheet(isPresented: $filtering) { FilterView(m: m) }
     }
-    private func row(_ id: String, _ t: String, _ s: String?) -> some View {
-        Button { choose(id) } label: { label(t, s, m.selected == id && m.query.isEmpty) }
-            .accessibilityAddTraits(m.selected == id ? .isSelected : [])
-    }
-    private func label(_ t: String, _ s: String?, _ on: Bool) -> some View {
-        HStack(spacing: 10) {
-            if let s { Image(systemName: s).frame(width: 22) }
-            Text(t).lineLimit(2).multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
-        }
-        .foregroundStyle(.white).padding(.horizontal, 12).frame(minHeight: 44)
-        .background(on ? AnyShapeStyle(Look.accent.opacity(0.75)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 10))
-        .contentShape(.rect)
-    }
+    private func chip(_ t: String) -> some View { Text(t).sp(15).lineLimit(1).foregroundStyle(.white).padding(.horizontal, 10 * u).frame(minHeight: 38).contentShape(.rect) }
 
     @ViewBuilder private var content: some View {
         if m.items.isEmpty {
-            if m.loading { ProgressView("Wird geladen …").controlSize(.large) }
-            else if let e = m.error {
-                ContentUnavailableView { Label(e, systemImage: "wifi.exclamationmark") } actions: { Button("Erneut versuchen") { Task { await m.load() } }.buttonStyle(.borderedProminent) }
-            } else { ContentUnavailableView(m.query.isEmpty ? "Keine Einträge" : "Nichts gefunden", systemImage: "magnifyingglass") }
-        } else if m.kind == .live {
-            ScrollView {
-                LazyVStack(spacing: 8) {
-                    ForEach(Array(m.items.enumerated()), id: \.element.favKey) { n, i in ChannelRow(item: i) { Launcher.shared.play(m.items, n) } }
-                }
-                .padding(14)
-            }
-            .id(m.selected)
-        } else {
-            ScrollView { ItemGrid(items: m.items).padding(16) }.id(m.selected)
-        }
+            if m.loading { ProgressView().controlSize(.large) }
+            else if let e = m.error { EmptyHint(text: e) { Task { await m.load() } } }
+            else { EmptyHint(text: m.filter.active ? "Kein Eintrag passt zum Filter" : m.query.isEmpty ? "Keine Einträge" : "Nichts gefunden") }
+        } else if m.kind == .live { ChannelList(items: m.items).id(m.selected + m.query) }
+        else { ItemGrid(items: m.items, recent: m.selected == recentID).id(m.selected + m.order.rawValue + m.query) }
     }
 }
 
-struct ItemGrid: View {
-    let items: [StreamItem]
-    @ObservedObject private var store = Store.shared
+private struct FilterView: View {
+    @ObservedObject var m: BrowseModel
     var body: some View {
-        LazyVGrid(columns: posterGrid, spacing: 16) {
-            ForEach(items, id: \.favKey) { i in
-                Group {
-                    // M3U-Folgen haben keine Infoseite
-                    if i.kind == .series, !i.folder { Button { Launcher.shared.play([i], 0) } label: { Poster(item: i) } }
-                    else { NavigationLink(value: Page.detail(i)) { Poster(item: i) } }
+        SheetPage(title: "Filter") {
+            List {
+                Picker("Bewertung", selection: $m.filter.rating) { ForEach([0, 5, 6, 7, 8, 9], id: \.self) { Text($0 == 0 ? "Alle" : "★ ab \($0)").tag($0) } }.pickerStyle(.menu)
+                if let p = m.detailsDone { ProgressView("Lade Genres und Freigaben …", value: p) } else {
+                    Picker("Genre", selection: $m.filter.genre) { Text("Alle").tag(String?.none); ForEach(m.genres, id: \.0) { Text("\($0.0)  (\($0.1))").tag(String?.some($0.0)) } }.pickerStyle(.menu)
+                    if m.kind == .movie { Picker("Altersfreigabe", selection: $m.filter.age) { Text("Alle").tag(String?.none); ForEach(m.ages, id: \.0) { Text("\($0.0)  (\($0.1))").tag(String?.some($0.0)) } }.pickerStyle(.menu) }
                 }
-                .contextMenu {
-                    Button(store.isFavorite(i) ? "Aus Favoriten entfernen" : "Zu Favoriten", systemImage: store.isFavorite(i) ? "star.slash" : "star") { store.toggleFavorite(i) }
-                    if !i.folder { Button(store.isWatched(i) ? "Als ungesehen markieren" : "Als gesehen markieren", systemImage: "checkmark.circle") { store.setWatched(i, !store.isWatched(i)) } }
-                }
+                if m.filter.active { Button("Filter zurücksetzen") { m.filter = ItemFilter() } }
             }
         }
+        .presentationDetents([.medium, .large])
     }
 }
 
-struct ChannelRow: View {
-    let item: StreamItem
-    let play: () -> Void
-    @ObservedObject private var store = Store.shared
-    @State private var epg: [EpgEntry] = []
-
+/// Fenster im Menü-Look, nach unten wischen schließt
+struct SheetPage<C: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> C
+    @ObservedObject private var theme = Theme.shared
     var body: some View {
-        HStack(spacing: 0) {
-            Button(action: play) {
-                HStack(spacing: 14) {
-                    RemoteImage(url: item.icon, size: 200, symbol: "tv").padding(6).frame(width: 66, height: 50).background(.white.opacity(0.08), in: .rect(cornerRadius: 8))
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(item.displayName).font(.headline).lineLimit(1)
-                        if let n = epg.first(where: \.isNow) {
-                            Text(n.title).font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
-                            ProgressView(value: n.progress).tint(Look.accent)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            Button { store.toggleFavorite(item) } label: { Image(systemName: store.isFavorite(item) ? "star.fill" : "star").foregroundStyle(store.isFavorite(item) ? .yellow : .white.opacity(0.45)).frame(width: 44, height: 44) }
-                .accessibilityLabel(store.isFavorite(item) ? "Aus Favoriten entfernen" : "Zu Favoriten")
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.system(size: 21, weight: .medium)).padding(EdgeInsets(top: 22, leading: 24, bottom: 6, trailing: 24))
+            content().scrollContentBackground(.hidden).environment(\.defaultMinListRowHeight, 46)
         }
-        .foregroundStyle(.white).padding(10).glass(14)
-        .task(id: item.id) {
-            // beim schnellen Blättern nicht für jeden Sender anfragen
-            try? await Task.sleep(for: .milliseconds(350))
-            if !Task.isCancelled { epg = await EpgLoader.shared.load(item, limit: 4) }
-        }
-    }
-}
-
-/// höchstens sechs Programmabfragen gleichzeitig
-actor EpgLoader {
-    static let shared = EpgLoader()
-    private var free = 6
-    private var waiting: [CheckedContinuation<Void, Never>] = []
-    func load(_ i: StreamItem, limit: Int) async -> [EpgEntry] {
-        if free > 0 { free -= 1 } else { await withCheckedContinuation { waiting.append($0) } }
-        defer { if waiting.isEmpty { free += 1 } else { waiting.removeFirst().resume() } }
-        if Task.isCancelled { return [] }
-        return await Store.shared.source?.epg(i, limit: limit) ?? []
+        .foregroundStyle(.white).tint(theme.selText)
+        .presentationDragIndicator(.visible)
+        .presentationBackground { LinearGradient(colors: theme.menu, startPoint: .topLeading, endPoint: .bottomTrailing).background(.black) }
     }
 }
 
 struct CategoryEditor: View {
     let kind: Kind
     let all: [Category]
-    @Environment(\.dismiss) private var dismiss
     @State private var hidden: Set<String> = []
     @State private var query = ""
     private var shown: [Category] { query.isEmpty ? all : all.filter { Titles.simple($0.name).contains(Titles.simple(query)) } }
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    Button("\(query.isEmpty ? "Alle" : "Gefundene") einblenden") { hidden.subtract(shown.map(\.id)) }
-                    Button("\(query.isEmpty ? "Alle" : "Gefundene") ausblenden") { hidden.formUnion(shown.map(\.id)) }
-                } footer: { Text("Tipp: Mit der Suche lassen sich zusammengehörige Kategorien auf einmal aus- oder einblenden.") }
-                Section("\(all.count - hidden.intersection(all.map(\.id)).count) von \(all.count) sichtbar") {
-                    ForEach(shown) { c in
-                        Toggle(c.name, isOn: Binding(get: { !hidden.contains(c.id) }, set: { if $0 { hidden.remove(c.id) } else { hidden.insert(c.id) } }))
-                    }
+        SheetPage(title: "Sichtbare Kategorien") {
+            VStack(spacing: 8) {
+                HStack {
+                    SearchField(text: $query, prompt: "Kategorie suchen …")
+                    Button("Alle an") { hidden.subtract(shown.map(\.id)) }.buttonStyle(GlassButton())
+                    Button("Alle aus") { hidden.formUnion(shown.map(\.id)) }.buttonStyle(GlassButton())
+                }.padding(.horizontal, 20)
+                List {
+                    Section("\(all.count - hidden.intersection(all.map(\.id)).count) von \(all.count) sichtbar") {
+                        ForEach(shown) { c in
+                            Toggle(c.name, isOn: Binding(get: { !hidden.contains(c.id) }, set: { if $0 { hidden.remove(c.id) } else { hidden.insert(c.id) } })).tint(Look.accent)
+                        }
+                    }.listRowBackground(Color.white.opacity(0.07))
                 }
             }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Kategorie suchen")
-            .navigationTitle("Sichtbare Kategorien").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Sichern") { if hidden != Store.shared.hidden(kind).ids { Store.shared.setHidden(kind, hidden) }; dismiss() } }
-            }
-            .onAppear { hidden = Store.shared.hidden(kind).ids }
         }
+        .onAppear { hidden = Store.shared.hidden(kind).ids }
+        .onDisappear { if hidden != Store.shared.hidden(kind).ids { Store.shared.setHidden(kind, hidden) } }
     }
 }
 
+/// Zahlenfeld für den Code
 struct PinView: View {
+    var change = false
     let done: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var code = ""
     @State private var first = ""
     @State private var hint = ""
-    @FocusState private var focus: Bool
-    private var new: Bool { Store.shared.pinHash.isEmpty }
+    @State private var checked = false
+    private var new: Bool { Store.shared.pinHash.isEmpty || (change && checked) }
+    init(change: Bool = false, done: @escaping () -> Void) { self.change = change; self.done = done }
     var body: some View {
-        VStack(spacing: 18) {
-            Image(systemName: "lock.fill").font(.largeTitle)
-            Text(new ? (first.isEmpty ? "Neuen vierstelligen Code festlegen" : "Code wiederholen") : "Code eingeben").font(.headline)
-            SecureField("Code", text: $code).keyboardType(.numberPad).multilineTextAlignment(.center).font(.title).focused($focus).frame(width: 140).textFieldStyle(.roundedBorder)
-            Text(hint).foregroundStyle(.orange).font(.footnote)
+        VStack(spacing: 10) {
+            Text(new ? (first.isEmpty ? "Neuen Code festlegen" : "Code wiederholen") : change ? "Bisherigen Code eingeben" : "Code eingeben").font(.system(size: 19, weight: .medium))
+            Text(String(repeating: "●", count: code.count) + String(repeating: "○", count: 4 - code.count)).font(.system(size: 24)).tracking(8).accessibilityLabel("\(code.count) von 4 Ziffern")
+            Text(hint.isEmpty ? " " : hint).font(.footnote).foregroundStyle(.orange)
+            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                ForEach([["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["", "0", "⌫"]], id: \.self) { r in
+                    GridRow { ForEach(r, id: \.self) { k in
+                        if k.isEmpty { Color.clear.frame(width: 64, height: 44) }
+                        else { Button { press(k) } label: { Text(k).font(.system(size: 20)).frame(width: 64, height: 44) }.buttonStyle(ItemStyle(soft: true)).accessibilityLabel(k == "⌫" ? "Löschen" : k) }
+                    } }
+                }
+            }
         }
-        .padding(30).presentationDetents([.height(300)])
-        .onAppear { focus = true }
-        .onChange(of: code) {
-            guard code.count >= 4 else { return }
-            let c = String(code.prefix(4)); code = ""; hint = ""
-            if !new { if Store.shared.pinMatches(c) { done(); dismiss() } else { hint = "Falscher Code" } }
-            else if first.isEmpty { first = c }
-            else if first == c { Store.shared.setPin(c); done(); dismiss() }
-            else { first = ""; hint = "Die beiden Eingaben stimmen nicht überein" }
-        }
+        .foregroundStyle(.white).padding(20).presentationDetents([.height(360)]).presentationDragIndicator(.visible)
+        .presentationBackground { LinearGradient(colors: Theme.shared.menu, startPoint: .topLeading, endPoint: .bottomTrailing).background(.black) }
+    }
+    private func press(_ k: String) {
+        if k == "⌫" { code = String(code.dropLast()); return }
+        hint = ""; code += k
+        guard code.count == 4 else { return }
+        let c = code
+        code = ""
+        if !new {
+            if !Store.shared.pinMatches(c) { hint = "Falscher Code" } else if change { checked = true } else { done(); dismiss() }
+        } else if first.isEmpty { first = c }
+        else if first == c { Store.shared.setPin(c); done(); dismiss() }
+        else { first = ""; hint = "Die beiden Eingaben stimmen nicht überein" }
     }
 }

@@ -20,7 +20,14 @@ for T in "iphone:iPhone 1[67] Pro \(" "ipad:iPad Pro 1[13]"; do
     sleep "$2"; xcrun simctl io "$ID" screenshot --type=jpeg "${N}_$1$4.jpg"
   }
   export SIMCTL_CHILD_MYIPTV_DEMO=http://127.0.0.1:8099
-  shot home 12 A=1; shot live 8 A=1; shot movies 7 A=1; shot detail 7 A=1; shot show 7 A=1; shot guide 9 A=1; shot settings 6 A=1
+  # Hochformat
+  shot home 12 A=1; for P in live movies detail guide weather settings; do shot $P 7 A=1; done
+  # Querformat wie auf dem Fernseher; Startseite mit fester Uhrzeit und festem Wetter zum Vergleichen
+  export SIMCTL_CHILD_MYIPTV_LAND=1
+  shot home 9 SIMCTL_CHILD_MYIPTV_HOUR=13 _quer_tag; SIMCTL_CHILD_MYIPTV_WX=2,40,3 shot home 9 SIMCTL_CHILD_MYIPTV_HOUR=23 _quer_nacht
+  for P in live movies series show detail favorites downloads weather help settings look color; do shot $P 7 A=1 _quer; done
+  shot guide 14 A=1 _quer; shot ruhe 14 SIMCTL_CHILD_MYIPTV_HOUR=23 _quer
+  unset SIMCTL_CHILD_MYIPTV_LAND
   shot film 8 SIMCTL_CHILD_MYIPTV_HOLD=1 _bedienung; shot play 8 SIMCTL_CHILD_MYIPTV_HOLD=1 _bedienung; shot film 5 A=1; sleep 25; shot home 8 A=1 _nach_film; shot downloads 9 A=1
   shot play 14 A=1
   sleep 70; xcrun simctl io "$ID" screenshot --type=jpeg "${N}_play_nach_abriss.jpg"
