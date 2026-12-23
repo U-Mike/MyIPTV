@@ -33,7 +33,7 @@ struct MenuPanel: View {
 
     var body: some View {
         GeometryReader { g in
-            let u = max(0.86, min(1.4, g.size.width / 960))
+            let u = g.size.width < 560 ? 1.04 : max(0.86, min(1.4, g.size.width / 960))
             ZStack {
                 Color.black.opacity(0.55).ignoresSafeArea().onTapGesture(perform: back)
                 VStack(alignment: .leading, spacing: 0) {

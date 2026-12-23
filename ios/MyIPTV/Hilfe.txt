@@ -16,7 +16,7 @@ Tippen = Sender wählen, rechts steht sein Programm. Noch einmal tippen oder „
 Kalender = Programmübersicht
 Zahnrad = Kategorien ein- und ausblenden
 Kategorie halten = Kategorie ausblenden
-Im Hochformat schaltet das erste Tippen den Sender gleich ein.
+Auf dem iPhone im Hochformat schaltet das erste Tippen den Sender gleich ein, das „i“ rechts zeigt sein Programm. Die Kategorien öffnen sich über die Zeile unter dem Titel, dort lassen sie sich auch durchsuchen und unter „Verwalten“ ausblenden.
 ## Beim Fernsehen
 Tippen = Bedienung ein- und ausblenden
 Doppelt tippen = Anhalten und weiter
@@ -26,6 +26,7 @@ Nach längerem Anhalten geht es mit dem laufenden Programm weiter. Zurückspulen
 
 # Programmübersicht | clock
 Zeigt das Programm aller Sender als Raster. Die Reiter NFL und CL (Champions League) sammeln alle Live-Übertragungen nach Tagen, dahinter folgen die eigenen Kategorien.
+Auf dem iPhone im Hochformat steht statt des Rasters eine Liste: was läuft und was danach kommt. Oben lässt sich eine andere Zeit wählen, zum Beispiel heute 20:15 Uhr.
 Seitlich wischen = Durch die Zeit gehen, bis zu sieben Tage
 Tippen auf eine Sendung = Beschreibung oben anzeigen. Noch einmal tippen sieht den Sender an
 Tippen auf den Sender = Sender ansehen

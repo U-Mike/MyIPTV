@@ -17,6 +17,8 @@ struct SplitPage<Trail: View, Tools: View, Main: View>: View {
     let selected: String
     let choose: (String) -> Void
     var hide: ((SideEntry) -> Void)?
+    /// „Sichtbare Kategorien“ – im Hochformat steht der Knopf in der Kategorieliste
+    var manage: (() -> Void)?
     @ViewBuilder var trailing: () -> Trail
     @ViewBuilder var tools: () -> Tools
     @ViewBuilder var main: () -> Main
@@ -24,7 +26,7 @@ struct SplitPage<Trail: View, Tools: View, Main: View>: View {
     @Environment(\.wide) private var wide
 
     var body: some View {
-        VStack(spacing: 8 * u) {
+        VStack(spacing: wide ? 8 * u : 6) {
             if wide {
                 PageHead(title: title, detail: detail) { trailing() }
                 HStack(spacing: 16 * u) {
@@ -41,17 +43,9 @@ struct SplitPage<Trail: View, Tools: View, Main: View>: View {
                     main().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
-                PageHead(title: title) { EmptyView() }
+                PageHead(title: title) { trailing() }
                 tools()
-                HStack(spacing: 8) {
-                    Menu {
-                        Picker("Kategorie", selection: Binding(get: { selected }, set: { choose($0) })) { ForEach(entries) { Text($0.title).tag($0.id) } }
-                    } label: {
-                        HStack { Text(entries.first { $0.id == selected }?.title ?? "Kategorie").sp(15).lineLimit(1); Spacer(minLength: 4); Icon("ic_m_more", 18).rotationEffect(.degrees(90)) }
-                            .padding(.horizontal, 14).frame(height: 42).glass(10)
-                    }
-                    trailing()
-                }
+                CategoryBar(entries: entries, selected: selected, detail: detail, choose: choose, hide: hide, manage: manage)
                 main().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -76,11 +70,13 @@ struct SplitPage<Trail: View, Tools: View, Main: View>: View {
 struct SearchField: View {
     @Binding var text: String
     var prompt = "Suchen …"
+    var focus = false
+    @FocusState private var focused: Bool
     @Environment(\.u) private var u
     var body: some View {
         HStack(spacing: 6 * u) {
             Image(systemName: "magnifyingglass").font(.system(size: 14 * u)).foregroundStyle(Look.dim)
-            TextField("", text: $text, prompt: Text(prompt).foregroundColor(Look.dim)).sp(15).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search)
+            TextField("", text: $text, prompt: Text(prompt).foregroundColor(Look.dim)).sp(15).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search).focused($focused).onAppear { if focus { focused = true } }
             if !text.isEmpty { Button { text = "" } label: { Icon("ic_m_close", 16).frame(width: 30, height: 30) }.accessibilityLabel("Suche leeren") }
         }
         .padding(.horizontal, 10 * u).frame(height: max(38, 36 * u)).glass(10)
@@ -168,55 +164,63 @@ struct PressScale: ButtonStyle {
 struct ChannelList: View {
     let items: [StreamItem]
     @State private var picked = 0
+    @State private var info: StreamItem?
+    @State private var next: Int?
     @Environment(\.u) private var u
     @Environment(\.wide) private var wide
     var body: some View {
-        HStack(spacing: 16 * u) {
+        if wide {
+            HStack(spacing: 16 * u) {
+                ScrollView {
+                    LazyVStack(spacing: 2 * u) {
+                        ForEach(Array(items.enumerated()), id: \.element.favKey) { n, i in
+                            Button { if n != picked { picked = n } else { Launcher.shared.play(items, n) } } label: { ChannelRow(item: i) }
+                                .buttonStyle(ItemStyle(on: n == picked))
+                                .contextMenu { FavoriteMenu(item: i) }
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
+                if items.indices.contains(picked) { EpgPane(item: items[picked]) { Launcher.shared.play(items, picked) }.frame(width: 250 * u) }
+            }
+        } else {
             ScrollView {
-                LazyVStack(spacing: 2 * u) {
+                LazyVStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element.favKey) { n, i in
-                        Button { if wide, n != picked { picked = n } else { Launcher.shared.play(items, n) } } label: { ChannelRow(item: i, subtitle: !wide) }
-                            .buttonStyle(ItemStyle(on: wide && n == picked))
-                            .contextMenu { FavoriteMenu(item: i) }
+                        ChannelCard(item: i, play: { Launcher.shared.play(items, n) }, info: { info = i }).contextMenu { FavoriteMenu(item: i) }
                     }
                 }
             }
             .scrollIndicators(.hidden)
-            if wide, items.indices.contains(picked) { EpgPane(item: items[picked]) { Launcher.shared.play(items, picked) }.frame(width: 250 * u) }
+            .onAppear { if Demo.page == "senderinfo" { info = items.first } }
+            .sheet(item: $info, onDismiss: { if let n = next { next = nil; Launcher.shared.play(items, n) } }) { i in
+                BottomSheet(heights: [.large]) { EpgPane(item: i, bare: true) { next = items.firstIndex { $0.favKey == i.favKey }; info = nil }.padding(.top, 14) }
+            }
         }
     }
 }
 
 struct ChannelRow: View {
     let item: StreamItem
-    var subtitle = false
     @ObservedObject private var store = Store.shared
     @ObservedObject private var rec = RecBoard.shared
-    @State private var now: EpgEntry?
     @Environment(\.u) private var u
     var body: some View {
         HStack(spacing: 12 * u) {
             RemoteImage(url: item.icon, size: 200, symbol: "tv").frame(width: 64 * u, height: 44 * u)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(item.displayName).sp(16).lineLimit(1)
-                if let now { Text(now.title).sp(12.5).foregroundStyle(Look.soft).lineLimit(1) }
-            }
+            Text(item.displayName).sp(16).lineLimit(1)
             Spacer(minLength: 0)
             if store.isFavorite(item) { Text("★").sp(18).foregroundStyle(Color(hex: 0xFFD54F)).accessibilityLabel("Favorit") }
             RecDots(state: rec.state([item.id]), size: 9)
         }
         .foregroundStyle(.white).padding(.horizontal, 10 * u).frame(height: max(50, 56 * u))
-        .task(id: item.id) {
-            guard subtitle else { return }
-            // beim schnellen Blättern nicht für jeden Sender anfragen
-            try? await Task.sleep(for: .milliseconds(350))
-            if !Task.isCancelled { now = await EpgLoader.shared.load(item, limit: 4).first(where: \.isNow) }
-        }
     }
 }
 
 private struct EpgPane: View {
     let item: StreamItem
+    /// im Fenster von unten: ohne eigenen Rahmen, größere Schrift
+    var bare = false
     let play: () -> Void
     @State private var list: [EpgEntry]?
     @ObservedObject private var rec = RecBoard.shared
@@ -229,9 +233,10 @@ private struct EpgPane: View {
                     if let l = list {
                         if l.isEmpty { Text("Kein Programm verfügbar").sp(13).foregroundStyle(Look.dim) }
                         ForEach(l.filter { $0.end > Date() }.prefix(12)) { e in
-                            (Text(e.isNow ? "▶ " : "") + Text(e.timeText).monospacedDigit() + Text("  " + e.title).bold(e.isNow)).sp(13).foregroundStyle(e.isNow ? .white : Look.soft)
+                            (Text(e.isNow ? "▶ " : "") + Text(e.timeText).monospacedDigit() + Text("  " + e.title).bold(e.isNow)).sp(bare ? 16 : 13).foregroundStyle(e.isNow ? .white : Look.soft)
                                 .contentShape(.rect).contextMenu { RecordMenu(item: item, ids: [item.id], entry: e) }
-                            if e.isNow, !e.text.isEmpty { Text(e.text).sp(12.5).foregroundStyle(Look.dim).lineLimit(8) }
+                                .padding(.vertical, bare ? 5 : 0)
+                            if e.isNow, !e.text.isEmpty { Text(e.text).sp(bare ? 14.5 : 12.5).foregroundStyle(Look.dim).lineLimit(8) }
                         }
                     } else { ProgressView().frame(maxWidth: .infinity).padding() }
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -243,7 +248,7 @@ private struct EpgPane: View {
                 }
             }
         }
-        .padding(12 * u).frame(maxHeight: .infinity, alignment: .top).glass()
+        .padding(12 * u).frame(maxHeight: .infinity, alignment: .top).background { if !bare { Color.clear.glass() } }
         .task(id: item.id) {
             list = nil
             try? await Task.sleep(for: .milliseconds(200))

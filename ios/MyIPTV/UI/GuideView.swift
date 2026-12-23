@@ -231,6 +231,8 @@ private struct GuideBody: View {
     @State private var base: Date?
     @State private var picked: (row: GuideRow, entry: EpgEntry?)?
     @State private var tick = Date()
+    @State private var next: GuideRow?
+    @State private var at: Date?
     @Environment(\.u) private var u
     @Environment(\.wide) private var wide
     @Environment(\.dismiss) private var dismiss
@@ -242,17 +244,103 @@ private struct GuideBody: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6 * u) {
-            info
-            tabs
-            if m.sport == nil { times }
+            if wide { info; tabs; if m.sport == nil { times } } else { phoneHead }
             if let e = m.error { EmptyHint(text: e) }
             else if m.loading { ProgressView().controlSize(.large).frame(maxWidth: .infinity, maxHeight: .infinity) }
-            else { table }
+            else if wide { table } else { phoneList }
+        }
+        .sheet(isPresented: Binding(get: { !wide && picked?.entry != nil }, set: { if !$0, !wide { picked = nil } }), onDismiss: { if let r = next { next = nil; play(r) } }) {
+            if let p = picked, let e = p.entry, let i = p.row.variants.first {
+                ShowSheet(item: i, ids: p.row.ids, entry: e, alts: { m.alternatives(p.row, e) }) { next = p.row; picked = nil }
+            }
         }
         .padding(.horizontal, wide ? 16 * u : 10).padding(.top, wide ? 10 * u : 4)
         .task { await m.open(); await rec.refresh() }
-        .task(id: "\(m.tab)|\(m.categories.count)") { start = Self.half(); picked = nil; await m.select() }
+        .task(id: "\(m.tab)|\(m.categories.count)") { start = Self.half(); at = nil; picked = nil; await m.select() }
+        .task {
+            guard Demo.page == "sendung" else { return }
+            try? await Task.sleep(for: .seconds(4))
+            if let r = m.rows.first, let e = m.epg[r.variants.first?.id ?? ""]?.first(where: \.isNow) { picked = (r, e) }
+        }
         .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(30)); tick = Date() } }
+    }
+
+    // MARK: iPhone im Hochformat – Liste „läuft / danach“ statt Raster
+
+    private var phoneHead: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            PageHead(title: "Programm")
+            HStack(spacing: 6) {
+                ForEach(Programme.sports.indices, id: \.self) { n in tab("sport\(n)", Programme.sports[n].label) }
+                CategoryBar(entries: m.categories.map { SideEntry(id: $0.id, title: $0.display(.live)) } + [SideEntry(id: "", title: "Kategorie wählen")].filter { _ in m.sport != nil },
+                            selected: m.sport == nil ? m.tab : "", choose: { if !$0.isEmpty { m.tab = $0 } }, manage: nil, always: true)
+            }
+            if m.sport == nil {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        chip("Jetzt", nil)
+                        ForEach(moments, id: \.1) { chip($0.0, $0.1) }
+                    }
+                }
+            } else if !m.status.isEmpty { Text(m.status).font(.system(size: 13)).foregroundStyle(Look.soft) }
+        }
+    }
+    private func chip(_ t: String, _ d: Date?) -> some View {
+        Button { at = d } label: { Text(t).font(.system(size: 14, weight: at == d ? .semibold : .regular)).foregroundStyle(.white).padding(.horizontal, 12).frame(height: 36) }
+            .buttonStyle(ItemStyle(soft: at == d)).accessibilityAddTraits(at == d ? .isSelected : [])
+    }
+    /// 20:15 und 22:00 Uhr heute, danach 20:15 Uhr der nächsten Tage
+    private var moments: [(String, Date)] {
+        let c = Calendar.current, f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.dateFormat = "EE"
+        var out: [(String, Date)] = []
+        for (h, n) in [(20, 15), (22, 0)] { if let d = c.date(bySettingHour: h, minute: n, second: 0, of: tick), d > tick { out.append((d.clock, d)) } }
+        for i in 1...6 { if let t = c.date(byAdding: .day, value: i, to: tick), let d = c.date(bySettingHour: 20, minute: 15, second: 0, of: t) { out.append(((i == 1 ? "Morgen" : f.string(from: d)) + " 20:15", d)) } }
+        return out
+    }
+
+    private var phoneList: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 8) {
+                ForEach(m.rows) { r in
+                    if !r.day.isEmpty { Text(r.day).font(.system(size: 15, weight: .bold)).foregroundStyle(theme.selText).lineLimit(1).minimumScaleFactor(0.8).padding(.top, 8) }
+                    else {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Button { play(r) } label: {
+                                HStack(spacing: 10) {
+                                    RemoteImage(url: r.variants.first?.icon ?? "", size: 160, symbol: "tv").frame(width: 42, height: 30)
+                                    Text(r.variants.first?.displayName ?? "").font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                                    Spacer(minLength: 0)
+                                    RecDots(state: dots(r), size: 7)
+                                    Image(systemName: "play.fill").font(.system(size: 12)).foregroundStyle(Look.soft)
+                                }.foregroundStyle(.white).padding(.horizontal, 10).frame(height: 42).contentShape(.rect)
+                            }.buttonStyle(ItemStyle()).accessibilityHint("Sender ansehen")
+                            if let h = r.hits { ForEach(h) { phoneShow(r, $0, main: true) } }
+                            else if let l = m.epg[r.variants.first?.id ?? ""] {
+                                let s = Array(l.filter { $0.end > (at ?? tick) }.prefix(3))
+                                if s.isEmpty { Text("Kein Programm für diese Zeit").font(.system(size: 14)).foregroundStyle(Look.dim).padding(EdgeInsets(top: 2, leading: 10, bottom: 12, trailing: 10)) }
+                                ForEach(s) { e in phoneShow(r, e, main: e.start == s[0].start) }
+                            } else { Text("…").foregroundStyle(Look.dim).padding(EdgeInsets(top: 2, leading: 10, bottom: 12, trailing: 10)) }
+                        }
+                        .padding(.bottom, 4).background(.white.opacity(0.07), in: .rect(cornerRadius: 12))
+                        .task(id: r.id) { if r.hits == nil { await m.ensure(r) } }
+                    }
+                }
+            }.padding(.bottom, 20)
+        }.scrollIndicators(.hidden)
+    }
+    private func phoneShow(_ r: GuideRow, _ e: EpgEntry, main: Bool) -> some View {
+        Button { picked = (r, e) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(e.start.clock).font(.system(size: 14)).monospacedDigit().foregroundStyle(main ? theme.selText : Look.dim).frame(width: 42, alignment: .leading)
+                    Text(e.title).font(.system(size: main ? 16 : 14, weight: main ? .medium : .regular)).foregroundStyle(main ? .white : Look.soft).lineLimit(r.hits == nil ? 1 : 2).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    RecDots(state: rec.state(r.ids, e), size: 7)
+                }
+                if e.isNow { NowBar(entry: e).padding(.leading, 52) }
+            }.padding(.horizontal, 10).padding(.vertical, main ? 8 : 6).contentShape(.rect)
+        }
+        .buttonStyle(ItemStyle()).contextMenu { menu(r, e) }.accessibilityLabel("\(e.title), \(e.timeText)")
     }
 
     private var info: some View {

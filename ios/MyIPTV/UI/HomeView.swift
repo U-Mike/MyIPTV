@@ -130,9 +130,12 @@ struct HomeView: View {
                     ForEach(bigTiles.indices, id: \.self) { bigTiles[$0].environment(\.tileSide, side) }
                     AnyView(BigTile(title: "Programm", icon: "ic_calendar", on: selected == "guide") { go("guide", .guide) }).environment(\.tileSide, side)
                 }
-                HStack(spacing: 10 * u) { small(["youtube", "prime", "weather", "music"]) }.frame(maxWidth: .infinity)
+                let n = CGFloat(["youtube", "prime", "weather", "music"].filter { !hidden($0) }.count)
+                HStack(spacing: 10 * u) { small(["youtube", "prime", "weather", "music"]) }.environment(\.tileSide, (g.size.width - 32 * u - 10 * u * max(0, n - 1)) / max(1, n))
                 Spacer()
-                HStack(alignment: .bottom) { footer; Spacer(minLength: 0); ClockBox() }
+                ClockBox().frame(maxWidth: .infinity, alignment: .trailing)
+                footer.padding(.trailing, 14 * u).padding(.vertical, 6 * u).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.black.opacity(0.35), in: .rect(cornerRadius: 14 * u)).glass(14)
             }
             .padding(.horizontal, 16 * u).padding(.vertical, 12 * u)
         }
@@ -224,22 +227,22 @@ struct HomeView: View {
 /// Probelauf im Simulator: bestimmte Seite öffnen
 @MainActor
 enum Demo {
-    private static var page: String {
+    static var page: String {
         #if DEBUG
         ProcessInfo.processInfo.environment["MYIPTV_PAGE"] ?? ""
         #else
         ""
         #endif
     }
-    static var tab: String { page == "guide2" || page == "order" ? "1" : "sport0" }
+    static var tab: String { ["guide2", "order", "sendung"].contains(page) ? "1" : "sport0" }
     static var idle: Bool { page == "ruhe" }
     static let film = StreamItem(kind: .movie, id: "1", name: "(DE) Testfilm 1 - 2024", group: "2", ext: "mp4", rating: "7.3")
     static var path: [Page] {
         switch page {
-        case "live": [.browse(.live)]
+        case "live", "kategorien", "senderinfo": [.browse(.live)]
         case "movies": [.browse(.movie)]
         case "series": [.browse(.series)]
-        case "guide", "guide2", "order": [.guide]
+        case "guide", "guide2", "order", "sendung": [.guide]
         case "weather": [.weather]
         case "help": [.help]
         case "favorites": [.favorites]
@@ -333,10 +336,11 @@ private struct SmallTile: View {
     let on: Bool
     let label: String, icon: String
     let action: () -> Void
+    @Environment(\.tileSide) private var side
     @Environment(\.u) private var u
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 2 * u) { Icon(icon, 24); Text(label).sp(10, .medium).lineLimit(1) }.padding(.top, 3 * u).frame(width: 61 * u, height: 61 * u).tile(on: on, r: 14, shine: 30)
+            VStack(spacing: 2 * u) { Icon(icon, 24); Text(label).sp(10, .medium).lineLimit(1) }.padding(.top, 3 * u).frame(width: side ?? 61 * u, height: 61 * u).tile(on: on, r: 14, shine: 30)
         }.buttonStyle(PressTile(on: on))
     }
 }
@@ -344,6 +348,7 @@ private struct WeatherTile: View {
     let on: Bool
     let weather: Weather?
     let action: () -> Void
+    @Environment(\.tileSide) private var side
     @Environment(\.u) private var u
     var body: some View {
         Button(action: action) {
@@ -351,7 +356,7 @@ private struct WeatherTile: View {
                 if let w = weather { Text(Weather.emoji(w.code, w.isDay)).sp(17); Text("\(Int(w.temperature.rounded()))°").sp(17, .medium).foregroundStyle(Weather.color(w.temperature)).shadow(color: .black.opacity(0.6), radius: 1.5, y: 1) }
                 else { Text("–°").sp(17, .medium) }
             }
-            .frame(width: 61 * u, height: 61 * u).tile(on: on, r: 14, shine: 30)
+            .frame(width: side ?? 61 * u, height: 61 * u).tile(on: on, r: 14, shine: 30)
         }.buttonStyle(PressTile(on: on)).accessibilityLabel("Wetter in Dresden" + (weather.map { ", \(Int($0.temperature.rounded())) Grad" } ?? ""))
     }
 }

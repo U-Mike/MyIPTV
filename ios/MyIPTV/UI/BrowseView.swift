@@ -162,6 +162,8 @@ private struct BrowseBody: View {
     @State private var editing = false
     @State private var asking = false
     @State private var filtering = false
+    @State private var searching = false
+    @Environment(\.wide) private var wide
 
     init(_ kind: Kind) { _m = StateObject(wrappedValue: BrowseModel(kind)) }
     private var key: String { "\(m.selected)|\(m.query)|\(m.order.rawValue)|\(m.filter)|\(store.hidden(m.kind).t)|\(m.selected == recentID ? store.version : 0)" }
@@ -169,27 +171,40 @@ private struct BrowseBody: View {
     var body: some View {
         SplitPage(title: m.kind.title, detail: m.items.isEmpty ? "" : "\(m.items.count.formatted(.number.locale(Locale(identifier: "de_DE")))) \(m.kind == .live ? "Sender" : "Titel")", entries: m.entries(rec), selected: m.query.isEmpty ? m.selected : "",
                   choose: { $0 == adultFolder ? (asking = true) : m.choose($0) },
-                  hide: { e in store.setHidden(m.kind, store.hidden(m.kind).ids.union([e.id])); if m.selected == e.id { m.choose(categoryAll) } }) {
-            if m.kind != .live {
-                Menu {
-                    Picker("Sortieren", selection: Binding(get: { m.order }, set: { m.setOrder($0) })) {
-                        ForEach(Order.allCases.filter { $0 != .rank || m.ranked(m.selected) }, id: \.self) { Text($0.label(m.kind)).tag($0) }
+                  hide: { e in store.setHidden(m.kind, store.hidden(m.kind).ids.union([e.id])); if m.selected == e.id { m.choose(categoryAll) } },
+                  manage: { editing = true }) {
+            if !wide {
+                HStack(spacing: 0) {
+                    Button { searching.toggle(); if !searching { m.query = "" } } label: { HeadIcon(symbol: "magnifyingglass", label: "Suchen", on: searching) }
+                    if m.kind == .live { NavigationLink(value: Page.guide) { HeadIcon(symbol: "calendar", label: "Programmübersicht") } }
+                    else {
+                        Menu { orders } label: { HeadIcon(symbol: "arrow.up.arrow.down", label: "Sortieren: " + m.order.label(m.kind)) }
+                        Button { filtering = true; Task { await m.loadDetails() } } label: { HeadIcon(symbol: m.filter.active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle", label: "Filter", on: m.filter.active) }
                     }
-                } label: { chip("⇅ " + m.order.label(m.kind)) }
+                }
+            } else if m.kind != .live {
+                Menu { orders } label: { chip("⇅ " + m.order.label(m.kind)) }
                 Button { filtering = true; Task { await m.loadDetails() } } label: { chip(m.filter.label) }
             }
         } tools: {
-            HStack(spacing: 6 * u) {
+            if !wide {
+                if searching { SearchField(text: $m.query, prompt: m.kind == .live ? "Sender suchen …" : "Titel suchen …", focus: true) }
+            } else { HStack(spacing: 6 * u) {
                 SearchField(text: $m.query)
                 if m.kind == .live { NavigationLink(value: Page.guide) { Icon("ic_calendar", 20).frame(width: max(38, 36 * u), height: max(38, 36 * u)) }.buttonStyle(ItemStyle(soft: true)).accessibilityLabel("Programmübersicht") }
                 IconButton(icon: "ic_m_settings", label: "Sichtbare Kategorien") { editing = true }
-            }
+            } }
         } main: { content }
             .task(id: key) { await m.load() }
             .task { await rec.refresh() }
             .sheet(isPresented: $editing) { CategoryEditor(kind: m.kind, all: m.all) }
             .sheet(isPresented: $asking) { PinView { m.unlocked = true } }
             .sheet(isPresented: $filtering) { FilterView(m: m) }
+    }
+    private var orders: some View {
+        Picker("Sortieren", selection: Binding(get: { m.order }, set: { m.setOrder($0) })) {
+            ForEach(Order.allCases.filter { $0 != .rank || m.ranked(m.selected) }, id: \.self) { Text($0.label(m.kind)).tag($0) }
+        }
     }
     private func chip(_ t: String) -> some View { Text(t).sp(15).lineLimit(1).foregroundStyle(.white).padding(.horizontal, 10 * u).frame(minHeight: 38).contentShape(.rect) }
 

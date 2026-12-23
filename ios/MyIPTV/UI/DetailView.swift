@@ -92,12 +92,16 @@ private struct DetailBody: View {
 
     private var actions: some View {
         let p = store.progress(item)
-        return Flow(spacing: 8 * u) {
-            Button { play() } label: { Text(p.map { "▶ Fortsetzen bei \(clock(Double($0.pos) / 1000))" } ?? "▶ Abspielen") }.buttonStyle(GlassButton(on: true))
+        let start = Button { play() } label: { Text(p.map { "▶ Fortsetzen bei \(clock(Double($0.pos) / 1000))" } ?? "▶ Abspielen").frame(maxWidth: wide ? nil : .infinity, minHeight: wide ? nil : 30) }.buttonStyle(GlassButton(on: true))
+        return VStack(alignment: .leading, spacing: 10) {
+          if !wide { start }
+          Flow(spacing: 8 * u) {
+            if wide { start }
             if p != nil { Button("⏮ Von vorn abspielen") { play(true) }.buttonStyle(GlassButton()) }
             Button(store.isFavorite(item) ? "★ Favorit" : "☆ Favorit") { store.toggleFavorite(item) }.buttonStyle(GlassButton())
             DownloadButton(item: item, title: show.isEmpty ? item.displayName : "\(show) \(item.displayName)")
-            Button(store.isWatched(item) ? "✓ Gesehen" : "Als gesehen markieren") { store.setWatched(item, !store.isWatched(item)) }.buttonStyle(GlassButton())
+            Button(store.isWatched(item) ? "✓ Gesehen" : wide ? "Als gesehen markieren" : "Gesehen") { store.setWatched(item, !store.isWatched(item)) }.buttonStyle(GlassButton())
+          }
         }
     }
 
