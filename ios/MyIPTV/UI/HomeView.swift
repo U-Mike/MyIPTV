@@ -34,7 +34,8 @@ struct HomeView: View {
     var body: some View {
         NavigationStack(path: $path) {
             GeometryReader { g in
-                let w = g.size.width, wide = w > g.size.height
+                // iPad auch hochkant: dieselbe Anordnung wie auf dem Fernseher
+                let w = g.size.width, wide = w > g.size.height || w >= 700
                 ZStack {
                     if wide { tv.environment(\.u, w / 960).environment(\.wide, true) } else { tall.environment(\.u, min(1.5, w / 400)) }
                     if idle { idleView(g.size.height + g.safeAreaInsets.top + g.safeAreaInsets.bottom, g.safeAreaInsets).environment(\.u, max(w, g.size.height * 0.75) / 960 * (wide ? 1 : 1.25)) }
@@ -230,6 +231,7 @@ enum Demo {
         ""
         #endif
     }
+    static var tab: String { page == "guide2" ? "1" : "sport0" }
     static var idle: Bool { page == "ruhe" }
     static let film = StreamItem(kind: .movie, id: "1", name: "(DE) Testfilm 1 - 2024", group: "2", ext: "mp4", rating: "7.3")
     static var path: [Page] {
@@ -237,7 +239,7 @@ enum Demo {
         case "live": [.browse(.live)]
         case "movies": [.browse(.movie)]
         case "series": [.browse(.series)]
-        case "guide": [.guide]
+        case "guide", "guide2": [.guide]
         case "weather": [.weather]
         case "help": [.help]
         case "favorites": [.favorites]

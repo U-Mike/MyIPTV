@@ -90,12 +90,12 @@ private struct WeatherBody: View {
             if let o = m.data, let c = o.dict("current"), let d = o.dict("daily") {
                 if wide {
                     GeometryReader { g in
-                        let chart = 128 * u, top = 116 * u, rest = max(130 * u, g.size.height - chart - top - 16 * u)
+                        let chart = 128 * u, top = 116 * u, rest = max(130 * u, min(g.size.width / 3, g.size.height - chart - top - 16 * u))
                         ScrollView {
                             VStack(spacing: 8 * u) {
                                 HStack(spacing: 8 * u) { now(c).frame(width: 200 * u, height: top).glass(); stats(c, d, 6).frame(height: top).glass() }
                                 HourChart(hours: hours(o)).padding(.horizontal, 14 * u).padding(.vertical, 5 * u).frame(height: chart).glass()
-                                HStack(spacing: 8 * u) { RadarView(frames: m.frames).frame(width: min(rest * 1.5, g.size.width * 0.5)); days(d).frame(maxHeight: .infinity).glass() }.frame(height: rest)
+                                HStack(spacing: 8 * u) { RadarView(frames: m.frames).frame(width: rest * 1.5); days(d).frame(maxHeight: .infinity).glass() }.frame(height: rest)
                             }
                         }.scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden)
                     }
@@ -135,10 +135,10 @@ private struct WeatherBody: View {
         let hi = first(d, "temperature_2m_max"), lo = first(d, "temperature_2m_min"), feel = c.dbl("apparent_temperature"), sum = first(d, "precipitation_sum"), prob = r(first(d, "precipitation_probability_max"))
         let from = ["N", "NO", "O", "SO", "S", "SW", "W", "NW"][Int((c.dbl("wind_direction_10m") + 382.5) / 45) % 8]
         let l: [(String, String, String, Color)] = [
-            ("⬆", "\(r(hi))°", "Höchstwert", Weather.color(hi)), ("⬇", "\(r(lo))°", "Tiefstwert", Weather.color(lo)), ("🌡", "\(r(feel))°", "gefühlt", Weather.color(feel)),
+            ("⬆\u{FE0E}", "\(r(hi))°", "Höchstwert", Weather.color(hi)), ("⬇\u{FE0E}", "\(r(lo))°", "Tiefstwert", Weather.color(lo)), ("🌡", "\(r(feel))°", "gefühlt", Weather.color(feel)),
             ("🍃", "\(r(c.dbl("wind_speed_10m"))) km/h", "Wind aus \(from)", dim), ("🌬", "\(r(c.dbl("wind_gusts_10m"))) km/h", "Böen", dim),
             ("☔", sum >= 0.1 ? mm(sum) : "\(prob) %", sum >= 0.1 ? "Regen (\(prob) %)" : "Regen", blue), ("💧", "\(c.int("relative_humidity_2m")) %", "Luftfeuchte", blue),
-            ("☁", "\(c.int("cloud_cover")) %", "Bewölkung", dim), ("⏲", "\(r(c.dbl("pressure_msl")))", "hPa", dim), ("🌅", String(text(d, "sunrise", 0).suffix(5)), "Aufgang", Color(hex: 0xFFD27A)),
+            ("☁\u{FE0E}", "\(c.int("cloud_cover")) %", "Bewölkung", dim), ("⏲", "\(r(c.dbl("pressure_msl")))", "hPa", dim), ("🌅", String(text(d, "sunrise", 0).suffix(5)), "Aufgang", Color(hex: 0xFFD27A)),
             ("🌇", String(text(d, "sunset", 0).suffix(5)), "Untergang", Color(hex: 0xFFA86B)), ("☀", "\(r(first(d, "uv_index_max")))", "UV-Index", Color(hex: 0xFFE27A))]
         return VStack(spacing: 0) {
             ForEach(0..<(12 / columns), id: \.self) { row in

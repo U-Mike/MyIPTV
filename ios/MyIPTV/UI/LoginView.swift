@@ -25,6 +25,7 @@ struct LoginView: View {
     }
     private var form: some View {
         Form {
+            Group {
             if first {
                 Section {
                     Label("Ist ein anderes MyIPTV-Gerät im selben WLAN eingeschaltet, kommen Playliste und Favoriten automatisch. Dafür den Zugriff auf das lokale Netzwerk erlauben.", systemImage: "wifi").font(.callout)
@@ -45,6 +46,7 @@ struct LoginView: View {
                 Button { Task { await save() } } label: { HStack { Spacer(); if busy { ProgressView() } else { Text(edit == nil ? "Anmelden" : "Speichern").bold() }; Spacer() } }
                     .disabled(busy || (type == .xtream ? user.isEmpty || pass.isEmpty || (server.isEmpty && url.isEmpty) : url.isEmpty))
             }
+            }.listRowBackground(Color.white.opacity(0.1))
         }
         .scrollContentBackground(.hidden).tint(Theme.shared.selText)
         .onAppear {

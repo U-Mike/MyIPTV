@@ -220,10 +220,10 @@ struct DownloadButton: View {
     }
     private func text(_ e: DownloadEntry?) -> String {
         switch e?.state {
-        case nil: "⬇ Herunterladen"
+        case nil: "⬇\u{FE0E} Herunterladen"
         case .done: "✓ Auf dem Gerät"
-        case .running: "⬇ \(Int((e?.progress ?? 0) * 100)) %"
-        case .waiting: "⬇ Wartet"
+        case .running: "⬇\u{FE0E} \(Int((e?.progress ?? 0) * 100)) %"
+        case .waiting: "⬇\u{FE0E} Wartet"
         case .paused: "⏸ Angehalten"
         case .failed: "⚠ Fehlgeschlagen"
         }

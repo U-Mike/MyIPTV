@@ -18,7 +18,7 @@ final class GuideModel: ObservableObject {
     @Published private(set) var loading = true
     @Published private(set) var error: String?
     @Published private(set) var status = ""
-    @Published var tab = "sport0"
+    @Published var tab = Demo.tab
 
     private var shown: Set<String> = []
     private var every: [String: [StreamItem]]?

@@ -58,7 +58,7 @@ struct MenuPanel: View {
     }
 
     private func contentHeight(_ u: CGFloat) -> CGFloat {
-        if case .color = page { return 420 * u }
+        if case .color = page { return 350 * u }
         return (page == .root ? 62 : 80) * u + rows.reduce(0) { $0 + max(46, $1.desc.isEmpty ? 46 : 52) * u } + 14 * u
     }
 
@@ -73,7 +73,7 @@ struct MenuPanel: View {
                 Spacer()
             }
             .padding(EdgeInsets(top: 18 * u, leading: 24 * u, bottom: 8 * u, trailing: 24 * u)).contentShape(.rect)
-        }.buttonStyle(.plain).disabled(stack.count == 1)
+        }.buttonStyle(.plain).allowsHitTesting(stack.count > 1)
     }
 
     private func line(_ r: Row, _ u: CGFloat) -> some View {

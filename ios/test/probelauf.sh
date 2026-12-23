@@ -26,7 +26,7 @@ for T in "iphone:iPhone 1[67] Pro \(" "ipad:iPad Pro 1[13]"; do
   export SIMCTL_CHILD_MYIPTV_LAND=1
   shot home 9 SIMCTL_CHILD_MYIPTV_HOUR=13 _quer_tag; SIMCTL_CHILD_MYIPTV_WX=2,40,3 shot home 9 SIMCTL_CHILD_MYIPTV_HOUR=23 _quer_nacht
   for P in live movies series show detail favorites downloads weather help settings look color; do shot $P 7 A=1 _quer; done
-  shot guide 14 A=1 _quer; shot ruhe 14 SIMCTL_CHILD_MYIPTV_HOUR=23 _quer
+  shot guide 14 A=1 _quer; shot guide2 10 A=1 _quer; shot ruhe 14 SIMCTL_CHILD_MYIPTV_HOUR=23 _quer
   unset SIMCTL_CHILD_MYIPTV_LAND
   shot film 8 SIMCTL_CHILD_MYIPTV_HOLD=1 _bedienung; shot play 8 SIMCTL_CHILD_MYIPTV_HOLD=1 _bedienung; shot film 5 A=1; sleep 25; shot home 8 A=1 _nach_film; shot downloads 9 A=1
   shot play 14 A=1
