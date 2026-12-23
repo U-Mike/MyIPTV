@@ -272,7 +272,7 @@ private struct GuideBody: View {
             PageHead(title: "Programm")
             HStack(spacing: 6) {
                 ForEach(Programme.sports.indices, id: \.self) { n in tab("sport\(n)", Programme.sports[n].label) }
-                CategoryBar(entries: m.categories.map { SideEntry(id: $0.id, title: $0.display(.live)) } + [SideEntry(id: "", title: "Kategorie wählen")].filter { _ in m.sport != nil },
+                CategoryBar(entries: m.categories.map { SideEntry(id: $0.id, title: $0.display(.live)) } + [SideEntry(id: "", title: "Kategorien")].filter { _ in m.sport != nil },
                             selected: m.sport == nil ? m.tab : "", choose: { if !$0.isEmpty { m.tab = $0 } }, manage: nil, always: true)
             }
             if m.sport == nil {
