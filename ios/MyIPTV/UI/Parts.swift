@@ -219,6 +219,7 @@ private struct EpgPane: View {
     let item: StreamItem
     let play: () -> Void
     @State private var list: [EpgEntry]?
+    @ObservedObject private var rec = RecBoard.shared
     @Environment(\.u) private var u
     var body: some View {
         VStack(alignment: .leading, spacing: 8 * u) {
@@ -229,12 +230,18 @@ private struct EpgPane: View {
                         if l.isEmpty { Text("Kein Programm verfügbar").sp(13).foregroundStyle(Look.dim) }
                         ForEach(l.filter { $0.end > Date() }.prefix(12)) { e in
                             (Text(e.isNow ? "▶ " : "") + Text(e.timeText).monospacedDigit() + Text("  " + e.title).bold(e.isNow)).sp(13).foregroundStyle(e.isNow ? .white : Look.soft)
+                                .contentShape(.rect).contextMenu { RecordMenu(item: item, ids: [item.id], entry: e) }
                             if e.isNow, !e.text.isEmpty { Text(e.text).sp(12.5).foregroundStyle(Look.dim).lineLimit(8) }
                         }
                     } else { ProgressView().frame(maxWidth: .infinity).padding() }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            Button(action: play) { HStack { Icon("ic_m_play", 18); Text("Ansehen") }.frame(maxWidth: .infinity) }.buttonStyle(GlassButton(on: true))
+            HStack(spacing: 8 * u) {
+                Button(action: play) { HStack { Icon("ic_m_play", 18); Text("Ansehen") }.frame(maxWidth: .infinity) }.buttonStyle(GlassButton(on: true))
+                if rec.canRecord, let n = list?.first(where: \.isNow) {
+                    Menu { RecordMenu(item: item, ids: [item.id], entry: n) } label: { Icon("ic_m_record", 18).foregroundStyle(Color(hex: 0xFF5A52)) }.menuStyle(.button).buttonStyle(GlassButton()).accessibilityLabel("Aufnehmen")
+                }
+            }
         }
         .padding(12 * u).frame(maxHeight: .infinity, alignment: .top).glass()
         .task(id: item.id) {

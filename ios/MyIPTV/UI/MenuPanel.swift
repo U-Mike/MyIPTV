@@ -177,6 +177,8 @@ struct MenuPanel: View {
         case .record:
             var l: [Row] = []
             l.append(Row(id: "t", icon: "ic_m_share", title: "Aufnahmen teilen", desc: "Schlüssel kommt beim Abgleich von den anderen Geräten", value: store.shareToken.isEmpty ? "nicht eingerichtet" : "verbunden · \(rec.list.count) geplant oder laufend", info: true))
+            let boxes = rec.recorders.map(\.name).joined(separator: ", ")
+            l.append(Row(id: "r", icon: "ic_m_record", title: "Aufnahmegerät", desc: "Dorthin gehen die Aufträge von hier", value: rec.problem ?? (boxes.isEmpty ? "noch keines gefunden" : boxes), info: true))
             l.append(Row(id: "g", icon: "ic_m_device", title: "Gerätespeicher", value: free, info: true))
             return l
         case .look:

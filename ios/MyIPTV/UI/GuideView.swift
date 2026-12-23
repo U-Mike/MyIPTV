@@ -23,6 +23,8 @@ final class GuideModel: ObservableObject {
     private var shown: Set<String> = []
     private var every: [String: [StreamItem]]?
     private var mains: [String: [StreamItem]] = [:]
+    /// alle Treffer der Sport-Reiter, auch doppelte – für die Ausweichsender
+    private var hitsOf: [Int: [Found]] = [:]
     private var found: [Int: [Found]] = [:]
     private var done: Set<Int> = []
     private var scan: Task<Void, Never>?
@@ -104,7 +106,7 @@ final class GuideModel: ObservableObject {
             }
             return out.sorted { ($0.0, $0.1[0].name) < ($1.0, $1.1[0].name) }.prefix(400).map(\.1)
         }.value
-        found[n] = []
+        found[n] = []; hitsOf[n] = []
         var checked = 0
         await withTaskGroup(of: ([StreamItem], [EpgEntry], [EpgEntry]).self) { g in
             var it = list.makeIterator()
@@ -150,6 +152,7 @@ final class GuideModel: ObservableObject {
     }
 
     private func add(_ n: Int, _ s: Programme.Sport, _ hits: [EpgEntry], _ all: [EpgEntry], _ v: [StreamItem]) {
+        hitsOf[n, default: []] += hits.map { Found(entry: $0, variants: v) }
         // Regionalfassung (RTL Bayern) steht unter dem Hauptsender (RTL)
         let to = mains[Programme.key(v[0].name)] ?? v, id = to[0].id, name = v[0].name, event = Programme.eventStart(name) != nil
         if epg[id] == nil { epg[id] = to[0].id == v[0].id ? all : hits }
@@ -166,6 +169,35 @@ final class GuideModel: ObservableObject {
             l.append(f)
         }
         found[n] = l.sorted { $0.entry.start < $1.entry.start }
+    }
+
+    /// Ausweichsender: andere Fassungen, dann andere Sender mit demselben Spiel, dann Regionalfassung bzw. Hauptsender
+    func alternatives(_ r: GuideRow, _ e: EpgEntry) -> [RecShare.Alt] {
+        guard let chosen = r.variants.first else { return [] }
+        var out: [RecShare.Alt] = []
+        func add(_ v: [StreamItem], _ max: Int) {
+            var n = 0
+            for i in v where n < max && out.count < 6 {
+                if i.id == chosen.id || out.contains(where: { $0.sid == i.id }) || Programme.has(Programme.gamePass, i.name) { continue }
+                out.append(RecShare.Alt(sid: i.id, name: i.displayName)); n += 1
+            }
+        }
+        func show(_ f: Found) -> SameGame.Show { SameGame.Show(channel: f.variants[0].name, title: f.entry.title, text: f.entry.text, start: f.entry.start) }
+        add(r.variants, 2)
+        let own = Set(r.ids), me = show(Found(entry: e, variants: r.variants))
+        var games: [Found] = []
+        for (n, l) in hitsOf {
+            let s = Programme.sports[n]
+            guard s.content(e) || r.variants.contains(where: { s.named($0.name) }) else { continue }
+            let shows = l.map(show)
+            for (i, f) in l.enumerated() where !f.variants.contains(where: { own.contains($0.id) }) && SameGame.same(me, shows[i], s.teams, shows) { games.append(f) }
+        }
+        for f in games.sorted(by: { Programme.showRank($0.variants[0].name) < Programme.showRank($1.variants[0].name) }) { add(f.variants, 2) }
+        let key = Programme.key(chosen.name)
+        if let main = mains[key] { add(main, 2) }
+        for (k, v) in mains.sorted(by: { $0.key < $1.key }) where v.first.map({ Programme.key($0.name) }) == key { if let l = every?[k] { add(l, 1) } }
+        add(r.variants, 6)
+        return out
     }
 
     /// je Tag eine Überschrift, darunter je Sender eine Zeile mit seinen Übertragungen
@@ -232,10 +264,14 @@ private struct GuideBody: View {
                 Text(picked?.entry?.text ?? "").sp(wide ? 15 : 13).foregroundStyle(Look.dim).lineLimit(2)
             }
             Spacer(minLength: 0)
+            if let p = picked, let e = p.entry, rec.canRecord, e.end > Date() {
+                Menu { menu(p.row, e) } label: { HStack { Icon("ic_m_record", 18).foregroundStyle(Color(hex: 0xFF5A52)); if wide { Text("Aufnehmen") } } }.menuStyle(.button).buttonStyle(GlassButton()).accessibilityLabel("Aufnehmen")
+            }
             if let p = picked { Button { play(p.row) } label: { HStack { Icon("ic_m_play", 18); if wide { Text("Ansehen") } } }.buttonStyle(GlassButton(on: true)).accessibilityLabel("Sender ansehen") }
         }
         .padding(8 * u).frame(height: (wide ? 104 : 100) * u, alignment: .top).frame(maxWidth: .infinity).glass()
     }
+    @ViewBuilder private func menu(_ r: GuideRow, _ e: EpgEntry) -> some View { if let i = r.variants.first { RecordMenu(item: i, ids: r.ids, entry: e, alts: { m.alternatives(r, e) }) } }
     private var line: String {
         guard let p = picked else { return m.status }
         guard let e = p.entry else { return "Kein Programm verfügbar" }
@@ -347,7 +383,7 @@ private struct GuideBody: View {
                 ForEach(s) { e in
                     let a = max(0, x(e.start, w)), b = min(w, x(e.end, w)), on = isOn(r, e)
                     Button { tap(r, e) } label: { cell(e, (b - a) > 46 * u, rec.state(r.ids, e)).frame(width: max(2, b - a - 3 * u), height: high, alignment: .leading).clipped() }
-                        .buttonStyle(Cell(fill: e.isNow ? theme.sel.opacity(0.4) : .white.opacity(0.12), on: on)).offset(x: a)
+                        .buttonStyle(Cell(fill: e.isNow ? theme.sel.opacity(0.4) : .white.opacity(0.12), on: on)).contextMenu { menu(r, e) }.offset(x: a)
                         .accessibilityLabel("\(e.title), \(e.timeText)")
                 }
             }
@@ -371,7 +407,7 @@ private struct GuideBody: View {
             HStack(spacing: 3 * u) {
                 ForEach(h) { e in
                     Button { tap(r, e) } label: { cell(e, true, rec.state(r.ids, e), full: true).frame(width: (wide ? 290 : 220) * u, height: high) }
-                        .buttonStyle(Cell(fill: e.isNow ? theme.sel.opacity(0.4) : .white.opacity(0.12), on: isOn(r, e)))
+                        .buttonStyle(Cell(fill: e.isNow ? theme.sel.opacity(0.4) : .white.opacity(0.12), on: isOn(r, e))).contextMenu { menu(r, e) }
                 }
             }
         }

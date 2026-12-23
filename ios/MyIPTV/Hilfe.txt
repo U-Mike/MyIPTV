@@ -41,8 +41,15 @@ Angefangene Titel laufen an der gemerkten Stelle weiter, auch auf den anderen Ge
 
 # Aufnahmen | record
 Aufgenommen wird auf dem Fire TV Stick 4K. Unter Downloads → TV-Sendungen stehen alle geplanten und laufenden Aufnahmen der anderen Geräte.
-Nimmt ein anderes Gerät gerade auf, fragt MyIPTV vor dem Einschalten nach, denn der Zugang erlaubt nur eine Verbindung.
-Planen, Beenden und Ansehen von Aufnahmen geht zurzeit nur auf den Fernsehgeräten.
+Nimmt ein anderes Gerät gerade auf, fragt MyIPTV vor dem Einschalten nach, denn der Zugang erlaubt nur eine Verbindung. Auf Wunsch wird die Aufnahme beendet.
+## Aufnehmen lassen
+Programmübersicht = Sendung antippen, dann „Aufnehmen“. Oder die Sendung gedrückt halten. Das geht auch Tage im Voraus
+Senderliste = Der rote Punkt neben „Ansehen“ nimmt die laufende Sendung auf, gedrückt halten auf eine spätere plant sie
+Beim Fernsehen = Drei Punkte → Aufnehmen: laufende Sendung oder feste Dauer. Die Wiedergabe endet dann hier
+Der Stick bekommt einen Auftrag: zu Hause sofort, im Standby oder unterwegs innerhalb von 15 Minuten. Bis er ihn annimmt, steht eine Sanduhr am Eintrag.
+## Löschen und beenden
+Unter Downloads → TV-Sendungen auf die Aufnahme tippen. Wurde aus einer Aufnahme nichts, steht dort der Grund.
+Fertige Aufnahmen liegen auf dem NAS und laufen zurzeit nur auf den Fernsehgeräten.
 
 # Startseite und Himmel | moon
 Der Himmel zeigt den echten Stand von Sonne, Mond, Sternen und Planeten über Dresden, dazu das aktuelle Wetter. Blickrichtung ist Norden.

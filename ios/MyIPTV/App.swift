@@ -6,7 +6,7 @@ struct MyIPTVApp: App {
     @Environment(\.scenePhase) private var phase
     var body: some Scene {
         WindowGroup {
-            RootView().preferredColorScheme(.dark).tint(Look.accent).environment(\.locale, Locale(identifier: "de_DE"))
+            RootView().overlay { NoteBar() }.preferredColorScheme(.dark).tint(Look.accent).environment(\.locale, Locale(identifier: "de_DE"))
         }
         .onChange(of: phase) {
             if phase == .active { Sync.shared.start(); Downloads.shared.start() }

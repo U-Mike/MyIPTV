@@ -16,6 +16,8 @@ struct PlayerView: View {
     @State private var drag: Double?
     @State private var flash: String?
     @State private var upright = false
+    @State private var ordering: (target: RecShare.Target, show: EpgEntry)?
+    @ObservedObject private var board = RecBoard.shared
     @AppStorage("player_clock") private var clockOn = false
     @ObservedObject private var theme = Theme.shared
     private var k: CGFloat { UIDevice.current.userInterfaceIdiom == .pad ? 1.2 : 1 }
@@ -42,8 +44,15 @@ struct PlayerView: View {
             }
             .onChange(of: g.size) { m.applyFit() }
         }
+        .overlay { NoteBar() }
         .ignoresSafeArea()
         .foregroundStyle(.white)
+        .alert("Auf „\(ordering?.target.name ?? "")“ aufnehmen", isPresented: Binding(get: { ordering != nil }, set: { if !$0 { ordering = nil } }), presenting: ordering) { o in
+            Button("Aufnehmen") { Task { if await RecBoard.shared.order(o.target, m.item, o.show) { dismiss() } } }
+            Button("Weiterschauen", role: .cancel) {}
+        } message: { o in
+            Text("\(o.show.title.isEmpty ? m.item.displayName : "„\(o.show.title)“") bis \(o.show.end.clock). Der Zugang erlaubt nur eine Verbindung, deshalb endet die Wiedergabe hier. Die Aufnahme beginnt, sobald der Auftrag dort ankommt: zu Hause meist sofort, im Standby spätestens nach 15 Minuten.")
+        }
         .statusBarHidden(!controls)
         .persistentSystemOverlays(controls ? .automatic : .hidden)
         .onAppear { orient(.landscape); m.open(); arm() }
@@ -56,9 +65,9 @@ struct PlayerView: View {
         }
         .alert("Aufnahme beginnt gleich", isPresented: Binding(get: { m.recordingSoon != nil }, set: { _ in }), presenting: m.recordingSoon) { _ in
             Button("Aufnehmen lassen") { dismiss() }
-            Button("Weiterschauen", role: .destructive) { m.ignoreRecording() }
+            Button("Weiterschauen, nicht aufnehmen", role: .destructive) { m.ignoreRecording() }
         } message: { e in
-            Text("„\(e.device)“ nimmt um \(e.start.clock) „\(e.title)“ auf. Der Zugang erlaubt nur eine Verbindung – beim Weiterschauen wird die Aufnahme gestört. Ohne Antwort endet die Wiedergabe kurz vorher.")
+            Text("„\(e.device)“ nimmt um \(e.start.clock) „\(e.title)“ auf. Der Zugang erlaubt nur eine Verbindung – beim Weiterschauen wird nicht aufgenommen. Ohne Antwort endet die Wiedergabe kurz vorher.")
         }
     }
 
@@ -161,6 +170,16 @@ struct PlayerView: View {
                     .accessibilityLabel("Favorit")
             }
             Menu {
+                if m.isLive, board.canRecord {
+                    ForEach(board.recorders, id: \.self) { t in
+                        Menu("Auf „\(t.name)“ aufnehmen", systemImage: "record.circle") {
+                            if let n = m.epg.first(where: \.isNow) { Button("„\(n.title)“ \(n.timeText)") { ordering = (t, n) } }
+                            ForEach([30, 60, 120, 180], id: \.self) { min in
+                                Button("Ab jetzt " + (min == 30 ? "30 Minuten" : min == 60 ? "1 Stunde" : "\(min / 60) Stunden")) { let d = Date(); ordering = (t, EpgEntry(title: "", text: "", start: d, end: d.addingTimeInterval(Double(min) * 60))) }
+                            }
+                        }
+                    }
+                }
                 if m.audio.count > 1 {
                     Picker("Tonspur", selection: Binding(get: { m.audioID }, set: { id in m.audio.first { $0.id == id }.map(m.setAudio) })) {
                         ForEach(m.audio) { Text($0.name).tag($0.id) }

@@ -321,7 +321,7 @@ struct Bar: View {
 final class Launcher: ObservableObject {
     static let shared = Launcher()
     @Published var request: PlayRequest?
-    @Published var conflict: (text: String, request: PlayRequest)?
+    @Published var conflict: (text: String, request: PlayRequest, entry: RecShare.Entry?)?
     @Published private(set) var checking = false
 
     func play(_ queue: [StreamItem], _ index: Int, fromStart: Bool = false) {
@@ -333,16 +333,72 @@ final class Launcher: ObservableObject {
             defer { checking = false }
             if await RecShare.shared.refresh(maxAge: 20) {
                 if let e = await RecShare.shared.running(acct) {
-                    conflict = ("„\(e.device)“ nimmt gerade „\(e.title)“ auf (bis \(e.end.clock)). Der Zugang erlaubt nur eine Verbindung: Schauen auf diesem Gerät stört die Aufnahme.", r)
+                    conflict = ("„\(e.device)“ nimmt gerade „\(e.title)“ auf (bis \(e.end.clock)). Der Zugang erlaubt nur eine Verbindung.", r, e)
                     return
                 }
             } else if Date().timeIntervalSince(PlayerModel.lastClosed) > 60, Downloads.shared.list.allSatisfy({ $0.state != .running }),
                       let c = await Store.shared.source?.connections(), c.active >= c.max {
-                conflict = ("Der Zugang wird laut Anbieter gerade auf einem anderen Gerät genutzt. Schauen auf diesem Gerät beendet dort die Wiedergabe oder eine Aufnahme.", r)
+                conflict = ("Der Zugang wird laut Anbieter gerade auf einem anderen Gerät genutzt. Schauen auf diesem Gerät beendet dort die Wiedergabe oder eine Aufnahme.", r, nil)
                 return
             }
             request = r
         }
+    }
+
+    /// erst die Aufnahme beenden lassen, dann spielen
+    func takeOver(_ e: RecShare.Entry, _ r: PlayRequest) {
+        checking = true
+        if !e.pending { RecBoard.shared.say("Warte, bis „\(e.device)“ die Aufnahme beendet hat …") }
+        Task {
+            defer { checking = false }
+            if let why = await RecShare.shared.release(e) { RecBoard.shared.say(why) } else { try? await Task.sleep(for: .seconds(1)); request = r }
+        }
+    }
+}
+
+/// Meldung im Glas-Look am unteren Bildrand
+struct NoteBar: View {
+    @ObservedObject private var board = RecBoard.shared
+    @ObservedObject private var theme = Theme.shared
+    var body: some View {
+        VStack { Spacer()
+            if let t = board.note {
+                Text(t).font(.system(size: 15)).foregroundStyle(.white).multilineTextAlignment(.center).padding(.horizontal, 22).padding(.vertical, 12)
+                    .background(LinearGradient(colors: theme.toast, startPoint: .topLeading, endPoint: .bottomTrailing), in: .rect(cornerRadius: 18))
+                    .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(theme.edge)).frame(maxWidth: 560).transition(.opacity)
+            }
+        }
+        .padding(24).animation(.easeInOut(duration: 0.25), value: board.note).allowsHitTesting(false)
+    }
+}
+
+/// Aufnahme-Punkte eines Menüs zu einer Sendung – wie „OK lang“ in der Programmübersicht
+struct RecordMenu: View {
+    let item: StreamItem
+    let ids: [String]
+    let entry: EpgEntry
+    var alts: () -> [RecShare.Alt] = { [] }
+    @ObservedObject private var board = RecBoard.shared
+    var body: some View {
+        if let f = board.entries(ids, entry).first { RecordActions(entry: f) }
+        else if board.canRecord, entry.end > Date() {
+            ForEach(board.recorders, id: \.self) { t in
+                Button(entry.isNow ? "Jetzt auf „\(t.name)“ aufnehmen (bis \(entry.end.clock))" : "Auf „\(t.name)“ aufnehmen", systemImage: "record.circle") {
+                    let a = alts()
+                    Task { _ = await board.order(t, item, entry, alts: a) }
+                }
+            }
+            if board.recorders.isEmpty { Button("Aufnehmen …", systemImage: "record.circle") { board.say("Kein Aufnahmegerät gefunden. Auf dem Fire TV Stick 4K einmal MyIPTV öffnen, mit derselben Playliste und mit „Aufnahmen teilen“.") } }
+        }
+    }
+}
+struct RecordActions: View {
+    let entry: RecShare.Entry
+    var body: some View {
+        if entry.running {
+            Menu("Aufnahme läuft auf „\(entry.device)“ (bis \(entry.end.clock))") { Button("Jetzt beenden", systemImage: "stop.circle", role: .destructive) { RecBoard.shared.stop(entry) } }
+        } else if entry.pending { Button("Auftrag an „\(entry.device)“ zurückziehen", systemImage: "arrow.uturn.backward") { RecBoard.shared.cancel(entry) } }
+        else { Button("Geplante Aufnahme auf „\(entry.device)“ löschen", systemImage: "trash", role: .destructive) { RecBoard.shared.cancel(entry) } }
     }
 }
 
@@ -353,8 +409,9 @@ struct PlayerHost: ViewModifier {
             .fullScreenCover(item: $l.request) { PlayerView($0) }
             .alert("Zugang belegt", isPresented: Binding(get: { l.conflict != nil }, set: { if !$0 { l.conflict = nil } })) {
                 Button("Abbrechen", role: .cancel) {}
-                Button("Trotzdem schauen", role: .destructive) {
+                Button(l.conflict?.entry.map { $0.pending ? "Auftrag zurückziehen und schauen" : "Aufnahme beenden und schauen" } ?? "Trotzdem schauen", role: .destructive) {
                     guard let r = l.conflict?.request else { return }
+                    if let e = l.conflict?.entry { l.takeOver(e, r); return }
                     // erst nach dem Schließen der Nachfrage öffnen
                     Task { try? await Task.sleep(for: .seconds(0.4)); l.request = r }
                 }

@@ -267,7 +267,14 @@ final class Store: ObservableObject {
 
     // MARK: Schlüssel der geteilten Aufnahmeliste
 
-    var shareToken: String { Keychain.get("share").flatMap { String(data: $0, encoding: .utf8) } ?? "" }
+    var shareToken: String {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["MYIPTV_SHARE"] != nil { return "probe" }
+        #endif
+        return Keychain.get("share").flatMap { String(data: $0, encoding: .utf8) } ?? ""
+    }
+    /// Auftrag oder Antwort: gleich auch über das Heimnetz schicken
+    func changedShare() { onChange?(true) }
     var shareStamp: Int64 { Int64(d.integer(forKey: "share_t")) }
     func applyShare(_ k: String, _ t: Int64) {
         guard t > shareStamp else { return }

@@ -1,0 +1,35 @@
+"""Nachgebildetes GitHub mit einem Fire TV Stick 4K, der Aufträge annimmt (Antworten wie ui/RecShare.kt, nur Testdaten)."""
+import base64, hashlib, json, sys, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+acct = hashlib.sha256(b"127.0.0.1:8099|test").hexdigest()[:12]
+now = lambda: int(time.time() * 1000)
+def plan(pid, sid, ch, title, show, end): return {"pid": pid, "acct": acct, "sid": sid, "ch": ch, "title": title, "icon": "", "start": show - 60000, "end": end + 300000, "show": show, "showEnd": end}
+D = 86400000
+stick = {"app": "MyIPTV", "v": 2, "id": "stick4k", "name": "Fire TV Stick 4K", "accepts": True, "role": "all", "accts": [acct], "answers": [], "orders": [], "results": [], "dismissed": [], "t": now(),
+         "plans": [plan(7, "3", "Probesender 3 HD", "Probesender 3 HD – Spielfilm (morgen)", now() + D, now() + D + 7200000)],
+         "missed": [{"id": "p:stick4k-1", "kind": "missed", "title": "Probesender 4 HD – Verpasst", "icon": "", "start": now() - D, "end": now() - D + 3600000, "why": "Das Gerät war zur Sendezeit aus.", "part": ""}]}
+files = {"stick4k": json.dumps(stick).encode()}
+sha = lambda b: hashlib.sha1(b).hexdigest()
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def out(self, code, o):
+        b = o if isinstance(o, bytes) else json.dumps(o).encode()
+        self.send_response(code); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def do_GET(self):
+        n = self.path.split("geraete")[-1].strip("/").removesuffix(".json")
+        if not n: return self.out(200, [{"name": k + ".json", "type": "file", "sha": sha(v)} for k, v in files.items()])
+        if n not in files: return self.out(404, {})
+        self.out(200, files[n] if "raw" in self.headers.get("Accept", "") else {"sha": sha(files[n])})
+    def do_PUT(self):
+        o = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); n = self.path.split("/")[-1].removesuffix(".json")
+        if n in files and o.get("sha") != sha(files[n]): return self.out(409, {})
+        files[n] = base64.b64decode(o["content"]); dev = json.loads(files[n])
+        print("PUT", n, json.dumps(dev, ensure_ascii=False), flush=True)
+        self.out(200, {"content": {"sha": sha(files[n])}})
+        for a in dev["orders"]:
+            if a["dev"] != "stick4k" or any(r["oid"] == a["oid"] for r in stick["results"]): continue
+            if a["do"] == "add": stick["plans"].append(plan(100 + len(stick["plans"]), a["sid"], a["ch"], a["title"], a["show"], a["showEnd"]))
+            else: stick["plans"] = [p for p in stick["plans"] if not (p["pid"] == a["pid"] or (p["sid"], p["show"]) == (a["sid"], a["show"]))]
+            stick["results"].append({"oid": a["oid"], "ok": True, "why": "", "pid": 0, "t": now()})
+        stick["t"] = now(); files["stick4k"] = json.dumps(stick).encode()
+ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()

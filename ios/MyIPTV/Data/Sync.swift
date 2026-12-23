@@ -63,13 +63,16 @@ final class Sync: ObservableObject {
 
     private func exchange(_ e: NWEndpoint) {
         guard busy.insert(e).inserted else { return }
-        guard var line = try? JSONSerialization.data(withJSONObject: localState()) else { busy.remove(e); return }
-        line.append(0x0A)
         Task {
+            var state = localState()
+            if let d = await RecShare.shared.lanFile(), let f = try? JSONSerialization.jsonObject(with: d) { state["shareFile"] = f }
+            guard var line = try? JSONSerialization.data(withJSONObject: state) else { busy.remove(e); return }
+            line.append(0x0A)
             let reply = await Self.talk(e, line)
             busy.remove(e)
             guard let reply, let o = try? JSONSerialization.jsonObject(with: reply) as? [String: Any], o.str("app") == "MyIPTV" else { return }
             lastSync = Date()
+            if let f = o.dict("shareFile"), let d = try? JSONSerialization.data(withJSONObject: f) { await RecShare.shared.mergeLan(d) }
             // neue Playlisten: Deren Listen schickt das andere Gerät erst, wenn wir danach fragen
             if merge(o) { exchange(e) }
         }

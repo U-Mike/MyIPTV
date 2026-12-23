@@ -20,6 +20,12 @@ for T in "iphone:iPhone 1[67] Pro \(" "ipad:iPad Pro 1[13]"; do
     sleep "$2"; xcrun simctl io "$ID" screenshot --type=jpeg "${N}_$1$4.jpg"
   }
   export SIMCTL_CHILD_MYIPTV_DEMO=http://127.0.0.1:8099
+  # Aufnehmen lassen: Auftrag schicken, nachgebildeter Stick nimmt an, danach steht die Aufnahme in Downloads
+  python3 "$HERE/github.py" 8097 >> github.log 2>&1 & GH=$!; sleep 1
+  export SIMCTL_CHILD_MYIPTV_SHARE=http://127.0.0.1:8097/geraete
+  shot order 6 A=1 _gesendet; sleep 14; xcrun simctl io "$ID" screenshot --type=jpeg "${N}_order_angenommen.jpg"
+  shot aufnahmen 8 SIMCTL_CHILD_MYIPTV_LAND=1 _quer; shot live 7 SIMCTL_CHILD_MYIPTV_LAND=1 _aufnahmen
+  unset SIMCTL_CHILD_MYIPTV_SHARE; kill $GH
   # Hochformat
   shot home 12 A=1; for P in live movies detail guide weather settings; do shot $P 7 A=1; done
   # Querformat wie auf dem Fernseher; Startseite mit fester Uhrzeit und festem Wetter zum Vergleichen

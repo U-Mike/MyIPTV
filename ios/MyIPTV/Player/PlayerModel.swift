@@ -350,5 +350,10 @@ final class PlayerModel: ObservableObject {
             }
         }
     }
-    func ignoreRecording() { if let e = recordingSoon { ignored.insert(e.key) }; recordingSoon = nil }
+    /// weiterschauen: Die Aufnahme wird ausgelassen bzw. der eigene Auftrag zurückgezogen
+    func ignoreRecording() {
+        guard let e = recordingSoon else { return }
+        ignored.insert(e.key); recordingSoon = nil
+        Task { if e.pending { await RecShare.shared.cancel(e) } else if await !RecShare.shared.answer(e, "skip") { RecBoard.shared.say("GitHub ist nicht erreichbar – „\(e.device)“ nimmt vielleicht trotzdem auf") } }
+    }
 }

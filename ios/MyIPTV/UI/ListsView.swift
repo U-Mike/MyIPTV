@@ -63,6 +63,7 @@ private struct DownloadsBody: View {
     @State private var picked: DownloadEntry?
     @State private var deleting: DownloadEntry?
     @State private var info: RecShare.Entry?
+    @State private var failed: RecShare.Missed?
     @Environment(\.u) private var u
 
     private var free: String {
@@ -74,17 +75,18 @@ private struct DownloadsBody: View {
             Text(free).sp(13).foregroundStyle(Look.dim).lineLimit(1)
         } tools: { EmptyView() } main: {
             if kind == "tv" {
-                if rec.list.isEmpty { EmptyHint(text: Store.shared.shareToken.isEmpty ? "Aufnahmen teilen ist noch nicht eingerichtet.\nDer Schlüssel kommt beim Abgleich im Heimnetz von den anderen Geräten." : "Zurzeit ist nichts geplant und es läuft keine Aufnahme.") }
+                if rec.list.isEmpty, rec.missed.isEmpty { EmptyHint(text: Store.shared.shareToken.isEmpty ? "Aufnahmen teilen ist noch nicht eingerichtet.\nDer Schlüssel kommt beim Abgleich im Heimnetz von den anderen Geräten." : "Zurzeit ist nichts geplant und es läuft keine Aufnahme.") }
                 else {
-                    PosterGrid(count: rec.list.count, id: { rec.list[$0].key }) { n in
-                        let e = rec.list[n]
-                        Button { info = e } label: { recording(e) }.buttonStyle(PressScale())
+                    let l = rec.list, x = rec.missed
+                    PosterGrid(count: l.count + x.count, id: { $0 < l.count ? l[$0].key : x[$0 - l.count].id }) { n in
+                        if n < l.count { Button { info = l[n] } label: { recording(l[n]) }.buttonStyle(PressScale()) }
+                        else if n - l.count < x.count { let f = x[n - l.count]; Button { failed = f } label: { lost(f) }.buttonStyle(PressScale()) }
                     }
                 }
             } else if l.isEmpty { EmptyHint(text: "Keine Downloads\nFilme und Folgen lassen sich auf ihrer Infoseite herunterladen.") }
             else { PosterGrid(count: l.count, id: { l[$0].id }) { n in Button { picked = l[n] } label: { tile(l[n]) }.buttonStyle(PressScale()) }.id(kind) }
         }
-        .onAppear { if d.list.contains(where: { $0.state != .done }) || rec.list.isEmpty, let f = d.list.last { kind = f.kind == .movie ? "movie" : "series" } }
+        .onAppear { if rec.list.isEmpty, rec.missed.isEmpty, let f = d.list.last { kind = f.kind == .movie ? "movie" : "series" } }
         .task { await rec.refresh() }
         .confirmationDialog(picked?.title ?? "", isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } }), titleVisibility: .visible, presenting: picked) { e in
             if e.state == .done { Button("Abspielen") { Launcher.shared.play([d.item(e)], 0) } }
@@ -96,14 +98,22 @@ private struct DownloadsBody: View {
             Button("Löschen", role: .destructive) { d.remove(e) }
             Button("Behalten", role: .cancel) {}
         }
-        .alert(info?.title ?? "", isPresented: Binding(get: { info != nil }, set: { if !$0 { info = nil } }), presenting: info) { _ in Button("OK", role: .cancel) {} } message: { e in
-            Text("\(e.channel)\n\(day(e.show)), \(e.show.clock) – \(e.showEnd.clock)\n\(e.start <= Date() ? "wird gerade aufgenommen" : "geplant") auf „\(e.device)“")
+        .alert(info?.title ?? "", isPresented: Binding(get: { info != nil }, set: { if !$0 { info = nil } }), presenting: info) { e in
+            if e.running { Button("Aufnahme beenden", role: .destructive) { rec.stop(e) } }
+            else { Button(e.pending ? "Auftrag zurückziehen" : "Geplante Aufnahme löschen", role: .destructive) { rec.cancel(e) } }
+            Button("Zurück", role: .cancel) {}
+        } message: { e in
+            Text("\(e.channel)\n\(day(e.show)), \(e.show.clock) – \(e.showEnd.clock)\n\(e.pending ? "Auftrag noch nicht angenommen von" : e.running || e.start <= Date() ? "wird gerade aufgenommen auf" : "geplant auf") „\(e.device)“")
         }
+        .alert(failed?.headline ?? "", isPresented: Binding(get: { failed != nil }, set: { if !$0 { failed = nil } }), presenting: failed) { f in
+            Button("Eintrag entfernen", role: .destructive) { rec.dismiss(f) }
+            Button("Zurück", role: .cancel) {}
+        } message: { f in Text("\(f.title)\n\(day(f.start)), \(f.start.clock) – \(f.end.clock)\n\n\(f.why)") }
     }
     private func day(_ d: Date) -> String { d.formatted(Date.FormatStyle(locale: Locale(identifier: "de_DE")).weekday(.abbreviated).day(.twoDigits).month(.twoDigits)) }
 
     private func recording(_ e: RecShare.Entry) -> some View {
-        let on = e.start <= Date()
+        let on = !e.pending && e.start <= Date()
         return VStack(alignment: .leading, spacing: 4 * u) {
             GeometryReader { g in
                 ZStack(alignment: .bottom) {
@@ -111,10 +121,21 @@ private struct DownloadsBody: View {
                     RemoteImage(url: e.icon, size: 300, symbol: "tv").padding(10 * u).frame(maxHeight: .infinity)
                     if on { ZStack(alignment: .leading) { Color.black.opacity(0.5); Color(hex: 0xFF3B30).frame(width: min(g.size.width, g.size.height / 1.5) * min(1, max(0, Date().timeIntervalSince(e.start) / max(1, e.end.timeIntervalSince(e.start))))) }.frame(height: 4 * u) }
                 }
-                .overlay(alignment: .topLeading) { Text(on ? "● \(e.show.clock)" : "🕒 \(day(e.show)) \(e.show.clock)").sp(11, .bold).padding(.horizontal, 5 * u).padding(.vertical, 2 * u).background(on ? Color(hex: 0xD32F2F) : .black.opacity(0.7)).padding(4 * u) }
+                .overlay(alignment: .topLeading) { Text(on ? "● \(e.show.clock)" : e.pending ? "⏳ \(day(e.show)) \(e.show.clock)" : "🕒 \(day(e.show)) \(e.show.clock)").sp(11, .bold).padding(.horizontal, 5 * u).padding(.vertical, 2 * u).background(on ? Color(hex: 0xD32F2F) : .black.opacity(0.7)).padding(4 * u) }
                 .clipShape(.rect(cornerRadius: 4 * u)).frame(width: min(g.size.width, g.size.height / 1.5)).frame(maxWidth: .infinity)
             }
             Text("\(e.title)\n\(e.device)").sp(13).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func lost(_ f: RecShare.Missed) -> some View {
+        VStack(alignment: .leading, spacing: 4 * u) {
+            GeometryReader { g in
+                RoundedRectangle(cornerRadius: 4 * u).fill(Color(hex: 0x3A2430)).overlay { RemoteImage(url: f.icon, size: 300, symbol: "tv").padding(10 * u).opacity(0.5) }
+                    .overlay(alignment: .topLeading) { Text("⚠ \(f.label)").sp(11, .bold).padding(.horizontal, 5 * u).padding(.vertical, 2 * u).background(Color(hex: 0xB26A00)).padding(4 * u) }
+                    .frame(width: min(g.size.width, g.size.height / 1.5)).frame(maxWidth: .infinity)
+            }
+            Text("\(f.title)\n\(f.device)").sp(13).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

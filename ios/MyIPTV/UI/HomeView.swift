@@ -231,7 +231,7 @@ enum Demo {
         ""
         #endif
     }
-    static var tab: String { page == "guide2" ? "1" : "sport0" }
+    static var tab: String { page == "guide2" || page == "order" ? "1" : "sport0" }
     static var idle: Bool { page == "ruhe" }
     static let film = StreamItem(kind: .movie, id: "1", name: "(DE) Testfilm 1 - 2024", group: "2", ext: "mp4", rating: "7.3")
     static var path: [Page] {
@@ -239,11 +239,11 @@ enum Demo {
         case "live": [.browse(.live)]
         case "movies": [.browse(.movie)]
         case "series": [.browse(.series)]
-        case "guide", "guide2": [.guide]
+        case "guide", "guide2", "order": [.guide]
         case "weather": [.weather]
         case "help": [.help]
         case "favorites": [.favorites]
-        case "downloads": [.downloads]
+        case "downloads", "aufnahmen": [.downloads]
         case "detail": [.detail(film)]
         case "show": [.episodes(StreamItem(kind: .series, id: "1", name: "Testserie 1", folder: true))]
         default: []
@@ -252,6 +252,11 @@ enum Demo {
     static var menu: MenuPage? { page == "settings" ? .root : page == "look" ? .look : page == "color" ? .color(.selection) : nil }
     static func start() async {
         if page == "play", let l = try? await Store.shared.source?.items(.live, categoryAll) { Launcher.shared.play(l, 0) }
+        if page == "order", let s = Store.shared.source, let i = try? await s.items(.live, "1").first {
+            await RecBoard.shared.refresh()
+            let l = await s.epg(i, limit: 10)
+            if let t = RecBoard.shared.recorders.first, l.count > 1 { _ = await RecBoard.shared.order(t, i, l[1]) }
+        }
         if page == "film" { Launcher.shared.play([film], 0) }
         if page == "downloads" { Downloads.shared.start(); try? await Task.sleep(for: .seconds(1)); Downloads.shared.add(film, title: "Testfilm 1") }
     }
