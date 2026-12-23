@@ -130,53 +130,92 @@ struct MenuPanel: View {
         let season = d.string(forKey: "season") ?? "auto", delay = d.object(forKey: "idle_delay") as? Int ?? 30, reserve = d.integer(forKey: "live_reserve"), lang = d.string(forKey: "audio_lang") ?? "de,deu,ger"
         switch page {
         case .root:
-            return [Row(id: "p", icon: "ic_m_person", title: "Profil und Sicherheit", desc: "Playliste, Code, Abgleich", value: store.active?.name ?? "", more: true) { push(.profile) },
-                    Row(id: "w", icon: "ic_m_play", title: "Wiedergabe", desc: "Tonspur, Uhrzeit, Vorrat bei Live-TV", more: true) { push(.play) },
-                    Row(id: "a", icon: "ic_m_record", title: "Aufnahmen und Speicher", desc: "Geräte verbinden, freier Platz", more: true) { push(.record) },
-                    Row(id: "d", icon: "ic_m_season", title: "Darstellung", desc: "Farben, Kacheln, Jahreszeit, Ruheansicht", more: true) { push(.look) },
-                    Row(id: "s", icon: "ic_m_settings", title: "System", desc: "Version, iOS-Einstellungen", value: "Version \(version)", more: true) { push(.system) },
-                    Row(id: "h", icon: "ic_m_help", title: "Hilfe", desc: "Bedienung und Gesten", more: true) { open(.help) }]
+            var l: [Row] = []
+            l.append(Row(id: "p", icon: "ic_m_person", title: "Profil und Sicherheit", desc: "Playliste, Code, Abgleich", value: store.active?.name ?? "", more: true) { push(.profile) })
+            l.append(Row(id: "w", icon: "ic_m_play", title: "Wiedergabe", desc: "Tonspur, Uhrzeit, Vorrat bei Live-TV", more: true) { push(.play) })
+            l.append(Row(id: "a", icon: "ic_m_record", title: "Aufnahmen und Speicher", desc: "Geräte verbinden, freier Platz", more: true) { push(.record) })
+            l.append(Row(id: "d", icon: "ic_m_season", title: "Darstellung", desc: "Farben, Kacheln, Jahreszeit, Ruheansicht", more: true) { push(.look) })
+            l.append(Row(id: "s", icon: "ic_m_settings", title: "System", desc: "Version, iOS-Einstellungen", value: "Version \(version)", more: true) { push(.system) })
+            l.append(Row(id: "h", icon: "ic_m_help", title: "Hilfe", desc: "Bedienung und Gesten", more: true) { open(.help) })
+            return l
         case .profile:
-            var l = store.profiles.map { p in Row(id: p.hash, icon: "ic_m_person", title: p.name, desc: p.type == .xtream ? "Xtream · \(URL(string: p.url)?.host ?? "")" : "M3U-Playlist", check: p.hash == store.activeHash) { store.activate(p) } }
+            var l: [Row] = []
+            for p in store.profiles {
+                let host = URL(string: p.url)?.host ?? "", kind = p.type == .xtream ? "Xtream · " + host : "M3U-Playlist"
+                l.append(Row(id: p.hash, icon: "ic_m_person", title: p.name, desc: kind, check: p.hash == store.activeHash) { store.activate(p) })
+            }
             if let a = store.active {
                 l.append(Row(id: "e", icon: "ic_m_edit", title: "Profil bearbeiten", desc: a.name, more: true) { open(.login(a)) })
                 l.append(Row(id: "x", icon: "ic_m_delete", title: "Profil löschen", desc: "Auch auf den anderen Geräten", more: true) { asking = a })
             }
             l.append(Row(id: "n", icon: "ic_m_add", title: "Profil hinzufügen", more: true) { open(.login(nil)) })
             l.append(Row(id: "c", icon: "ic_m_lock", title: "Code", desc: "Schützt den Erwachsenen-Ordner", value: store.pinHash.isEmpty ? "aus" : "an", more: true) { push(.code) })
-            l.append(Row(id: "s", icon: "ic_m_sync", title: "Jetzt abgleichen", desc: "Playliste, Favoriten und Weiterschauen im Heimnetz",
-                         value: sync.devices == 0 ? "kein Gerät gefunden" : "\(sync.devices) Geräte" + (sync.lastSync.map { " · " + $0.clock } ?? "")) { sync.syncNow() })
+            var state = "kein Gerät gefunden"
+            if sync.devices > 0 { state = "\(sync.devices) Geräte"; if let t = sync.lastSync { state += " · " + t.clock } }
+            l.append(Row(id: "s", icon: "ic_m_sync", title: "Jetzt abgleichen", desc: "Playliste, Favoriten und Weiterschauen im Heimnetz", value: state) { sync.syncNow() })
             return l
         case .code:
             return store.pinHash.isEmpty ? [Row(id: "s", icon: "ic_m_lock", title: "Code festlegen", more: true) { pin = true }]
                 : [Row(id: "c", icon: "ic_m_edit", title: "Code ändern", more: true) { pin = true }]
         case .play:
-            return [Row(id: "a", icon: "ic_m_volume", title: "Bevorzugte Tonspur", value: Self.langs.first { $0.0 == lang }?.1 ?? "", more: true) { push(.audio) },
-                    Row(id: "u", icon: "ic_m_clock", title: "Uhrzeit bei Wiedergabe", desc: "Kleine Uhr oben rechts im Bild", toggle: d.bool(forKey: "player_clock")) { d.set(!d.bool(forKey: "player_clock"), forKey: "player_clock") },
-                    Row(id: "v", icon: "ic_m_reserve", title: "Vorrat bei Live-TV", desc: "Überbrückt kurze Aussetzer", value: reserve == 0 ? "aus" : "\(reserve) Sekunden", more: true) { push(.reserve) }]
-        case .audio: return Self.langs.map { l in Row(id: l.0, title: l.1, check: l.0 == lang) { d.set(l.0, forKey: "audio_lang") } }
-        case .reserve: return [0, 5, 8, 15].map { s in Row(id: "\(s)", title: s == 0 ? "Aus" : "\(s) Sekunden", desc: s == 0 ? "Schnellstes Umschalten" : "So viel länger dauert auch das Umschalten", check: s == reserve) { d.set(s, forKey: "live_reserve") } }
+            var l: [Row] = []
+            l.append(Row(id: "a", icon: "ic_m_volume", title: "Bevorzugte Tonspur", value: Self.langs.first { $0.0 == lang }?.1 ?? "", more: true) { push(.audio) })
+            l.append(Row(id: "u", icon: "ic_m_clock", title: "Uhrzeit bei Wiedergabe", desc: "Kleine Uhr oben rechts im Bild", toggle: d.bool(forKey: "player_clock")) { d.set(!d.bool(forKey: "player_clock"), forKey: "player_clock") })
+            l.append(Row(id: "v", icon: "ic_m_reserve", title: "Vorrat bei Live-TV", desc: "Überbrückt kurze Aussetzer", value: reserve == 0 ? "aus" : "\(reserve) Sekunden", more: true) { push(.reserve) })
+            return l
+        case .audio:
+            var l: [Row] = []
+            for x in Self.langs { l.append(Row(id: x.0, title: x.1, check: x.0 == lang) { d.set(x.0, forKey: "audio_lang") }) }
+            return l
+        case .reserve:
+            var l: [Row] = []
+            for n in [0, 5, 8, 15] {
+                let name = n == 0 ? "Aus" : "\(n) Sekunden", desc = n == 0 ? "Schnellstes Umschalten" : "So viel länger dauert auch das Umschalten"
+                l.append(Row(id: "\(n)", title: name, desc: desc, check: n == reserve) { d.set(n, forKey: "live_reserve") })
+            }
+            return l
         case .record:
-            return [Row(id: "t", icon: "ic_m_share", title: "Aufnahmen teilen", desc: "Schlüssel kommt beim Abgleich von den anderen Geräten", value: store.shareToken.isEmpty ? "nicht eingerichtet" : "verbunden · \(rec.list.count) geplant oder laufend", info: true),
-                    Row(id: "g", icon: "ic_m_device", title: "Gerätespeicher", value: free, info: true)]
+            var l: [Row] = []
+            l.append(Row(id: "t", icon: "ic_m_share", title: "Aufnahmen teilen", desc: "Schlüssel kommt beim Abgleich von den anderen Geräten", value: store.shareToken.isEmpty ? "nicht eingerichtet" : "verbunden · \(rec.list.count) geplant oder laufend", info: true))
+            l.append(Row(id: "g", icon: "ic_m_device", title: "Gerätespeicher", value: free, info: true))
+            return l
         case .look:
-            return [Row(id: "a", icon: "ic_m_color", title: "Farbe der Auswahl", desc: "Ausgewählte Kacheln, Zeilen und Knöpfe", value: colorName(.selection), more: true) { push(.color(.selection)) },
-                    Row(id: "h", icon: "ic_m_color", title: "Hintergrundfarbe", desc: "Seiten, Menüs und Infofelder", value: colorName(.background), more: true) { push(.color(.background)) },
-                    Row(id: "r", icon: "ic_m_frame", title: "Rahmenfarbe", desc: "Linien um Kacheln, Fenster und Felder", value: colorName(.frame), more: true) { push(.color(.frame)) },
-                    Row(id: "k", icon: "ic_m_tiles", title: "Kacheln", desc: "YouTube, Prime Video, Wetter, Musik", more: true) { push(.tiles) },
-                    Row(id: "j", icon: "ic_m_season", title: "Jahreszeit", desc: "Bild von Dresden auf der Startseite", value: SkyView.seasons.first { $0.0 == season }?.1 ?? "", more: true) { push(.season) },
-                    Row(id: "i", icon: "ic_m_moon", title: "Ruheansicht", desc: "Nur Himmel, Uhr und Temperatur", value: delay <= 0 ? "aus" : "nach " + idleText(delay), more: true) { push(.idle) }]
+            var l: [Row] = []
+            l.append(Row(id: "a", icon: "ic_m_color", title: "Farbe der Auswahl", desc: "Ausgewählte Kacheln, Zeilen und Knöpfe", value: colorName(.selection), more: true) { push(.color(.selection)) })
+            l.append(Row(id: "h", icon: "ic_m_color", title: "Hintergrundfarbe", desc: "Seiten, Menüs und Infofelder", value: colorName(.background), more: true) { push(.color(.background)) })
+            l.append(Row(id: "r", icon: "ic_m_frame", title: "Rahmenfarbe", desc: "Linien um Kacheln, Fenster und Felder", value: colorName(.frame), more: true) { push(.color(.frame)) })
+            l.append(Row(id: "k", icon: "ic_m_tiles", title: "Kacheln", desc: "YouTube, Prime Video, Wetter, Musik", more: true) { push(.tiles) })
+            l.append(Row(id: "j", icon: "ic_m_season", title: "Jahreszeit", desc: "Bild von Dresden auf der Startseite", value: SkyView.seasons.first { $0.0 == season }?.1 ?? "", more: true) { push(.season) })
+            l.append(Row(id: "i", icon: "ic_m_moon", title: "Ruheansicht", desc: "Nur Himmel, Uhr und Temperatur", value: delay <= 0 ? "aus" : "nach " + idleText(delay), more: true) { push(.idle) })
+            return l
         case .tiles:
             let off = Set((d.string(forKey: "tiles_off") ?? "").split(separator: ",").map(String.init))
-            return [("youtube", "ic_tile_youtube", "YouTube"), ("prime", "ic_tile_prime", "Prime Video"), ("weather", "ic_m_weather", "Wetter"), ("music", "ic_tile_music", "Musik")].map { t in
-                Row(id: t.0, icon: t.1, title: t.2, toggle: !off.contains(t.0)) { d.set(off.symmetricDifference([t.0]).sorted().joined(separator: ","), forKey: "tiles_off") }
-            } + [Row(id: "m", icon: "ic_m_play", title: "Musikdienst", desc: "Öffnet sich über die Kachel „Musik“", value: d.string(forKey: "music") == "spotify" ? "Spotify" : "Amazon Music", more: true) { push(.music) }]
-        case .music: return [("amazon", "Amazon Music"), ("spotify", "Spotify")].map { m in Row(id: m.0, title: m.1, check: (d.string(forKey: "music") ?? "amazon") == m.0) { d.set(m.0, forKey: "music") } }
-        case .season: return SkyView.seasons.map { s in Row(id: s.0, title: s.1, desc: s.0 == "auto" ? "Nach Datum und Schnee" : "", check: s.0 == season) { d.set(s.0, forKey: "season") } }
-        case .idle: return Self.idleTimes.map { s in Row(id: "\(s)", title: s == 0 ? "Nie" : "Nach " + idleText(s), check: s == delay) { d.set(s, forKey: "idle_delay") } }
+            let names = [("youtube", "ic_tile_youtube", "YouTube"), ("prime", "ic_tile_prime", "Prime Video"), ("weather", "ic_m_weather", "Wetter"), ("music", "ic_tile_music", "Musik")]
+            var l: [Row] = []
+            for t in names {
+                l.append(Row(id: t.0, icon: t.1, title: t.2, toggle: !off.contains(t.0)) { d.set(off.symmetricDifference([t.0]).sorted().joined(separator: ","), forKey: "tiles_off") })
+            }
+            let music = d.string(forKey: "music") == "spotify" ? "Spotify" : "Amazon Music"
+            l.append(Row(id: "m", icon: "ic_m_play", title: "Musikdienst", desc: "Öffnet sich über die Kachel „Musik“", value: music, more: true) { push(.music) })
+            return l
+        case .music:
+            let now = d.string(forKey: "music") ?? "amazon"
+            var l: [Row] = []
+            for x in [("amazon", "Amazon Music"), ("spotify", "Spotify")] { l.append(Row(id: x.0, title: x.1, check: now == x.0) { d.set(x.0, forKey: "music") }) }
+            return l
+        case .season:
+            var l: [Row] = []
+            for x in SkyView.seasons { l.append(Row(id: x.0, title: x.1, desc: x.0 == "auto" ? "Nach Datum und Schnee" : "", check: x.0 == season) { d.set(x.0, forKey: "season") }) }
+            return l
+        case .idle:
+            var l: [Row] = []
+            for n in Self.idleTimes { l.append(Row(id: "\(n)", title: n == 0 ? "Nie" : "Nach " + idleText(n), check: n == delay) { d.set(n, forKey: "idle_delay") }) }
+            return l
         case .system:
-            return [Row(id: "v", icon: "ic_m_info", title: "Version", desc: "Wiedergabe mit VLCKit von VideoLAN (LGPL 2.1), Sternbilder d3-celestial (BSD-3), Mondaufnahme NASA/GSFC/Arizona State University", value: version, info: true),
-                    Row(id: "i", icon: "ic_m_settings", title: "iOS-Einstellungen", desc: "Zugriff auf das lokale Netzwerk", more: true) { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }]
+            var l: [Row] = []
+            l.append(Row(id: "v", icon: "ic_m_info", title: "Version", desc: "Wiedergabe mit VLCKit von VideoLAN (LGPL 2.1), Sternbilder d3-celestial (BSD-3), Mondaufnahme NASA/GSFC/Arizona State University", value: version, info: true))
+            l.append(Row(id: "i", icon: "ic_m_settings", title: "iOS-Einstellungen", desc: "Zugriff auf das lokale Netzwerk", more: true) { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } })
+            return l
         case .color: return []
         }
     }
