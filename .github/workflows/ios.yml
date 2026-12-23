@@ -17,7 +17,12 @@ concurrency:
 
 jobs:
   bauen:
-    runs-on: macos-15
+    # zwei Macs mit altem und neuem Xcode – GitHub hat oft nur einen davon frei
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 50
     defaults:
       run:
@@ -49,7 +54,8 @@ jobs:
           tail -c 200000 "$RUNNER_TEMP/build.log" > build.log
           cp "$RUNNER_TEMP/probe.log" . 2>/dev/null || true
           echo "$STATUS · Lauf ${GITHUB_RUN_NUMBER} · ${GITHUB_SHA}" > status.txt
-          git init -q -b ios-log
+          LOG=${{ matrix.os == 'macos-15' && 'ios-log' || 'ios-log-26' }}
+          git init -q -b $LOG
           git add -A
           git -c user.name="ci" -c user.email="ci@users.noreply.github.com" commit -q -m "Lauf ${GITHUB_RUN_NUMBER}: $STATUS"
-          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ios-log
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" $LOG
