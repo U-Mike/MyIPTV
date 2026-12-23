@@ -256,6 +256,14 @@ enum Demo {
             await RecBoard.shared.refresh()
             let l = await s.epg(i, limit: 10)
             if let t = RecBoard.shared.recorders.first, l.count > 1 { _ = await RecBoard.shared.order(t, i, l[1]) }
+            // angenommen – wieder löschen, danach einen Auftrag gleich zurückziehen
+            try? await Task.sleep(for: .seconds(22))
+            if let e = RecBoard.shared.list.first(where: { $0.sid == "1" }) { RecBoard.shared.cancel(e) }
+        }
+        if page == "stop", let l = try? await Store.shared.source?.items(.live, categoryAll) {
+            Launcher.shared.play(l, 0)
+            try? await Task.sleep(for: .seconds(12))
+            if let c = Launcher.shared.conflict, let e = c.entry { Launcher.shared.conflict = nil; Launcher.shared.takeOver(e, c.request) }
         }
         if page == "film" { Launcher.shared.play([film], 0) }
         if page == "downloads" { Downloads.shared.start(); try? await Task.sleep(for: .seconds(1)); Downloads.shared.add(film, title: "Testfilm 1") }

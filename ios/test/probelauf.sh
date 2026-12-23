@@ -21,11 +21,18 @@ for T in "iphone:iPhone 1[67] Pro \(" "ipad:iPad Pro 1[13]"; do
   }
   export SIMCTL_CHILD_MYIPTV_DEMO=http://127.0.0.1:8099
   # Aufnehmen lassen: Auftrag schicken, nachgebildeter Stick nimmt an, danach steht die Aufnahme in Downloads
-  python3 "$HERE/github.py" 8097 >> github.log 2>&1 & GH=$!; sleep 1
+  python3 "$HERE/github.py" 8097 >> github.log 2>&1 & GH=$!
+  for i in $(seq 20); do curl -s 127.0.0.1:8097/geraete >/dev/null && break; sleep 1; done
   export SIMCTL_CHILD_MYIPTV_SHARE=http://127.0.0.1:8097/geraete
-  shot order 6 A=1 _gesendet; sleep 14; xcrun simctl io "$ID" screenshot --type=jpeg "${N}_order_angenommen.jpg"
+  shot order 6 A=1 _gesendet; sleep 6; xcrun simctl io "$ID" screenshot --type=jpeg "${N}_order_meldung.jpg"; sleep 6; xcrun simctl io "$ID" screenshot --type=jpeg "${N}_order_angenommen.jpg"
+  sleep 14; xcrun simctl io "$ID" screenshot --type=jpeg "${N}_order_geloescht.jpg"
   shot aufnahmen 8 SIMCTL_CHILD_MYIPTV_LAND=1 _quer; shot live 7 SIMCTL_CHILD_MYIPTV_LAND=1 _aufnahmen
+  kill $GH
+  python3 "$HERE/github.py" 8097 laeuft >> github.log 2>&1 & GH=$!; sleep 5
+  shot stop 8 A=1 _frage; sleep 25; xcrun simctl io "$ID" screenshot --type=jpeg "${N}_stop_frei.jpg"
   unset SIMCTL_CHILD_MYIPTV_SHARE; kill $GH
+  # „kurz“ im Commit-Text: nur die Aufnahmen prüfen
+  if git -C "$HERE" log -1 --format=%b | grep -q kurz; then xcrun simctl shutdown "$ID"; continue; fi
   # Hochformat
   shot home 12 A=1; for P in live movies detail guide weather settings; do shot $P 7 A=1; done
   # Querformat wie auf dem Fernseher; Startseite mit fester Uhrzeit und festem Wetter zum Vergleichen

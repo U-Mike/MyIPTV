@@ -421,7 +421,20 @@ final class RecBoard: ObservableObject {
         Task { while let t = queue.first { note = t; try? await Task.sleep(for: .seconds(min(9, 3 + Double(t.count) / 25))); note = nil; queue.removeFirst(); try? await Task.sleep(for: .seconds(0.3)) } }
     }
     /// solange ein Auftrag offen ist, öfter nachsehen
-    func refresh() async { _ = await RecShare.shared.refresh(maxAge: list.contains(where: \.pending) ? 25 : 110) }
+    func refresh() async {
+        if await RecShare.shared.refresh(maxAge: list.contains(where: \.pending) ? 25 : 110) || !canRecord { return }
+        // gleich nach dem Start ist das Netz manchmal noch nicht da
+        try? await Task.sleep(for: .seconds(4))
+        _ = await RecShare.shared.refresh(maxAge: 25)
+    }
+    /// noch kein Aufnahmegerät bekannt: erst nachsehen, dann beauftragen bzw. erklären
+    func findRecorder() async -> RecShare.Target? {
+        say("Suche das Aufnahmegerät …")
+        _ = await RecShare.shared.refresh()
+        if let t = recorders.first { return t }
+        say(problem ?? "Kein Aufnahmegerät gefunden. Auf dem Fire TV Stick 4K einmal MyIPTV öffnen, mit derselben Playliste und mit „Aufnahmen teilen“.")
+        return nil
+    }
 
     private var acct: String? { Store.shared.active.flatMap(RecShare.account) }
     private var mine: [RecShare.Entry] { guard let a = acct else { return [] }; return list.filter { $0.acct == a } }

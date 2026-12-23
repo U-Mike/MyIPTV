@@ -388,7 +388,10 @@ struct RecordMenu: View {
                     Task { _ = await board.order(t, item, entry, alts: a) }
                 }
             }
-            if board.recorders.isEmpty { Button("Aufnehmen …", systemImage: "record.circle") { board.say("Kein Aufnahmegerät gefunden. Auf dem Fire TV Stick 4K einmal MyIPTV öffnen, mit derselben Playliste und mit „Aufnahmen teilen“.") } }
+            if board.recorders.isEmpty { Button("Aufnehmen …", systemImage: "record.circle") {
+                let a = alts()
+                Task { if let t = await board.findRecorder() { _ = await board.order(t, item, entry, alts: a) } }
+            } }
         }
     }
 }

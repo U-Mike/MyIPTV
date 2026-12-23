@@ -124,7 +124,7 @@ private struct DownloadsBody: View {
                 .overlay(alignment: .topLeading) { Text(on ? "● \(e.show.clock)" : e.pending ? "⏳ \(day(e.show)) \(e.show.clock)" : "🕒 \(day(e.show)) \(e.show.clock)").sp(11, .bold).padding(.horizontal, 5 * u).padding(.vertical, 2 * u).background(on ? Color(hex: 0xD32F2F) : .black.opacity(0.7)).padding(4 * u) }
                 .clipShape(.rect(cornerRadius: 4 * u)).frame(width: min(g.size.width, g.size.height / 1.5)).frame(maxWidth: .infinity)
             }
-            Text("\(e.title)\n\(e.device)").sp(13).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 0) { Text(e.title).sp(13); Text(e.device).sp(12).foregroundStyle(Look.dim) }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -135,7 +135,7 @@ private struct DownloadsBody: View {
                     .overlay(alignment: .topLeading) { Text("⚠ \(f.label)").sp(11, .bold).padding(.horizontal, 5 * u).padding(.vertical, 2 * u).background(Color(hex: 0xB26A00)).padding(4 * u) }
                     .frame(width: min(g.size.width, g.size.height / 1.5)).frame(maxWidth: .infinity)
             }
-            Text("\(f.title)\n\(f.device)").sp(13).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 0) { Text(f.title).sp(13); Text(f.device).sp(12).foregroundStyle(Look.dim) }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

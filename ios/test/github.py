@@ -8,6 +8,9 @@ D = 86400000
 stick = {"app": "MyIPTV", "v": 2, "id": "stick4k", "name": "Fire TV Stick 4K", "accepts": True, "role": "all", "accts": [acct], "answers": [], "orders": [], "results": [], "dismissed": [], "t": now(),
          "plans": [plan(7, "3", "Probesender 3 HD", "Probesender 3 HD – Spielfilm (morgen)", now() + D, now() + D + 7200000)],
          "missed": [{"id": "p:stick4k-1", "kind": "missed", "title": "Probesender 4 HD – Verpasst", "icon": "", "start": now() - D, "end": now() - D + 3600000, "why": "Das Gerät war zur Sendezeit aus.", "part": ""}]}
+if len(sys.argv) > 2:  # gerade läuft eine Aufnahme
+    t = now() - 600000
+    stick["rec"] = plan(55, "5", "Probesender 5 HD", "Probesender 5 HD – Krimi", t, t + 7200000) | {"rk": f"5@{t}"}
 files = {"stick4k": json.dumps(stick).encode()}
 sha = lambda b: hashlib.sha1(b).hexdigest()
 class H(BaseHTTPRequestHandler):
@@ -31,5 +34,7 @@ class H(BaseHTTPRequestHandler):
             if a["do"] == "add": stick["plans"].append(plan(100 + len(stick["plans"]), a["sid"], a["ch"], a["title"], a["show"], a["showEnd"]))
             else: stick["plans"] = [p for p in stick["plans"] if not (p["pid"] == a["pid"] or (p["sid"], p["show"]) == (a["sid"], a["show"]))]
             stick["results"].append({"oid": a["oid"], "ok": True, "why": "", "pid": 0, "t": now()})
+        for a in dev["answers"]:
+            if a["dev"] == "stick4k" and a["do"] == "stop" and a["rk"] == stick.get("rec", {}).get("rk"): del stick["rec"]
         stick["t"] = now(); files["stick4k"] = json.dumps(stick).encode()
 ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
