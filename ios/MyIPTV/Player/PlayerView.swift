@@ -15,7 +15,6 @@ struct PlayerView: View {
     @State private var hide: Task<Void, Never>?
     @State private var drag: Double?
     @State private var flash: String?
-    @State private var upright = false
     @State private var ordering: (target: RecShare.Target, show: EpgEntry)?
     @ObservedObject private var board = RecBoard.shared
     @AppStorage("player_clock") private var clockOn = false
@@ -55,8 +54,8 @@ struct PlayerView: View {
         }
         .statusBarHidden(!controls)
         .persistentSystemOverlays(controls ? .automatic : .hidden)
-        .onAppear { orient(.landscape); m.open(); arm() }
-        .onDisappear { m.close(); if upright { orient(.portrait) } }
+        .onAppear { Turn.playing = true; m.open(); arm() }
+        .onDisappear { m.close(); Turn.playing = false }
         .onChange(of: m.loading) { if !m.loading { arm() } }
         .onChange(of: m.finished) { if m.finished { dismiss() } }
         .onChange(of: phase) {
@@ -97,21 +96,6 @@ struct PlayerView: View {
         hide = Task {
             try? await Task.sleep(for: .seconds(5))
             if !Task.isCancelled, m.playing, !m.loading, drag == nil { withAnimation(.easeIn(duration: 0.3)) { controls = false } }
-        }
-    }
-
-    private func orient(_ o: UIInterfaceOrientationMask) {
-        guard UIDevice.current.userInterfaceIdiom == .phone,
-              let s = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
-        #if DEBUG
-        if ProcessInfo.processInfo.environment["MYIPTV_UPRIGHT"] != nil { return }
-        #endif
-        if o == .landscape { upright = s.interfaceOrientation.isPortrait; if !upright { return } }
-        // während der Einblendung verwirft iOS die Drehung – deshalb danach
-        Task {
-            try? await Task.sleep(for: .seconds(o == .landscape ? 0.6 : 0.1))
-            s.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
-            s.requestGeometryUpdate(.iOS(interfaceOrientations: o == .landscape ? .landscapeRight : .portrait)) { NSLog("MyIPTV Drehung: %@", $0.localizedDescription) }
         }
     }
 

@@ -28,6 +28,8 @@ for T in "iphone:iPhone 1[67] Pro \(" "ipad:iPad Pro 1[13]"; do
       export SIMCTL_CHILD_MYIPTV_HOLD=1
       shot folgen 9 SIMCTL_CHILD_MYIPTV_UPRIGHT=1 _hoch; shot play 9 SIMCTL_CHILD_MYIPTV_UPRIGHT=1 _hoch; shot folgen 9 A=1; shot play 9 A=1
       export SIMCTL_CHILD_MYIPTV_LAND=1; for P in home live movies; do shot $P 8 A=1 _quer; done; unset SIMCTL_CHILD_MYIPTV_LAND SIMCTL_CHILD_MYIPTV_HOLD
+      # Drehversuch auf der Startseite muss im Hochformat bleiben; nach dem Filmende zurück ins Hochformat
+      shot home 8 SIMCTL_CHILD_MYIPTV_TURN=1 _gedreht; shot film 9 A=1; sleep 70; xcrun simctl io "$ID" screenshot --type=jpeg "${N}_film_ende.jpg"
     else shot play 9 SIMCTL_CHILD_MYIPTV_HOLD=1; fi
     xcrun simctl shutdown "$ID"; continue
   fi

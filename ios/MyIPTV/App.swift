@@ -15,7 +15,34 @@ struct MyIPTVApp: App {
     }
 }
 
+/// Das iPhone bleibt im Hochformat, nur die Wiedergabe läuft im Querformat (Nutzerwunsch). Das iPad dreht frei.
+@MainActor
+enum Turn {
+    static var playing = false { didSet { if playing != oldValue { apply() } } }
+    static var allowed: UIInterfaceOrientationMask {
+        if UIDevice.current.userInterfaceIdiom != .phone { return .all }
+        #if DEBUG
+        let e = ProcessInfo.processInfo.environment
+        if e["MYIPTV_LAND"] != nil { return .landscape }
+        if e["MYIPTV_UPRIGHT"] != nil { return .portrait }
+        #endif
+        return playing ? .landscape : .portrait
+    }
+    private static func apply() {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return }
+        Task {
+            // während der Einblendung verwirft iOS die Drehung – deshalb danach; es gilt immer der letzte Stand
+            try? await Task.sleep(for: .seconds(playing ? 0.6 : 0.1))
+            guard let s = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+            var c = s.keyWindow?.rootViewController
+            while let v = c { v.setNeedsUpdateOfSupportedInterfaceOrientations(); c = v.presentedViewController }
+            s.requestGeometryUpdate(.iOS(interfaceOrientations: allowed)) { NSLog("MyIPTV Drehung: %@", $0.localizedDescription) }
+        }
+    }
+}
+
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ a: UIApplication, supportedInterfaceOrientationsFor w: UIWindow?) -> UIInterfaceOrientationMask { Turn.allowed }
     func application(_ a: UIApplication, handleEventsForBackgroundURLSession id: String, completionHandler: @escaping () -> Void) {
         Downloads.shared.backgroundDone = completionHandler
         Downloads.shared.start()
@@ -28,7 +55,8 @@ struct RootView: View {
         landscape.task {
             #if DEBUG
             // Probelauf: Querformat ohne Drehen des Geräts
-            guard ProcessInfo.processInfo.environment["MYIPTV_LAND"] != nil, let s = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+            let e = ProcessInfo.processInfo.environment
+            guard e["MYIPTV_LAND"] != nil || e["MYIPTV_TURN"] != nil, let s = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
             s.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { NSLog("MyIPTV Drehung: %@", $0.localizedDescription) }
             #endif
         }

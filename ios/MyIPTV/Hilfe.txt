@@ -1,7 +1,7 @@
 # Erste Schritte | home
 Die Kacheln der Startseite führen zu Live-TV, Filmen, Serien, Favoriten und Downloads. Das Zahnrad unten öffnet die Einstellungen, die Pfeile daneben laden die Playliste neu. Das geschieht auch von selbst, wenn sie älter als 6 Stunden ist.
 Die kleine Kachel mit der Temperatur öffnet das Wetter für Dresden mit Regenradar. YouTube, Prime Video und Musik öffnen die jeweilige App.
-Im Querformat ist die App aufgebaut wie auf dem Fire TV Stick 4K, im Hochformat stehen dieselben Teile untereinander.
+Auf dem iPhone bleibt die App im Hochformat. Beim Abspielen wechselt sie von selbst ins Querformat und danach zurück. Das iPad dreht wie gewohnt mit; im Querformat ist die App aufgebaut wie auf dem Fire TV Stick 4K.
 ## Überall gleich
 Tippen = Auswählen
 Pfeil oben links = Ein Schritt zurück. Vom linken Rand nach rechts wischen geht auch
