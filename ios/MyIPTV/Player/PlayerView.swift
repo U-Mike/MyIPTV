@@ -36,7 +36,7 @@ struct PlayerView: View {
                 if m.loading { ProgressView().controlSize(.large).tint(.white).allowsHitTesting(false) }
                 if let n = m.notice { Text(n).padding(10).background(.black.opacity(0.6), in: .capsule).offset(y: 60).allowsHitTesting(false) }
                 if let flash { Text(flash).font(.title2.bold()).padding(14).background(.black.opacity(0.5), in: .capsule).allowsHitTesting(false) }
-                if let p = m.problem { failure(p) } else if controls { overlay(g.size.width - g.safeAreaInsets.leading - g.safeAreaInsets.trailing) }
+                if let p = m.problem { failure(p) } else if controls { overlay(g.size.width, upright: g.size.height > g.size.width) }
                 if clockOn, !controls {
                     TimelineView(.everyMinute) { t in Text(t.date.clock).font(.system(size: 15 * k)).monospacedDigit().opacity(0.4) }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(.top, 8).padding(.trailing, 14 + max(0, g.safeAreaInsets.trailing)).allowsHitTesting(false)
@@ -128,9 +128,11 @@ struct PlayerView: View {
     }
 
     private var pad: Bool { !Touch.phone }
-    private func overlay(_ width: CGFloat) -> some View {
+    private func overlay(_ width: CGFloat, upright: Bool) -> some View {
         // Abstand der Tasten nach der Bildbreite – hochkant passen sonst nicht alle nebeneinander
         let n = CGFloat(1 + (m.hasQueue ? 2 : 0) + (m.isLive ? 0 : 2)), room = width - 40 - (n - 1) * key - 52
+        // das Bild füllt den ganzen Schirm, deshalb kennt diese Ansicht den Platz für Uhrzeit und Kamera nicht
+        let edge = upright && !pad ? UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.safeAreaInsets }.first ?? .zero : .zero
         return VStack(spacing: 0) {
             top
             Spacer()
@@ -152,6 +154,7 @@ struct PlayerView: View {
                 .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(theme.edgeSoft))
         }
         .padding(.horizontal, pad ? 16 : 8).padding(.vertical, pad ? 14 : 4)
+        .padding(.top, max(0, edge.top - 16)).padding(.bottom, max(0, edge.bottom - 16))
         .safeAreaPadding(.all)
         .background {
             LinearGradient(stops: [.init(color: .black.opacity(0.7), location: 0), .init(color: .clear, location: 0.35),
