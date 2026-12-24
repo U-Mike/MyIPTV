@@ -24,6 +24,10 @@ struct CategoryBar: View {
     var manage: (() -> Void)?
     /// auch bei wenigen Einträgen als Liste
     var always = false
+    /// Aufschrift, solange nichts aus der Liste gewählt ist
+    var none = "Alle Kategorien"
+    /// Überschrift der Liste
+    var title = "Kategorien"
     @State private var open = false
     @State private var then: (() -> Void)?
     var body: some View {
@@ -41,7 +45,7 @@ struct CategoryBar: View {
             Button { open = true } label: {
                 HStack(spacing: 6) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(entries.first { $0.id == selected }?.title ?? (entries.isEmpty ? head ?? "" : "Alle Kategorien")).font(.system(size: 14.5, weight: .semibold))
+                        Text(entries.first { $0.id == selected }?.title ?? (entries.isEmpty ? head ?? "" : none)).font(.system(size: 14.5, weight: .semibold))
                         if let head { Text(head + (detail.isEmpty ? "" : "  ·  " + detail)).font(.system(size: 11)).foregroundStyle(Look.soft) }
                     }.lineLimit(1)
                     Spacer(minLength: 2)
@@ -49,16 +53,17 @@ struct CategoryBar: View {
                 }
                 .foregroundStyle(.white).padding(.horizontal, 10).frame(height: 38).contentShape(.rect)
             }
-            .buttonStyle(.plain).onAppear { if Demo.page == "kategorien" { open = true } }.glass(10).disabled(entries.isEmpty).accessibilityHint("Öffnet die Liste der Kategorien")
+            .buttonStyle(.plain).onAppear { if ["kategorien", "guideliste"].contains(Demo.page) { open = true } }.glass(10).disabled(entries.isEmpty).accessibilityHint("Öffnet die Liste der Kategorien")
             // erst schließen, dann handeln – zwei Fenster gleichzeitig zeigt iOS nicht
             .sheet(isPresented: $open, onDismiss: { then?(); then = nil }) {
-                CategorySheet(entries: entries, selected: selected, hide: hide, manage: manage.map { m in { then = m; open = false } }) { id in then = { choose(id) }; open = false }
+                CategorySheet(title: title, entries: entries, selected: selected, hide: hide, manage: manage.map { m in { then = m; open = false } }) { id in then = { choose(id) }; open = false }
             }
         }
     }
 }
 
 private struct CategorySheet: View {
+    let title: String
     let entries: [SideEntry]
     let selected: String
     let hide: ((SideEntry) -> Void)?
@@ -68,10 +73,10 @@ private struct CategorySheet: View {
     @ObservedObject private var theme = Theme.shared
     private var shown: [SideEntry] { let q = Titles.simple(query); return q.isEmpty ? entries : entries.filter { Titles.simple($0.title).contains(q) } }
     var body: some View {
-        SheetPage(title: "Kategorien") {
+        SheetPage(title: title) {
             VStack(spacing: 8) {
                 HStack(spacing: 8) {
-                    SearchField(text: $query, prompt: "Kategorie suchen …")
+                    SearchField(text: $query, prompt: title == "Kategorien" ? "Kategorie suchen …" : "Suchen …")
                     if let manage { Button("Verwalten", action: manage).buttonStyle(GlassButton()) }
                 }.padding(.horizontal, 20)
                 ScrollViewReader { r in

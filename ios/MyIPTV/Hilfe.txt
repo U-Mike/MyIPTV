@@ -26,7 +26,7 @@ Nach längerem Anhalten geht es mit dem laufenden Programm weiter. Zurückspulen
 
 # Programmübersicht | clock
 Zeigt das Programm aller Sender als Raster. Die Reiter NFL und CL (Champions League) sammeln alle Live-Übertragungen nach Tagen, dahinter folgen die eigenen Kategorien.
-Auf dem iPhone im Hochformat steht statt des Rasters eine Liste: was läuft und was danach kommt. Oben lässt sich eine andere Zeit wählen, zum Beispiel heute 20:15 Uhr.
+Auf dem iPhone im Hochformat steht statt des Rasters eine Liste: was läuft und was danach kommt. Oben lässt sich eine andere Zeit wählen, zum Beispiel heute 20:15 Uhr. Das Feld „Alle“ neben NFL und CL öffnet die Auswahl der übrigen Sender.
 Seitlich wischen = Durch die Zeit gehen, bis zu sieben Tage
 Tippen auf eine Sendung = Beschreibung oben anzeigen. Noch einmal tippen sieht den Sender an
 Tippen auf den Sender = Sender ansehen

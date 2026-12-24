@@ -48,10 +48,14 @@ final class GuideModel: ObservableObject {
             if every == nil { try await prepare(s) }
             if Task.isCancelled { return }
             if let n = sport { loading = false; publish(n); let t = Task { await search(n) }; scan = t; await withTaskCancellationHandler { await t.value } onCancel: { t.cancel() }; return }
-            let l = try await s.items(.live, tab), all = every ?? [:]
+            let ok = shown, all = every ?? [:]
+            var l = try await s.items(.live, tab)
+            // „Alle“: nur Sender aus sichtbaren Kategorien
+            if tab == categoryAll { l = l.filter { !$0.adult && ok.contains($0.group) } }
+            let list = l
             rows = await Task.detached(priority: .userInitiated) {
                 var seen: Set<String> = [], order: [String] = [], own: [String: [StreamItem]] = [:]
-                for i in l where !Programme.isSeparator(i.name) {
+                for i in list where !Programme.isSeparator(i.name) {
                     let k = Programme.key(i.name), key = k.isEmpty ? i.id : k
                     if seen.insert(key).inserted { order.append(key) }
                     own[key, default: []].append(i)
@@ -272,8 +276,9 @@ private struct GuideBody: View {
             HStack(spacing: 2) {
                 BackButton()
                 ForEach(Programme.sports.indices, id: \.self) { n in tab("sport\(n)", Programme.sports[n].label) }
-                CategoryBar(entries: m.categories.map { SideEntry(id: $0.id, title: $0.display(.live)) } + [SideEntry(id: "", title: "Kategorien")].filter { _ in m.sport != nil },
-                            selected: m.sport == nil ? m.tab : "", head: "Programm", choose: { if !$0.isEmpty { m.tab = $0 } }, manage: nil, always: true).padding(.leading, 4)
+                // bei NFL und CL steht hier „Alle“, in der Liste ist dann nichts angehakt (Nutzerwunsch)
+                CategoryBar(entries: [SideEntry(id: categoryAll, title: "Alle")] + m.categories.map { SideEntry(id: $0.id, title: $0.display(.live)) },
+                            selected: m.sport == nil ? m.tab : "", choose: { m.tab = $0 }, always: true, none: "Alle", title: "Sender").padding(.leading, 4)
             }
             if m.sport == nil {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -371,6 +376,8 @@ private struct GuideBody: View {
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(spacing: 6 * u) {
                 ForEach(Programme.sports.indices, id: \.self) { tab("sport\($0)", Programme.sports[$0].label) }
+                // hochkant gewählt, dann gedreht
+                if m.tab == categoryAll { tab(categoryAll, "Alle") }
                 ForEach(m.categories) { tab($0.id, $0.display(.live)) }
             }
         }.frame(height: max(38, 38 * u))

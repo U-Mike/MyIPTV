@@ -236,7 +236,7 @@ enum Demo {
         ""
         #endif
     }
-    static var tab: String { ["guide2", "order", "sendung"].contains(page) ? "1" : "sport0" }
+    static var tab: String { ["guide2", "order", "sendung"].contains(page) ? "1" : page == "guidealle" ? categoryAll : "sport0" }
     static var idle: Bool { page == "ruhe" }
     static let film = StreamItem(kind: .movie, id: "1", name: "(DE) Testfilm 1 - 2024", group: "2", ext: "mp4", rating: "7.3")
     static var path: [Page] {
@@ -244,7 +244,7 @@ enum Demo {
         case "live", "kategorien", "senderinfo": [.browse(.live)]
         case "movies": [.browse(.movie)]
         case "series": [.browse(.series)]
-        case "guide", "guide2", "order", "sendung": [.guide]
+        case "guide", "guide2", "guidealle", "guideliste", "order", "sendung": [.guide]
         case "weather": [.weather]
         case "help": [.help]
         case "favorites": [.favorites]
