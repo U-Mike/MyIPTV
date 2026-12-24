@@ -28,6 +28,8 @@ struct CategoryBar: View {
     var none = "Alle Kategorien"
     /// Überschrift der Liste
     var title = "Kategorien"
+    /// ohne Fläche, solange etwas daneben gewählt ist
+    var bare = false
     @State private var open = false
     @State private var then: (() -> Void)?
     var body: some View {
@@ -44,16 +46,21 @@ struct CategoryBar: View {
         } else {
             Button { open = true } label: {
                 HStack(spacing: 6) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(entries.first { $0.id == selected }?.title ?? (entries.isEmpty ? head ?? "" : none)).font(.system(size: 14.5, weight: .semibold))
-                        if let head { Text(head + (detail.isEmpty ? "" : "  ·  " + detail)).font(.system(size: 11)).foregroundStyle(Look.soft) }
-                    }.lineLimit(1)
+                    let name = entries.first { $0.id == selected }?.title ?? (entries.isEmpty ? head ?? "" : none)
+                    // lange Namen über zwei Zeilen statt abgeschnitten, dafür ohne Seitentitel
+                    ViewThatFits(in: .horizontal) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(name).font(.system(size: 16, weight: bare ? .regular : .semibold))
+                            if let head { Text(head + (detail.isEmpty ? "" : "  ·  " + detail)).font(.system(size: 11)).foregroundStyle(Look.soft) }
+                        }.lineLimit(1)
+                        Text(name).font(.system(size: 14.5, weight: .semibold)).lineLimit(2).minimumScaleFactor(0.75).multilineTextAlignment(.leading)
+                    }
                     Spacer(minLength: 2)
                     Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(Look.soft)
                 }
-                .foregroundStyle(.white).padding(.horizontal, 10).frame(height: 38).contentShape(.rect)
+                .foregroundStyle(.white).padding(.horizontal, 10).frame(height: head == nil ? 38 : 42).contentShape(.rect)
             }
-            .buttonStyle(.plain).onAppear { if ["kategorien", "guideliste"].contains(Demo.page) { open = true } }.glass(10).disabled(entries.isEmpty).accessibilityHint("Öffnet die Liste der Kategorien")
+            .buttonStyle(.plain).onAppear { if ["kategorien", "guideliste"].contains(Demo.page) { open = true } }.background { if !bare { Color.clear.glass(10) } }.disabled(entries.isEmpty).accessibilityHint("Öffnet die Liste der Kategorien")
             // erst schließen, dann handeln – zwei Fenster gleichzeitig zeigt iOS nicht
             .sheet(isPresented: $open, onDismiss: { then?(); then = nil }) {
                 CategorySheet(title: title, entries: entries, selected: selected, hide: hide, manage: manage.map { m in { then = m; open = false } }) { id in then = { choose(id) }; open = false }

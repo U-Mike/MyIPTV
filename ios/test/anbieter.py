@@ -4,7 +4,7 @@ import base64, json, re, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 b = lambda s: base64.b64encode(s.encode()).decode()
-CAT = {"live": ["DE: Vollprogramme", "DE: Sport", "Adult 18+"], "vod": ["(DE) Filme - 2025", "(DE) Klassiker"], "series": ["Serien Deutsch"]}
+CAT = {"live": ["DE: Vollprogramme", "DE: Sport", "Adult 18+"], "vod": ["(DE) Filme - 2025", "(DE) Science-Fiction und Fantasy der 80er Jahre"], "series": ["Serien Deutsch"]}
 LOG = open("anbieter.log", "w")
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"

@@ -278,7 +278,7 @@ private struct GuideBody: View {
                 ForEach(Programme.sports.indices, id: \.self) { n in tab("sport\(n)", Programme.sports[n].label) }
                 // bei NFL und CL steht hier „Alle“, in der Liste ist dann nichts angehakt (Nutzerwunsch)
                 CategoryBar(entries: [SideEntry(id: categoryAll, title: "Alle")] + m.categories.map { SideEntry(id: $0.id, title: $0.display(.live)) },
-                            selected: m.sport == nil ? m.tab : "", choose: { m.tab = $0 }, always: true, none: "Alle", title: "Sender").padding(.leading, 4)
+                            selected: m.sport == nil ? m.tab : "", choose: { m.tab = $0 }, always: true, none: "Alle", title: "Sender", bare: m.sport != nil).padding(.leading, 4)
             }
             if m.sport == nil {
                 ScrollView(.horizontal, showsIndicators: false) {

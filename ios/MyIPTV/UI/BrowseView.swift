@@ -41,7 +41,7 @@ final class BrowseModel: ObservableObject {
     private var raw: [StreamItem] = []
     private let d = UserDefaults.standard
 
-    init(_ k: Kind) { kind = k; order = saved(categoryAll) }
+    init(_ k: Kind) { kind = k; order = saved(categoryAll); if Demo.page == "filmkat" { selected = "2" } }
 
     /// jede Kategorie merkt sich ihre Sortierung, neue beginnen mit der zuletzt gewählten; Ranglisten immer nach Platz
     private func saved(_ id: String) -> Order {

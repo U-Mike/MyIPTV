@@ -126,6 +126,7 @@ struct HomeView: View {
         GeometryReader { g in
             let u = min(1.5, g.size.width / 400), side = (g.size.width - 32 * u - 20 * u) / 3
             VStack(alignment: .leading, spacing: 10 * u) {
+                ClockBox(align: .center).frame(maxWidth: .infinity).padding(.bottom, 8 * u)
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(side), spacing: 10 * u), count: 3), spacing: 10 * u) {
                     ForEach(bigTiles.indices, id: \.self) { bigTiles[$0].environment(\.tileSide, side) }
                     // die kleinen Kacheln teilen sich den sechsten Platz
@@ -135,7 +136,6 @@ struct HomeView: View {
                         .environment(\.tileSide, w).environment(\.tileHigh, h).frame(width: side, height: side, alignment: .top)
                 }
                 Spacer()
-                ClockBox().frame(maxWidth: .infinity, alignment: .trailing)
                 footer.padding(.trailing, 14 * u).padding(.vertical, 6 * u).frame(maxWidth: .infinity, alignment: .leading)
                     .background(.black.opacity(0.35), in: .rect(cornerRadius: 14 * u)).glass(14)
             }
@@ -242,7 +242,7 @@ enum Demo {
     static var path: [Page] {
         switch page {
         case "live", "kategorien", "senderinfo": [.browse(.live)]
-        case "movies": [.browse(.movie)]
+        case "movies", "filmkat": [.browse(.movie)]
         case "series": [.browse(.series)]
         case "guide", "guide2", "guidealle", "guideliste", "order", "sendung": [.guide]
         case "weather": [.weather]
@@ -404,10 +404,11 @@ enum TVDate {
     static func short(_ d: Date) -> String { f.string(from: d) }
 }
 private struct ClockBox: View {
+    var align = HorizontalAlignment.trailing
     @Environment(\.u) private var u
     var body: some View {
         TimelineView(.everyMinute) { t in
-            VStack(alignment: .trailing, spacing: -2 * u) {
+            VStack(alignment: align, spacing: -2 * u) {
                 Text(t.date.clock).sp(44, .medium).monospacedDigit()
                 Text(TVDate.short(t.date)).sp(16, .medium)
             }
