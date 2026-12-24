@@ -25,10 +25,11 @@ private struct EpisodesBody: View {
     @State private var season = ""
     @State private var error: String?
     @Environment(\.u) private var u
+    @Environment(\.wide) private var wide
     var body: some View {
         SplitPage(title: item.displayName, detail: info?.genre ?? "", entries: (info?.seasons ?? []).map { SideEntry(id: String($0.number), title: $0.number == 0 ? "Specials" : "Staffel \($0.number)") },
                   selected: season, choose: { season = $0 }) {
-            Button { store.toggleFavorite(item) } label: { Text(store.isFavorite(item) ? "★ Favorit" : "☆ Favorit").sp(15).foregroundStyle(store.isFavorite(item) ? Color(hex: 0xFFD54F) : .white).padding(.horizontal, 10).frame(minHeight: 38) }
+            Button { store.toggleFavorite(item) } label: { Text(store.isFavorite(item) ? (wide ? "★ Favorit" : "★") : wide ? "☆ Favorit" : "☆").sp(wide ? 15 : 18).foregroundStyle(store.isFavorite(item) ? Color(hex: 0xFFD54F) : .white).padding(.horizontal, 10).frame(minHeight: Touch.phone ? 34 : 38) }.accessibilityLabel(store.isFavorite(item) ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen")
         } tools: { EmptyView() } main: {
             if let error { EmptyHint(text: error) { Task { await load() } } }
             else if let info {
@@ -65,13 +66,20 @@ private struct DownloadsBody: View {
     @State private var info: RecShare.Entry?
     @State private var failed: RecShare.Missed?
     @Environment(\.u) private var u
+    @Environment(\.wide) private var wide
+
+    /// im Hochformat stehen die TV-Sendungen ganz links (Nutzerwunsch), sonst wie auf dem Fernseher
+    private var kinds: [SideEntry] {
+        let tv = SideEntry(id: "tv", title: "TV-Sendungen", dots: rec.any), other = [SideEntry(id: "movie", title: "Filme"), SideEntry(id: "series", title: "Serien")]
+        return wide ? other + [tv] : [tv] + other
+    }
 
     private var free: String {
         (try? Downloads.folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage.map { "Gerät: " + $0.formatted(.byteCount(style: .file)) + " frei" } ?? ""
     }
     var body: some View {
         let l = Array(d.list.filter { $0.kind == (kind == "movie" ? .movie : .series) }.reversed())
-        SplitPage(title: "Downloads", entries: [SideEntry(id: "movie", title: "Filme"), SideEntry(id: "series", title: "Serien"), SideEntry(id: "tv", title: "TV-Sendungen", dots: rec.any)], selected: kind, choose: { kind = $0 }) {
+        SplitPage(title: "Downloads", entries: kinds, selected: kind, choose: { kind = $0 }) {
             Text(free).sp(13).foregroundStyle(Look.dim).lineLimit(1)
         } tools: { EmptyView() } main: {
             if kind == "tv" {

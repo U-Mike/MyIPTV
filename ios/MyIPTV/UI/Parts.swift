@@ -43,9 +43,19 @@ struct SplitPage<Trail: View, Tools: View, Main: View>: View {
                     main().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
-                PageHead(title: title) { trailing() }
-                tools()
-                CategoryBar(entries: entries, selected: selected, detail: detail, choose: choose, hide: hide, manage: manage)
+                // viele Kategorien: Auswahl steckt gleich in der Kopfzeile, sonst darunter nebeneinander
+                if manage != nil || entries.count > 4 {
+                    HStack(spacing: 2) {
+                        BackButton()
+                        CategoryBar(entries: entries, selected: selected, detail: detail, head: title, choose: choose, hide: hide, manage: manage).padding(.trailing, 2)
+                        trailing()
+                    }
+                    tools()
+                } else {
+                    PageHead(title: title) { trailing() }
+                    tools()
+                    CategoryBar(entries: entries, selected: selected, detail: detail, choose: choose, hide: hide)
+                }
                 main().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -79,7 +89,7 @@ struct SearchField: View {
             TextField("", text: $text, prompt: Text(prompt).foregroundColor(Look.dim)).sp(15).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search).focused($focused).onAppear { if focus { focused = true } }
             if !text.isEmpty { Button { text = "" } label: { Icon("ic_m_close", 16).frame(width: 30, height: 30) }.accessibilityLabel("Suche leeren") }
         }
-        .padding(.horizontal, 10 * u).frame(height: max(38, 36 * u)).glass(10)
+        .padding(.horizontal, 10 * u).frame(height: Touch.side(u)).glass(10)
     }
 }
 
@@ -88,7 +98,7 @@ struct IconButton: View {
     let action: () -> Void
     @Environment(\.u) private var u
     var body: some View {
-        Button(action: action) { Icon(icon, 20).frame(width: max(38, 36 * u), height: max(38, 36 * u)) }.buttonStyle(ItemStyle(soft: true)).accessibilityLabel(label)
+        Button(action: action) { Icon(icon, Touch.phone ? 17 : 20).frame(width: Touch.side(u), height: Touch.side(u)) }.buttonStyle(ItemStyle(soft: true)).accessibilityLabel(label)
     }
 }
 

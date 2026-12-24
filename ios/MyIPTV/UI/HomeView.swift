@@ -94,7 +94,7 @@ struct HomeView: View {
     private var bigTiles: [AnyView] {
         [("live", "Live-TV", "ic_tile_live", Page.browse(.live)), ("movies", "Filme", "ic_tile_movie", .browse(.movie)), ("series", "Serien", "ic_tile_series", .browse(.series)),
          ("fav", "Favoriten", "ic_tile_fav", .favorites), ("downloads", "Downloads", "ic_tile_download", .downloads)].map { t in
-            AnyView(BigTile(title: t.1, icon: t.2, on: selected == t.0, dots: t.0 == "live" ? rec.any : []) { go(t.0, t.3) })
+            AnyView(BigTile(title: t.1, icon: t.2, on: t.0 == (selected == "guide" ? "live" : selected), dots: t.0 == "live" ? rec.any : []) { go(t.0, t.3) })
         }
     }
 
@@ -128,10 +128,12 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 10 * u) {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(side), spacing: 10 * u), count: 3), spacing: 10 * u) {
                     ForEach(bigTiles.indices, id: \.self) { bigTiles[$0].environment(\.tileSide, side) }
-                    AnyView(BigTile(title: "Programm", icon: "ic_calendar", on: selected == "guide") { go("guide", .guide) }).environment(\.tileSide, side)
+                    // die kleinen Kacheln teilen sich den sechsten Platz
+                    let ids = ["youtube", "prime", "weather", "music"].filter { !hidden($0) }, gap = 8 * u, half = (side - gap) / 2
+                    let w = ids.count > 2 ? half : side, h = ids.count > 1 ? half : side
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(w), spacing: gap), count: ids.count > 2 ? 2 : 1), alignment: .leading, spacing: gap) { small(ids) }
+                        .environment(\.tileSide, w).environment(\.tileHigh, h).frame(width: side, height: side, alignment: .top)
                 }
-                let n = CGFloat(["youtube", "prime", "weather", "music"].filter { !hidden($0) }.count)
-                HStack(spacing: 10 * u) { small(["youtube", "prime", "weather", "music"]) }.environment(\.tileSide, (g.size.width - 32 * u - 10 * u * max(0, n - 1)) / max(1, n))
                 Spacer()
                 ClockBox().frame(maxWidth: .infinity, alignment: .trailing)
                 footer.padding(.trailing, 14 * u).padding(.vertical, 6 * u).frame(maxWidth: .infinity, alignment: .leading)
@@ -269,6 +271,7 @@ enum Demo {
             if let c = Launcher.shared.conflict, let e = c.entry { Launcher.shared.conflict = nil; Launcher.shared.takeOver(e, c.request) }
         }
         if page == "film" { Launcher.shared.play([film], 0) }
+        if page == "folgen" { Launcher.shared.play([film, film, film], 1) }
         if page == "downloads" { Downloads.shared.start(); try? await Task.sleep(for: .seconds(1)); Downloads.shared.add(film, title: "Testfilm 1") }
     }
 }
@@ -279,6 +282,9 @@ private struct Avoid: PreferenceKey {
 }
 private struct TileSide: EnvironmentKey { static let defaultValue: CGFloat? = nil }
 extension EnvironmentValues { var tileSide: CGFloat? { get { self[TileSide.self] } set { self[TileSide.self] = newValue } } }
+
+private struct TileHigh: EnvironmentKey { static let defaultValue: CGFloat? = nil }
+extension EnvironmentValues { var tileHigh: CGFloat? { get { self[TileHigh.self] } set { self[TileHigh.self] = newValue } } }
 
 /// Anordnung im Querformat, Maße in dp aus activity_home.xml
 private struct TVHome<L: View, R: View, F: View, C: View>: View {
@@ -338,9 +344,10 @@ private struct SmallTile: View {
     let action: () -> Void
     @Environment(\.tileSide) private var side
     @Environment(\.u) private var u
+    @Environment(\.tileHigh) private var high
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 2 * u) { Icon(icon, 24); Text(label).sp(10, .medium).lineLimit(1) }.padding(.top, 3 * u).frame(width: side ?? 61 * u, height: 61 * u).tile(on: on, r: 14, shine: 30)
+            VStack(spacing: 2 * u) { Icon(icon, high == nil ? 24 : 20); Text(label).sp(high == nil ? 10 : 9.5, .medium).lineLimit(1).minimumScaleFactor(0.8) }.padding(.top, 3 * u).frame(width: side ?? 61 * u, height: high ?? 61 * u).tile(on: on, r: 14, shine: 30)
         }.buttonStyle(PressTile(on: on))
     }
 }
@@ -350,13 +357,14 @@ private struct WeatherTile: View {
     let action: () -> Void
     @Environment(\.tileSide) private var side
     @Environment(\.u) private var u
+    @Environment(\.tileHigh) private var high
     var body: some View {
         Button(action: action) {
             VStack(spacing: 2 * u) {
-                if let w = weather { Text(Weather.emoji(w.code, w.isDay)).sp(17); Text("\(Int(w.temperature.rounded()))°").sp(17, .medium).foregroundStyle(Weather.color(w.temperature)).shadow(color: .black.opacity(0.6), radius: 1.5, y: 1) }
+                if let w = weather { Text(Weather.emoji(w.code, w.isDay)).sp(high == nil ? 17 : 15); Text("\(Int(w.temperature.rounded()))°").sp(high == nil ? 17 : 15, .medium).foregroundStyle(Weather.color(w.temperature)).shadow(color: .black.opacity(0.6), radius: 1.5, y: 1) }
                 else { Text("–°").sp(17, .medium) }
             }
-            .frame(width: side ?? 61 * u, height: 61 * u).tile(on: on, r: 14, shine: 30)
+            .frame(width: side ?? 61 * u, height: high ?? 61 * u).tile(on: on, r: 14, shine: 30)
         }.buttonStyle(PressTile(on: on)).accessibilityLabel("Wetter in Dresden" + (weather.map { ", \(Int($0.temperature.rounded())) Grad" } ?? ""))
     }
 }

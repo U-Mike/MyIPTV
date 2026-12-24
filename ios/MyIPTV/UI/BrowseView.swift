@@ -191,7 +191,7 @@ private struct BrowseBody: View {
                 if searching { SearchField(text: $m.query, prompt: m.kind == .live ? "Sender suchen …" : "Titel suchen …", focus: true) }
             } else { HStack(spacing: 6 * u) {
                 SearchField(text: $m.query)
-                if m.kind == .live { NavigationLink(value: Page.guide) { Icon("ic_calendar", 20).frame(width: max(38, 36 * u), height: max(38, 36 * u)) }.buttonStyle(ItemStyle(soft: true)).accessibilityLabel("Programmübersicht") }
+                if m.kind == .live { NavigationLink(value: Page.guide) { Icon("ic_calendar", Touch.phone ? 17 : 20).frame(width: Touch.side(u), height: Touch.side(u)) }.buttonStyle(ItemStyle(soft: true)).accessibilityLabel("Programmübersicht") }
                 IconButton(icon: "ic_m_settings", label: "Sichtbare Kategorien") { editing = true }
             } }
         } main: { content }
@@ -206,7 +206,7 @@ private struct BrowseBody: View {
             ForEach(Order.allCases.filter { $0 != .rank || m.ranked(m.selected) }, id: \.self) { Text($0.label(m.kind)).tag($0) }
         }
     }
-    private func chip(_ t: String) -> some View { Text(t).sp(15).lineLimit(1).foregroundStyle(.white).padding(.horizontal, 10 * u).frame(minHeight: 38).contentShape(.rect) }
+    private func chip(_ t: String) -> some View { Text(t).sp(Touch.phone ? 14 : 15).lineLimit(1).foregroundStyle(.white).padding(.horizontal, 10 * u).frame(minHeight: Touch.phone ? 34 : 38).contentShape(.rect) }
 
     @ViewBuilder private var content: some View {
         if m.items.isEmpty {

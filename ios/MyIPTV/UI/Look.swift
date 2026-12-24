@@ -172,20 +172,32 @@ struct Icon: View {
 }
 
 /// Kopfzeile wie auf dem Fernseher, dazu der Pfeil zurück (es gibt keine Zurück-Taste)
+/// Höhe der Knöpfe in Kopf- und Suchzeile: auf dem iPhone kleiner, dort zählt der Platz
+enum Touch {
+    static let phone = UIDevice.current.userInterfaceIdiom == .phone
+    static func side(_ u: CGFloat) -> CGFloat { phone ? max(32, 34 * u) : max(38, 36 * u) }
+}
+
 struct PageHead<T: View>: View {
     let title: String
     var detail = ""
     @ViewBuilder var trailing: () -> T
     @Environment(\.u) private var u
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.wide) private var wide
     var body: some View {
         HStack(spacing: 6 * u) {
-            Button { dismiss() } label: { Icon("ic_m_more", 26).rotationEffect(.degrees(180)).frame(width: 40, height: 36).contentShape(.rect) }.accessibilityLabel("Zurück")
-            (Text(title).font(.system(size: 22 * u, weight: .bold)) + Text(detail.isEmpty ? "" : "     " + detail).font(.system(size: 16 * u)).foregroundColor(Look.soft)).lineLimit(1)
+            BackButton()
+            (Text(title).font(.system(size: (wide ? 22 : 18) * u, weight: .bold)) + Text(detail.isEmpty ? "" : "     " + detail).font(.system(size: 16 * u)).foregroundColor(Look.soft)).lineLimit(1)
             Spacer(minLength: 8)
             trailing()
         }
         .frame(minHeight: 34 * u)
+    }
+}
+struct BackButton: View {
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        Button { dismiss() } label: { Icon("ic_m_more", Touch.phone ? 22 : 26).rotationEffect(.degrees(180)).frame(width: Touch.phone ? 32 : 40, height: Touch.phone ? 34 : 36).contentShape(.rect) }.accessibilityLabel("Zurück")
     }
 }
 extension PageHead where T == EmptyView { init(title: String, detail: String = "") { self.init(title: title, detail: detail) { EmptyView() } } }

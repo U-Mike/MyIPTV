@@ -24,6 +24,11 @@ for T in "iphone:iPhone 1[67] Pro \(" "ipad:iPad Pro 1[13]"; do
   if git -C "$HERE" log -1 --format=%b | grep -q oberfläche; then
     SEITEN="home live movies"; [ "$N" = iphone ] && SEITEN="home live kategorien senderinfo movies series show detail guide guide2 sendung settings downloads favorites weather help"
     shot home 14 A=1; for P in $SEITEN; do shot $P 8 A=1; done
+    if [ "$N" = iphone ]; then
+      export SIMCTL_CHILD_MYIPTV_HOLD=1
+      shot folgen 9 SIMCTL_CHILD_MYIPTV_UPRIGHT=1 _hoch; shot play 9 SIMCTL_CHILD_MYIPTV_UPRIGHT=1 _hoch; shot folgen 9 A=1; shot play 9 A=1
+      export SIMCTL_CHILD_MYIPTV_LAND=1; for P in home live movies; do shot $P 8 A=1 _quer; done; unset SIMCTL_CHILD_MYIPTV_LAND SIMCTL_CHILD_MYIPTV_HOLD
+    else shot play 9 SIMCTL_CHILD_MYIPTV_HOLD=1; fi
     xcrun simctl shutdown "$ID"; continue
   fi
   # Aufnehmen lassen: Auftrag schicken, nachgebildeter Stick nimmt an, danach steht die Aufnahme in Downloads

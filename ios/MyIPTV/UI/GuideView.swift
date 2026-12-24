@@ -269,11 +269,11 @@ private struct GuideBody: View {
 
     private var phoneHead: some View {
         VStack(alignment: .leading, spacing: 8) {
-            PageHead(title: "Programm")
-            HStack(spacing: 6) {
+            HStack(spacing: 2) {
+                BackButton()
                 ForEach(Programme.sports.indices, id: \.self) { n in tab("sport\(n)", Programme.sports[n].label) }
                 CategoryBar(entries: m.categories.map { SideEntry(id: $0.id, title: $0.display(.live)) } + [SideEntry(id: "", title: "Kategorien")].filter { _ in m.sport != nil },
-                            selected: m.sport == nil ? m.tab : "", choose: { if !$0.isEmpty { m.tab = $0 } }, manage: nil, always: true)
+                            selected: m.sport == nil ? m.tab : "", head: "Programm", choose: { if !$0.isEmpty { m.tab = $0 } }, manage: nil, always: true).padding(.leading, 4)
             }
             if m.sport == nil {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -286,7 +286,7 @@ private struct GuideBody: View {
         }
     }
     private func chip(_ t: String, _ d: Date?) -> some View {
-        Button { at = d } label: { Text(t).font(.system(size: 14, weight: at == d ? .semibold : .regular)).foregroundStyle(.white).padding(.horizontal, 12).frame(height: 36) }
+        Button { at = d } label: { Text(t).font(.system(size: 13, weight: at == d ? .semibold : .regular)).foregroundStyle(.white).padding(.horizontal, 10).frame(height: 32) }
             .buttonStyle(ItemStyle(soft: at == d)).accessibilityAddTraits(at == d ? .isSelected : [])
     }
     /// 20:15 und 22:00 Uhr heute, danach 20:15 Uhr der nächsten Tage
@@ -376,7 +376,7 @@ private struct GuideBody: View {
         }.frame(height: max(38, 38 * u))
     }
     private func tab(_ id: String, _ t: String) -> some View {
-        Button { m.tab = id } label: { Text(t).sp(wide ? 17 : 15, id == m.tab ? .bold : .regular).lineLimit(1).padding(.horizontal, 12 * u).frame(height: max(38, 36 * u)) }.buttonStyle(ItemStyle(soft: id == m.tab)).accessibilityAddTraits(id == m.tab ? .isSelected : [])
+        Button { m.tab = id } label: { Text(t).sp(wide ? 17 : 13.5, id == m.tab ? .bold : .regular).lineLimit(1).fixedSize().padding(.horizontal, (wide ? 12 : 7) * u).frame(height: wide ? max(38, 36 * u) : 36) }.buttonStyle(ItemStyle(soft: id == m.tab)).accessibilityAddTraits(id == m.tab ? .isSelected : [])
     }
 
     private func x(_ d: Date, _ w: CGFloat) -> CGFloat { CGFloat(d.timeIntervalSince(start) / window) * w }

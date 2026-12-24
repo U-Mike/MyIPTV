@@ -36,7 +36,7 @@ struct PlayerView: View {
                 if m.loading { ProgressView().controlSize(.large).tint(.white).allowsHitTesting(false) }
                 if let n = m.notice { Text(n).padding(10).background(.black.opacity(0.6), in: .capsule).offset(y: 60).allowsHitTesting(false) }
                 if let flash { Text(flash).font(.title2.bold()).padding(14).background(.black.opacity(0.5), in: .capsule).allowsHitTesting(false) }
-                if let p = m.problem { failure(p) } else if controls { overlay }
+                if let p = m.problem { failure(p) } else if controls { overlay(g.size.width - g.safeAreaInsets.leading - g.safeAreaInsets.trailing) }
                 if clockOn, !controls {
                     TimelineView(.everyMinute) { t in Text(t.date.clock).font(.system(size: 15 * k)).monospacedDigit().opacity(0.4) }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(.top, 8).padding(.trailing, 14 + max(0, g.safeAreaInsets.trailing)).allowsHitTesting(false)
@@ -103,6 +103,9 @@ struct PlayerView: View {
     private func orient(_ o: UIInterfaceOrientationMask) {
         guard UIDevice.current.userInterfaceIdiom == .phone,
               let s = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["MYIPTV_UPRIGHT"] != nil { return }
+        #endif
         if o == .landscape { upright = s.interfaceOrientation.isPortrait; if !upright { return } }
         // während der Einblendung verwirft iOS die Drehung – deshalb danach
         Task {
@@ -124,15 +127,18 @@ struct PlayerView: View {
         .padding(30).background(LinearGradient(colors: theme.toast, startPoint: .topLeading, endPoint: .bottomTrailing), in: .rect(cornerRadius: 18)).overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(theme.edge))
     }
 
-    private var overlay: some View {
-        VStack(spacing: 0) {
+    private var pad: Bool { !Touch.phone }
+    private func overlay(_ width: CGFloat) -> some View {
+        // Abstand der Tasten nach der Bildbreite – hochkant passen sonst nicht alle nebeneinander
+        let n = CGFloat(1 + (m.hasQueue ? 2 : 0) + (m.isLive ? 0 : 2)), room = width - 40 - (n - 1) * key - 52
+        return VStack(spacing: 0) {
             top
             Spacer()
-            HStack(spacing: 44) {
+            HStack(spacing: pad ? 44 : max(4, min(30, room / max(1, n - 1)))) {
                 if m.hasQueue { big("backward.end.fill", "Vorheriger", m.hasPrevious) { m.step(-1) } }
                 if !m.isLive { big("gobackward.10", "10 Sekunden zurück", true) { m.skip(-10) } }
                 Button { m.toggle(); arm() } label: {
-                    Image(systemName: m.playing ? "pause.fill" : "play.fill").font(.system(size: 46)).frame(width: 64, height: 64)
+                    Image(systemName: m.playing ? "pause.fill" : "play.fill").font(.system(size: pad ? 46 : 30)).frame(width: pad ? 64 : 52, height: pad ? 64 : 52).contentShape(.rect)
                 }
                 .accessibilityLabel(m.playing ? "Anhalten" : "Abspielen")
                 if !m.isLive { big("goforward.30", "30 Sekunden vor", true) { m.skip(30) } }
@@ -141,11 +147,11 @@ struct PlayerView: View {
             .opacity(m.loading ? 0.35 : 1)
             Spacer()
             // Infofeld wie auf dem Fernseher: Glas-Kachel am unteren Rand
-            bottom.padding(.horizontal, 18).padding(.vertical, 12)
+            bottom.padding(.horizontal, pad ? 18 : 12).padding(.vertical, pad ? 12 : 7)
                 .background(LinearGradient(colors: theme.info, startPoint: .topLeading, endPoint: .bottomTrailing), in: .rect(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(theme.edgeSoft))
         }
-        .padding(.horizontal, 16).padding(.vertical, 14)
+        .padding(.horizontal, pad ? 16 : 8).padding(.vertical, pad ? 14 : 4)
         .safeAreaPadding(.all)
         .background {
             LinearGradient(stops: [.init(color: .black.opacity(0.7), location: 0), .init(color: .clear, location: 0.35),
@@ -155,18 +161,19 @@ struct PlayerView: View {
         .transition(.opacity)
     }
 
+    private var key: CGFloat { pad ? 48 : 44 }
     private func big(_ s: String, _ label: String, _ on: Bool, _ f: @escaping () -> Void) -> some View {
-        Button { f(); arm() } label: { Image(systemName: s).font(.system(size: 28)).frame(width: 48, height: 48) }
+        Button { f(); arm() } label: { Image(systemName: s).font(.system(size: pad ? 28 : 20)).frame(width: key, height: key).contentShape(.rect) }
             .disabled(!on).opacity(on ? 1 : 0.3).accessibilityLabel(label)
     }
 
     private var top: some View {
-        HStack(spacing: 18) {
-            Button { dismiss() } label: { Image(systemName: "chevron.down").font(.title2.bold()).frame(width: 44, height: 44) }.accessibilityLabel("Schließen")
-            Text(m.item.displayName).font(.headline).lineLimit(1)
+        HStack(spacing: pad ? 18 : 2) {
+            Button { dismiss() } label: { Image(systemName: "chevron.down").font(pad ? .title2.bold() : .system(size: 16, weight: .bold)).frame(width: pad ? 44 : 40, height: pad ? 44 : 40).contentShape(.rect) }.accessibilityLabel("Schließen")
+            Text(m.item.displayName).font(pad ? .headline : .system(size: 14, weight: .semibold)).lineLimit(1)
             Spacer()
             if !m.isFile {
-                Button { store.toggleFavorite(m.item) } label: { Image(systemName: store.isFavorite(m.item) ? "star.fill" : "star").font(.title3).frame(width: 44, height: 44) }
+                Button { store.toggleFavorite(m.item) } label: { Image(systemName: store.isFavorite(m.item) ? "star.fill" : "star").font(pad ? .title3 : .system(size: 16)).frame(width: pad ? 44 : 40, height: pad ? 44 : 40).contentShape(.rect) }
                     .accessibilityLabel("Favorit")
             }
             Menu {
@@ -197,27 +204,27 @@ struct PlayerView: View {
                         ForEach([Float(0.75), 1, 1.25, 1.5, 2], id: \.self) { Text("\($0.formatted())×").tag($0) }
                     }.pickerStyle(.menu)
                 }
-            } label: { Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44) }
+            } label: { Image(systemName: "ellipsis.circle").font(pad ? .title3 : .system(size: 16)).frame(width: pad ? 44 : 40, height: pad ? 44 : 40).contentShape(.rect) }
                 .accessibilityLabel("Optionen")
         }
     }
 
     @ViewBuilder private var bottom: some View {
         if m.isLive {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: pad ? 6 : 3) {
                 if let now = m.epg.first(where: \.isNow) {
-                    Text(m.item.displayName).font(.subheadline).foregroundStyle(theme.selText)
-                    HStack { Text(now.title).font(.title3.bold()).lineLimit(1); Spacer(); Text(now.timeText).monospacedDigit() }
+                    if pad { Text(m.item.displayName).font(.subheadline).foregroundStyle(theme.selText) }
+                    HStack { Text(now.title).font(pad ? .title3.bold() : .system(size: 14, weight: .semibold)).lineLimit(1); Spacer(); Text(now.timeText).font(pad ? .body : .system(size: 12)).monospacedDigit().fixedSize() }
                     ProgressView(value: now.progress).tint(Look.accent)
                     if let n = m.epg.first(where: { $0.start >= now.end }) {
-                        Text("Danach \(n.start.clock): \(n.title)").font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+                        Text("Danach \(n.start.clock): \(n.title)").font(pad ? .subheadline : .system(size: 12)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
                     }
                 } else {
-                    Label("Live", systemImage: "dot.radiowaves.left.and.right").font(.headline)
+                    Label("Live", systemImage: "dot.radiowaves.left.and.right").font(pad ? .headline : .system(size: 13, weight: .semibold))
                 }
             }
         } else {
-            VStack(spacing: 4) {
+            VStack(spacing: pad ? 4 : 0) {
                 Slider(value: Binding(get: { drag ?? m.position }, set: { drag = $0 }), in: 0...max(1, m.duration)) { editing in
                     if !editing, let d = drag { m.seek(to: d); drag = nil; arm() }
                 }
@@ -226,7 +233,7 @@ struct PlayerView: View {
                     Text(clock(drag ?? m.position)); Spacer()
                     Text(m.duration > 0 ? "−" + clock(m.duration - (drag ?? m.position)) : "")
                 }
-                .font(.caption).monospacedDigit()
+                .font(pad ? .caption : .system(size: 11)).monospacedDigit()
             }
         }
     }

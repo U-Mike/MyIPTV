@@ -8,7 +8,7 @@ struct HeadIcon: View {
     var on = false
     @ObservedObject private var theme = Theme.shared
     var body: some View {
-        Image(systemName: symbol).font(.system(size: 18, weight: .medium)).foregroundStyle(on ? theme.selText : .white).frame(width: 40, height: 40).contentShape(.rect).accessibilityLabel(label)
+        Image(systemName: symbol).font(.system(size: 15, weight: .medium)).foregroundStyle(on ? theme.selText : .white).frame(width: 34, height: 36).contentShape(.rect).accessibilityLabel(label)
     }
 }
 
@@ -17,6 +17,8 @@ struct CategoryBar: View {
     let entries: [SideEntry]
     let selected: String
     var detail = ""
+    /// Seitentitel: steht klein unter der Kategorie, die Zeile gehört dann in den Kopf der Seite
+    var head: String?
     let choose: (String) -> Void
     var hide: ((SideEntry) -> Void)?
     var manage: (() -> Void)?
@@ -25,28 +27,29 @@ struct CategoryBar: View {
     @State private var open = false
     @State private var then: (() -> Void)?
     var body: some View {
-        if entries.isEmpty { EmptyView() }
-        else if entries.count <= 4, manage == nil, !always {
+        if entries.isEmpty, head == nil { EmptyView() }
+        else if entries.count <= 4, manage == nil, !always, head == nil {
             HStack(spacing: 6) {
                 ForEach(entries) { e in
                     Button { choose(e.id) } label: {
-                        HStack(spacing: 5) { Text(e.title).font(.system(size: 14, weight: e.id == selected ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8); RecDots(state: e.dots, size: 6) }
-                            .foregroundStyle(.white).padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 40)
+                        HStack(spacing: 5) { Text(e.title).font(.system(size: 13, weight: e.id == selected ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8); RecDots(state: e.dots, size: 6) }
+                            .foregroundStyle(.white).padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 33)
                     }.buttonStyle(ItemStyle(soft: e.id == selected)).accessibilityAddTraits(e.id == selected ? .isSelected : [])
                 }
             }
         } else {
             Button { open = true } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "list.bullet").font(.system(size: 15)).foregroundStyle(Look.soft)
-                    Text(entries.first { $0.id == selected }?.title ?? "Suche in allen Kategorien").font(.system(size: 16, weight: .medium)).lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text(detail).font(.system(size: 13)).foregroundStyle(Look.soft).lineLimit(1).layoutPriority(1)
-                    Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(Look.soft)
+                HStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(entries.first { $0.id == selected }?.title ?? (entries.isEmpty ? head ?? "" : "Alle Kategorien")).font(.system(size: 14.5, weight: .semibold))
+                        if let head { Text(head + (detail.isEmpty ? "" : "  ·  " + detail)).font(.system(size: 11)).foregroundStyle(Look.soft) }
+                    }.lineLimit(1)
+                    Spacer(minLength: 2)
+                    Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(Look.soft)
                 }
-                .foregroundStyle(.white).padding(.horizontal, 14).frame(height: 44).contentShape(.rect)
+                .foregroundStyle(.white).padding(.horizontal, 10).frame(height: 38).contentShape(.rect)
             }
-            .buttonStyle(.plain).onAppear { if Demo.page == "kategorien" { open = true } }.glass(12).accessibilityHint("Öffnet die Liste der Kategorien")
+            .buttonStyle(.plain).onAppear { if Demo.page == "kategorien" { open = true } }.glass(10).disabled(entries.isEmpty).accessibilityHint("Öffnet die Liste der Kategorien")
             // erst schließen, dann handeln – zwei Fenster gleichzeitig zeigt iOS nicht
             .sheet(isPresented: $open, onDismiss: { then?(); then = nil }) {
                 CategorySheet(entries: entries, selected: selected, hide: hide, manage: manage.map { m in { then = m; open = false } }) { id in then = { choose(id) }; open = false }

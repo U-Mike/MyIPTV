@@ -16,7 +16,7 @@ Tippen = Sender wählen, rechts steht sein Programm. Noch einmal tippen oder „
 Kalender = Programmübersicht
 Zahnrad = Kategorien ein- und ausblenden
 Kategorie halten = Kategorie ausblenden
-Auf dem iPhone im Hochformat schaltet das erste Tippen den Sender gleich ein, das „i“ rechts zeigt sein Programm. Die Kategorien öffnen sich über die Zeile unter dem Titel, dort lassen sie sich auch durchsuchen und unter „Verwalten“ ausblenden.
+Auf dem iPhone im Hochformat schaltet das erste Tippen den Sender gleich ein, das „i“ rechts zeigt sein Programm. Die Kategorien öffnen sich über das Feld oben in der Mitte, dort lassen sie sich auch durchsuchen und unter „Verwalten“ ausblenden.
 ## Beim Fernsehen
 Tippen = Bedienung ein- und ausblenden
 Doppelt tippen = Anhalten und weiter
