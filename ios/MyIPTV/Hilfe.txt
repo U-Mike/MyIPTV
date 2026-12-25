@@ -33,7 +33,7 @@ Tippen auf den Sender = Sender ansehen
 
 # Filme und Serien | play
 Oben lassen sich die Titel sortieren und nach Bewertung, Genre und Altersfreigabe filtern. Jede Kategorie merkt sich ihre Sortierung.
-Tippen auf einen Titel öffnet die Infoseite: abspielen, herunterladen, zu den Favoriten hinzufügen, ähnliche Filme.
+Tippen auf einen Titel öffnet die Infoseite: abspielen, herunterladen, zu den Favoriten hinzufügen, ähnliche Filme. Auf dem iPhone sind das Symbole: Dreieck = abspielen oder fortsetzen, Dreieck mit Strich = von vorn, Stern = Favorit, Pfeil nach unten = herunterladen, Auge = als gesehen markieren.
 ## Beim Ansehen
 Doppelt tippen links = 10 Sekunden zurück
 Doppelt tippen rechts = 10 Sekunden vor
@@ -44,7 +44,7 @@ Angefangene Titel laufen an der gemerkten Stelle weiter, auch auf den anderen Ge
 Aufgenommen wird auf dem Fire TV Stick 4K. Unter Downloads → TV-Sendungen stehen alle geplanten und laufenden Aufnahmen der anderen Geräte.
 Nimmt ein anderes Gerät gerade auf, fragt MyIPTV vor dem Einschalten nach, denn der Zugang erlaubt nur eine Verbindung. Auf Wunsch wird die Aufnahme beendet.
 ## Aufnehmen lassen
-Programmübersicht = Sendung antippen, dann „Aufnehmen“. Oder die Sendung gedrückt halten. Das geht auch Tage im Voraus
+Programmübersicht = Sendung antippen, dann „Aufnehmen“ (auf dem iPhone der rote Punkt). Oder die Sendung gedrückt halten. Das geht auch Tage im Voraus
 Senderliste = Der rote Punkt neben „Ansehen“ nimmt die laufende Sendung auf, gedrückt halten auf eine spätere plant sie
 Beim Fernsehen = Drei Punkte → Aufnehmen: laufende Sendung oder feste Dauer. Die Wiedergabe endet dann hier
 Der Stick bekommt einen Auftrag: zu Hause sofort, im Standby oder unterwegs innerhalb von 15 Minuten. Bis er ihn annimmt, steht eine Sanduhr am Eintrag.

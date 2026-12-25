@@ -335,6 +335,8 @@ final class Launcher: ObservableObject {
     @Published var request: PlayRequest?
     @Published var conflict: (text: String, request: PlayRequest, entry: RecShare.Entry?)?
     @Published private(set) var checking = false
+    /// hochzählen schließt den Player (Probelauf)
+    @Published var quit = 0
 
     func play(_ queue: [StreamItem], _ index: Int, fromStart: Bool = false) {
         guard queue.indices.contains(index), !checking else { return }

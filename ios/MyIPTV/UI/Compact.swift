@@ -198,12 +198,21 @@ struct ShowSheet: View {
                 if entry.isNow { NowBar(entry: entry) }
                 ScrollView { Text(entry.text.isEmpty ? "Keine Beschreibung" : entry.text).font(.system(size: 16)).foregroundStyle(Look.soft).frame(maxWidth: .infinity, alignment: .leading) }
                 HStack(spacing: 10) {
-                    Button(action: play) { Label("Sender ansehen", systemImage: "play.fill").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(GlassButton(on: true))
+                    SymbolKey(symbol: "play.fill", label: "Sender ansehen", on: true, action: play)
                     if rec.canRecord, entry.end > Date() {
-                        Menu { RecordMenu(item: item, ids: ids, entry: entry, alts: alts) } label: { Label("Aufnehmen", systemImage: "record.circle").frame(maxWidth: .infinity, minHeight: 30) }.menuStyle(.button).buttonStyle(GlassButton())
+                        Menu { RecordMenu(item: item, ids: ids, entry: entry, alts: alts) } label: { SymbolKey.face("record.circle").foregroundStyle(Color(hex: 0xFF5A52)) }.menuStyle(.button).buttonStyle(GlassButton()).accessibilityLabel("Aufnehmen")
                     }
                 }
             }.padding(EdgeInsets(top: 26, leading: 20, bottom: 12, trailing: 20))
         }
     }
+}
+
+/// Knopf nur mit Symbol (Nutzerwunsch: auf dem iPhone Symbole statt Text)
+struct SymbolKey: View {
+    let symbol, label: String
+    var on = false
+    let action: () -> Void
+    var body: some View { Button(action: action) { Self.face(symbol) }.buttonStyle(GlassButton(on: on)).accessibilityLabel(label) }
+    static func face(_ s: String) -> some View { Image(systemName: s).font(.system(size: 17, weight: .medium)).frame(maxWidth: .infinity, minHeight: 24) }
 }

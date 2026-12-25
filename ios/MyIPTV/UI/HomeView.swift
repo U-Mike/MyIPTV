@@ -238,6 +238,10 @@ enum Demo {
     }
     static var tab: String { ["guide2", "order", "sendung"].contains(page) ? "1" : page == "guidealle" ? categoryAll : "sport0" }
     static var idle: Bool { page == "ruhe" }
+    #if DEBUG
+    /// Probelauf: alter Ablauf beim Schließen, zum Vergleich
+    static let old = ProcessInfo.processInfo.environment["MYIPTV_ALT"] != nil
+    #endif
     static let film = StreamItem(kind: .movie, id: "1", name: "(DE) Testfilm 1 - 2024", group: "2", ext: "mp4", rating: "7.3")
     static var path: [Page] {
         switch page {
@@ -250,6 +254,7 @@ enum Demo {
         case "favorites": [.favorites]
         case "downloads", "aufnahmen": [.downloads]
         case "detail": [.detail(film)]
+        case "wechsel": [.browse(.movie), .detail(film)]
         case "show": [.episodes(StreamItem(kind: .series, id: "1", name: "Testserie 1", folder: true))]
         default: []
         }
@@ -270,6 +275,9 @@ enum Demo {
             try? await Task.sleep(for: .seconds(12))
             if let c = Launcher.shared.conflict, let e = c.entry { Launcher.shared.conflict = nil; Launcher.shared.takeOver(e, c.request) }
         }
+        #if DEBUG
+        if page == "wechsel" { await Hang.run() }
+        #endif
         if page == "film" { Launcher.shared.play([film], 0) }
         if page == "folgen" { Launcher.shared.play([film, film, film], 1) }
         if page == "downloads" { Downloads.shared.start(); try? await Task.sleep(for: .seconds(1)); Downloads.shared.add(film, title: "Testfilm 1") }
@@ -486,3 +494,41 @@ private struct OutlineText: View {
         return Path(out)
     }
 }
+
+#if DEBUG
+/// Probelauf: Filme und Sender immer wieder öffnen und schließen; ein eigener Faden misst, wie lange die Oberfläche steht.
+enum Hang {
+    nonisolated(unsafe) private static var beat = Date()
+    nonisolated(unsafe) private static var worst = 0.0
+    @MainActor static func run() async {
+        guard let s = Store.shared.source, let films = try? await s.items(.movie, categoryAll), let live = try? await s.items(.live, categoryAll) else { return }
+        try? await Task.sleep(for: .seconds(5))
+        NSLog("MyIPTV Wechsel: %d Filme, %@", films.count, Demo.old ? "alt" : "neu")
+        beat = Date()
+        Thread.detachNewThread {
+            var told = 0.0
+            while true {
+                DispatchQueue.main.async { beat = Date() }
+                Thread.sleep(forTimeInterval: 0.05)
+                let d = Date().timeIntervalSince(beat)
+                worst = max(worst, d)
+                if d < 1 { told = 0 } else if d > told + 5 { told = d; NSLog("MyIPTV Wechsel: Oberfläche steht seit %.0f s", d) }
+            }
+        }
+        // „7“ liefert der nachgebildete Anbieter nur zur Hälfte und lässt dann die Verbindung hängen
+        let slow = films.first { $0.id == "7" } ?? films[0]
+        for (n, d) in [3.0, 0.3, 0.6, 0.9, 1.2, 1.5, 4, 0.4, 0.7, 1.0, 1.3, 2, 17, 0.5, 0.8, 1.1, 1.4, 5, 3, 3].enumerated() {
+            let q = n % 4 == 3 ? [live[n % 9]] : n % 5 == 4 ? [slow] : [films[n]]
+            worst = 0
+            Launcher.shared.request = PlayRequest(queue: q, index: 0, fromStart: true)
+            try? await Task.sleep(for: .seconds(0.7 + d))
+            let start = worst
+            worst = 0
+            Launcher.shared.quit += 1
+            try? await Task.sleep(for: .seconds(3))
+            NSLog("MyIPTV Wechsel %d (%@, %.1f s): beim Öffnen %.2f s, beim Schließen %.2f s", n + 1, q[0].kind == .live ? "Sender" : q[0].id == "7" ? "hängender Film" : "Film", d, start, worst)
+        }
+        NSLog("MyIPTV Wechsel: fertig")
+    }
+}
+#endif

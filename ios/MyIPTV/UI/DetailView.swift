@@ -90,18 +90,27 @@ private struct DetailBody: View {
         if !movie.cast.isEmpty { Text("Mit: \(movie.cast)").sp(14).foregroundStyle(Look.dim).lineLimit(2) }
     }
 
-    private var actions: some View {
-        let p = store.progress(item)
-        let start = Button { play() } label: { Text(p.map { "▶ Fortsetzen bei \(clock(Double($0.pos) / 1000))" } ?? "▶ Abspielen").frame(maxWidth: wide ? nil : .infinity, minHeight: wide ? nil : 30) }.buttonStyle(GlassButton(on: true))
-        return VStack(alignment: .leading, spacing: 10) {
-          if !wide { start }
-          Flow(spacing: 8 * u) {
-            if wide { start }
-            if p != nil { Button("⏮ Von vorn abspielen") { play(true) }.buttonStyle(GlassButton()) }
-            Button(store.isFavorite(item) ? "★ Favorit" : "☆ Favorit") { store.toggleFavorite(item) }.buttonStyle(GlassButton())
-            DownloadButton(item: item, title: show.isEmpty ? item.displayName : "\(show) \(item.displayName)")
-            Button(store.isWatched(item) ? "✓ Gesehen" : wide ? "Als gesehen markieren" : "Gesehen") { store.setWatched(item, !store.isWatched(item)) }.buttonStyle(GlassButton())
-          }
+    @ViewBuilder private var actions: some View {
+        let p = store.progress(item), name = show.isEmpty ? item.displayName : "\(show) \(item.displayName)"
+        if wide {
+            Flow(spacing: 8 * u) {
+                Button(p.map { "▶ Fortsetzen bei \(clock(Double($0.pos) / 1000))" } ?? "▶ Abspielen") { play() }.buttonStyle(GlassButton(on: true))
+                if p != nil { Button("⏮ Von vorn abspielen") { play(true) }.buttonStyle(GlassButton()) }
+                Button(store.isFavorite(item) ? "★ Favorit" : "☆ Favorit") { store.toggleFavorite(item) }.buttonStyle(GlassButton())
+                DownloadButton(item: item, title: name)
+                Button(store.isWatched(item) ? "✓ Gesehen" : "Als gesehen markieren") { store.setWatched(item, !store.isWatched(item)) }.buttonStyle(GlassButton())
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    SymbolKey(symbol: "play.fill", label: p == nil ? "Abspielen" : "Fortsetzen", on: true) { play() }
+                    if p != nil { SymbolKey(symbol: "backward.end.fill", label: "Von vorn abspielen") { play(true) } }
+                    SymbolKey(symbol: store.isFavorite(item) ? "star.fill" : "star", label: store.isFavorite(item) ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen") { store.toggleFavorite(item) }
+                    DownloadButton(item: item, title: name, symbol: true)
+                    SymbolKey(symbol: store.isWatched(item) ? "eye.fill" : "eye", label: store.isWatched(item) ? "Gesehen" : "Als gesehen markieren") { store.setWatched(item, !store.isWatched(item)) }
+                }
+                if let p { Text("Weiter bei \(clock(Double(p.pos) / 1000))").font(.system(size: 13)).foregroundStyle(Look.soft) }
+            }
         }
     }
 
@@ -217,10 +226,24 @@ enum Similar {
 struct DownloadButton: View {
     let item: StreamItem
     let title: String
+    var symbol = false
     @ObservedObject private var d = Downloads.shared
     var body: some View {
         let e = d.entry(item)
-        Button(text(e)) { if e == nil { d.add(item, title: title) } }.buttonStyle(GlassButton()).disabled(e != nil)
+        Button { if e == nil { d.add(item, title: title) } } label: {
+            if !symbol { Text(text(e)) }
+            else if let e, e.state == .running { Text("\(Int(e.progress * 100)) %").font(.system(size: 13)).monospacedDigit().frame(maxWidth: .infinity, minHeight: 24) }
+            else { SymbolKey.face(image(e)) }
+        }.buttonStyle(GlassButton()).disabled(e != nil).accessibilityLabel(text(e))
+    }
+    private func image(_ e: DownloadEntry?) -> String {
+        switch e?.state {
+        case nil, .running: "arrow.down.to.line"
+        case .done: "checkmark"
+        case .waiting: "clock"
+        case .paused: "pause"
+        case .failed: "exclamationmark.triangle"
+        }
     }
     private func text(_ e: DownloadEntry?) -> String {
         switch e?.state {

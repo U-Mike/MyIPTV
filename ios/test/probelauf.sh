@@ -7,6 +7,7 @@ which ffmpeg || brew install ffmpeg >/dev/null 2>&1
 ffmpeg -v error -y -f lavfi -i testsrc2=s=1280x720:r=25 -f lavfi -i sine=f=440:r=48000 -t 60 -c:v libx264 -preset ultrafast -b:v 1500k -pix_fmt yuv420p -g 25 -c:a aac -f mpegts probe.ts
 ffmpeg -v error -y -i probe.ts -c copy -movflags +faststart film.mp4
 python3 "$HERE/anbieter.py" 8099 & SRV=$!
+FILME=60000 python3 "$HERE/anbieter.py" 8100 & SRV2=$!
 xcrun simctl list devices available > geraete.txt
 pick() { grep -E "$1" geraete.txt | tail -1 | grep -oE '[0-9A-F-]{36}'; }
 for T in "iphone:iPhone 1[67] Pro \(" "ipad:iPad Pro 1[13]"; do
@@ -31,6 +32,10 @@ for T in "iphone:iPhone 1[67] Pro \(" "ipad:iPad Pro 1[13]"; do
       # Drehversuch auf der Startseite muss im Hochformat bleiben; nach dem Filmende zurück ins Hochformat
       shot home 8 SIMCTL_CHILD_MYIPTV_TURN=1 _gedreht; shot film 9 A=1; sleep 70; xcrun simctl io "$ID" screenshot --type=jpeg "${N}_film_ende.jpg"
     else shot play 9 SIMCTL_CHILD_MYIPTV_HOLD=1; fi
+    # viele Filme, ständig öffnen und schließen: bleibt die Oberfläche stehen? erst neu, dann zum Vergleich der alte Ablauf
+    export SIMCTL_CHILD_MYIPTV_DEMO=http://127.0.0.1:8100
+    if [ "$N" = iphone ]; then shot wechsel 150 A=1; shot wechsel 150 SIMCTL_CHILD_MYIPTV_ALT=1 _alt; fi
+    cp ~/Library/Logs/DiagnosticReports/MyIPTV*.ips . 2>/dev/null
     xcrun simctl shutdown "$ID"; continue
   fi
   # Aufnehmen lassen: Auftrag schicken, nachgebildeter Stick nimmt an, danach steht die Aufnahme in Downloads
@@ -66,6 +71,6 @@ for T in "iphone:iPhone 1[67] Pro \(" "ipad:iPad Pro 1[13]"; do
   kill $L; cp ~/Library/Logs/DiagnosticReports/MyIPTV*.ips . 2>/dev/null
   xcrun simctl shutdown "$ID"
 done
-kill $SRV; rm -f probe.ts film.mp4
+kill $SRV $SRV2; rm -f probe.ts film.mp4
 for f in *.jpg; do sips -Z 1100 "$f" >/dev/null; done
 ls -la

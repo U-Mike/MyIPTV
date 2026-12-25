@@ -79,6 +79,7 @@ final class PlayerModel: ObservableObject {
         try? AVAudioSession.sharedInstance().setActive(true)
         UIApplication.shared.isIdleTimerDisabled = true
         if !isFile { Downloads.shared.hold() }
+        Self.open += 1
         begin()
         ticker = Task { [weak self] in
             while !Task.isCancelled {
@@ -95,26 +96,60 @@ final class PlayerModel: ObservableObject {
         ticker?.cancel(); ticker = nil
         watcher?.cancel(); starter?.cancel()
         generation += 1
-        let old = player
-        player = nil
+        Self.open -= 1
+        let old = take()
         Task {
             await Self.end(old)
             Downloads.shared.release()
+            // Die Tonausgabe erst danach und abseits der Oberfläche abmelden: das kann dauern
+            guard Self.open == 0 else { return }
+            DispatchQueue.global(qos: .utility).async { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
         }
         UIApplication.shared.isIdleTimerDisabled = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
-    /// stop() kann beim Netzwerk hängen – deshalb nie auf dem Hauptthread
-    private static func end(_ p: VLCMediaPlayer?) async {
-        guard let p else { return }
+    /// Hält den alten Player, bis er abseits der Oberfläche freigegeben ist
+    private final class Old: @unchecked Sendable {
+        var player: VLCMediaPlayer?
+        init(_ p: VLCMediaPlayer) { player = p }
+    }
+    private func take() -> Old? {
+        guard let p = player else { return nil }
+        player = nil
         p.drawable = nil
-        nonisolated(unsafe) let old = p
+        return Old(p)
+    }
+
+    /// `stop()` kehrt in VLCKit 3.6 sofort zurück; gewartet wird erst beim Freigeben des Players (dealloc → vlc_join).
+    /// Geschah das auf dem Hauptthread, stand die App still – für immer, wenn VLC gerade die Bildfläche öffnete, denn dafür
+    /// braucht es selbst den Hauptthread. Deshalb: die letzte Referenz immer im Hintergrund loslassen. Vorher zweimal durch
+    /// die Hauptschlange, weil VLCKit dort nach der Zustandsmeldung noch einen Block mit dem Player ablegt.
+    private static func end(_ old: Old?) async {
+        guard let old else { return }
         await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in
-            DispatchQueue.global(qos: .userInitiated).async { old.stop(); k.resume() }
+            let once = Once(k)
+            #if DEBUG
+            if Demo.old { old.player?.stop(); DispatchQueue.main.async { old.player = nil; once.go() }; return }
+            #endif
+            DispatchQueue.global(qos: .userInitiated).async {
+                old.player?.stop()
+                DispatchQueue.main.async { DispatchQueue.main.async { DispatchQueue.global(qos: .userInitiated).async {
+                    autoreleasepool { old.player = nil }
+                    once.go()
+                } } }
+            }
+            // hängt der Anbieter, nicht ewig auf das Ende warten
+            DispatchQueue.global().asyncAfter(deadline: .now() + 4) { once.go() }
         }
         lastClosed = Date()
     }
+    private final class Once: @unchecked Sendable {
+        private let lock = NSLock()
+        private var k: CheckedContinuation<Void, Never>?
+        init(_ c: CheckedContinuation<Void, Never>) { k = c }
+        func go() { lock.lock(); let c = k; k = nil; lock.unlock(); c?.resume() }
+    }
+    private static var open = 0
 
     private func begin() {
         item = queue[index]
@@ -138,8 +173,7 @@ final class PlayerModel: ObservableObject {
     private func connect(at: Double, after delay: Double = 0) {
         generation += 1
         let g = generation
-        let old = player
-        player = nil
+        let old = take()
         loading = true; gotPicture = false; lastPosition = -1; lastPictures = 0; trackCheck = 0
         guard let url = isFile ? URL(string: item.url) : Store.shared.source?.streamURL(item) else {
             problem = "Keine Adresse für diesen Eintrag"; loading = false; return
@@ -232,8 +266,7 @@ final class PlayerModel: ObservableObject {
     private func fail(_ t: String) {
         problem = t; loading = false; notice = nil
         generation += 1
-        let old = player
-        player = nil
+        let old = take()
         Task { await Self.end(old) }
     }
 
@@ -285,8 +318,7 @@ final class PlayerModel: ObservableObject {
         }
         generation += 1
         starter?.cancel()
-        let old = player
-        player = nil
+        let old = take()
         Task { await Self.end(old) }
     }
     func foreground() {

@@ -32,12 +32,32 @@ enum Turn {
         guard UIDevice.current.userInterfaceIdiom == .phone else { return }
         Task {
             // während der Einblendung verwirft iOS die Drehung – deshalb danach; es gilt immer der letzte Stand
-            try? await Task.sleep(for: .seconds(playing ? 0.6 : 0.1))
-            guard let s = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
-            var c = s.keyWindow?.rootViewController
-            while let v = c { v.setNeedsUpdateOfSupportedInterfaceOrientations(); c = v.presentedViewController }
-            s.requestGeometryUpdate(.iOS(interfaceOrientations: allowed)) { NSLog("MyIPTV Drehung: %@", $0.localizedDescription) }
+            try? await Task.sleep(for: .seconds(playing ? 0.6 : 0.02))
+            #if DEBUG
+            if Demo.old { turn(); return }
+            #endif
+            if playing { Still.shared.hold() }
+            turn()
+            if !playing { try? await Task.sleep(for: .seconds(0.38)); if !playing { Still.shared.size = nil } }
         }
+    }
+    private static func turn() {
+        guard let s = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        var c = s.keyWindow?.rootViewController
+        while let v = c { v.setNeedsUpdateOfSupportedInterfaceOrientations(); c = v.presentedViewController }
+        s.requestGeometryUpdate(.iOS(interfaceOrientations: allowed)) { NSLog("MyIPTV Drehung: %@", $0.localizedDescription) }
+    }
+}
+
+/// Solange ein Film quer läuft, behalten die Seiten dahinter ihre Größe aus dem Hochformat – sonst baut iOS lange Listen zweimal neu auf.
+@MainActor
+final class Still: ObservableObject {
+    static let shared = Still()
+    @Published var size: CGSize?
+    func hold() {
+        guard size == nil, let w = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first, w.bounds.height > w.bounds.width else { return }
+        let i = w.safeAreaInsets
+        size = CGSize(width: w.bounds.width - i.left - i.right, height: w.bounds.height - i.top - i.bottom)
     }
 }
 
@@ -51,8 +71,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
 struct RootView: View {
     @ObservedObject private var store = Store.shared
+    @ObservedObject private var still = Still.shared
     var body: some View {
-        landscape.task {
+        landscape.frame(width: still.size?.width, height: still.size?.height).task {
             #if DEBUG
             // Probelauf: Querformat ohne Drehen des Geräts
             let e = ProcessInfo.processInfo.environment
