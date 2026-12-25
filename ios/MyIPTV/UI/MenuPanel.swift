@@ -53,7 +53,7 @@ struct MenuPanel: View {
         .onAppear { free = Self.freeSpace(); if case .color(let k) = page { picked = Theme.pick(k) } }
         .sheet(isPresented: $pin) { PinView(change: true) { tick += 1 } }
         .confirmationDialog("Playlist „\(asking?.name ?? "")“ löschen?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible, presenting: asking) { p in
-            Button("Auf allen Geräten löschen", role: .destructive) { store.delete(p) }
+            Button("Auf diesem Gerät löschen", role: .destructive) { store.delete(p) }
         } message: { _ in Text("Sie wird beim nächsten Abgleich auch auf den anderen MyIPTV-Geräten gelöscht.") }
     }
 
@@ -146,7 +146,7 @@ struct MenuPanel: View {
             }
             if let a = store.active {
                 l.append(Row(id: "e", icon: "ic_m_edit", title: "Profil bearbeiten", desc: a.name, more: true) { open(.login(a)) })
-                l.append(Row(id: "x", icon: "ic_m_delete", title: "Profil löschen", desc: "Auch auf den anderen Geräten", more: true) { asking = a })
+                l.append(Row(id: "x", icon: "ic_m_delete", title: "Profil löschen", desc: "Nur auf diesem Gerät", more: true) { asking = a })
             }
             l.append(Row(id: "n", icon: "ic_m_add", title: "Profil hinzufügen", more: true) { open(.login(nil)) })
             l.append(Row(id: "c", icon: "ic_m_lock", title: "Code", desc: "Schützt den Erwachsenen-Ordner", value: store.pinHash.isEmpty ? "aus" : "an", more: true) { push(.code) })

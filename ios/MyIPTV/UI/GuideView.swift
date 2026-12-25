@@ -415,7 +415,7 @@ private struct GuideBody: View {
                         else {
                             HStack(spacing: 3 * u) {
                                 name(r)
-                                if let h = r.hits { sport(r, h) } else { programme(r, w) }
+                                if let h = r.hits { sport(r, h, w) } else { programme(r, w) }
                             }
                             .frame(height: high)
                             .task(id: r.id) { if r.hits == nil { await m.ensure(r) } }
@@ -489,19 +489,21 @@ private struct GuideBody: View {
         HStack(spacing: 4 * u) {
             if text {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(e.title).sp(wide ? 17 : 14, .medium).lineLimit(1)
-                    Text(full ? e.timeText + (e.isNow ? "  ·  läuft" : "") : e.start.clock).sp(wide ? 14 : 12).monospacedDigit().foregroundStyle(Look.soft).lineLimit(1)
+                    Text(e.title).sp(wide ? 17 : 14, .medium).lineLimit(full ? 2 : 1).multilineTextAlignment(.leading).minimumScaleFactor(full ? 0.85 : 1)
+                    Text(full ? e.timeText + (e.isNow ? "  ·  läuft" : "") + (e.text.isEmpty ? "" : "  ·  " + e.text.replacingOccurrences(of: "\n", with: " ")) : e.start.clock).sp(wide ? 14 : 12).monospacedDigit().foregroundStyle(Look.soft).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
             RecDots(state: d, size: 7)
         }.padding(.horizontal, 8 * u)
     }
-    private func sport(_ r: GuideRow, _ h: [EpgEntry]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+    /// Die Übertragungen teilen sich die ganze Breite; reicht sie nicht, lässt sich die Zeile schieben
+    private func sport(_ r: GuideRow, _ h: [EpgEntry], _ w: CGFloat) -> some View {
+        let n = CGFloat(max(1, h.count)), each = max((wide ? 290 : 220) * u, (w - 3 * u * (n - 1)) / n)
+        return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 3 * u) {
                 ForEach(h) { e in
-                    Button { tap(r, e) } label: { cell(e, true, rec.state(r.ids, e), full: true).frame(width: (wide ? 290 : 220) * u, height: high) }
+                    Button { tap(r, e) } label: { cell(e, true, rec.state(r.ids, e), full: true).frame(width: each, height: high) }
                         .buttonStyle(Cell(fill: e.isNow ? theme.sel.opacity(0.4) : .white.opacity(0.12), on: isOn(r, e))).contextMenu { menu(r, e) }
                 }
             }

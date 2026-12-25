@@ -119,7 +119,7 @@ final class Sync: ObservableObject {
             ["name": $0.name, "type": $0.type.rawValue, "url": $0.url, "user": $0.user, "pass": $0.pass,
              "t": added[$0.hash, default: 1], "e": edited[$0.hash, default: 0]]
         }
-        return ["app": "MyIPTV", "v": 1, "profiles": profiles, "accounts": accounts, "removed": s.times("removed"), "moved": s.moved,
+        return ["app": "MyIPTV", "v": 1, "profiles": profiles, "accounts": accounts, "removed": [String: Any](), "moved": s.moved,
                 "pin": ["h": s.pinHash, "t": s.pinStamp] as [String: Any], "share": ["k": s.shareToken, "t": s.shareStamp] as [String: Any]]
     }
 
@@ -133,6 +133,9 @@ final class Sync: ObservableObject {
             remote[p.hash] = (p, a)
         }
         func local(_ h: String) -> Profile? { s.profiles.first { $0.hash == h } }
+        // hier gelöscht und dort inzwischen unter anderem Server/Benutzer: bleibt hier trotzdem weg
+        let moves = (o.dict("moved") ?? [:]).compactMap { k, v in (v as? [String: Any]).map { (from: k, to: $0.str("to"), t: $0.int("t")) } }
+        for _ in moves { for m in moves where s.times("removed")[m.from] != nil && local(m.to) == nil && !m.to.isEmpty { s.mark("removed", m.to, max(1, m.t)) } }
         // dort Server/Benutzer geändert
         for (from, v) in o.dict("moved") ?? [:] {
             guard let m = v as? [String: Any] else { continue }
@@ -146,16 +149,12 @@ final class Sync: ObservableObject {
             guard let l = local(h), e > s.times("edited")[h] ?? 0 else { continue }
             if l == r.p { s.mark("edited", h, e) } else { s.save(r.p, replacing: l, at: e, notify: false) }
         }
-        // dort gelöscht – die gerade benutzte bleibt
-        for (h, v) in o.dict("removed") ?? [:] {
-            let t = (v as? NSNumber)?.int64Value ?? 0
-            if let l = local(h), h != s.activeHash, s.times("added")[h] ?? 0 <= t { s.delete(l, at: t, notify: false) }
-            s.mark("removed", h, t)
-        }
+        // Löschen gilt nur auf dem Gerät selbst (Nutzerwunsch 25.12.2026): „removed“ anderer Geräte zählt nicht,
+        // und was hier gelöscht wurde, kommt durch den Abgleich nie zurück – nur durch Eintippen.
         var new = false
         for (h, r) in remote where local(h) == nil {
             let t = max(1, r.o.int("t"))
-            if s.times("removed")[h] ?? 0 >= t { continue }
+            if s.times("removed")[h] != nil { continue }
             s.save(r.p, replacing: nil, at: t, notify: false)
             new = true
         }

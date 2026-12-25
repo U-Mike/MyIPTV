@@ -64,7 +64,7 @@ Tippen = Zurück zur Startseite
 
 # Einstellungen | settings
 ## Profil und Sicherheit
-Profile = Playliste wechseln, bearbeiten, hinzufügen oder löschen. Änderungen gehen an die anderen Geräte im Heimnetz
+Profile = Playliste wechseln, bearbeiten, hinzufügen oder löschen. Neue und bearbeitete Playlisten gehen an die anderen Geräte im Heimnetz. Löschen gilt nur auf diesem Gerät, die Playlist kommt hier auch nicht von selbst zurück; dafür neu eintippen
 Code = Zahlencode für den Erwachsenen-Ordner
 Jetzt abgleichen = Sofort mit den Geräten im WLAN abgleichen, sonst geschieht es von selbst
 ## Wiedergabe

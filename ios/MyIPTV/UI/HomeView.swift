@@ -277,6 +277,17 @@ enum Demo {
         }
         #if DEBUG
         if page == "wechsel" { await Hang.run() }
+        // Playlisten kommen vom nachgebildeten Gerät; dessen „gelöscht“ zählt nicht, eigenes Löschen bleibt
+        if page == "loeschen" {
+            let s = Store.shared
+            func log(_ t: String) { NSLog("MyIPTV Löschen: %@ – %@", t, s.profiles.map(\.name).sorted().joined(separator: ", ")) }
+            try? await Task.sleep(for: .seconds(4)); log("empfangen")
+            Sync.shared.syncNow(); try? await Task.sleep(for: .seconds(4)); log("anderes Gerät hat Zwei gelöscht")
+            if let p = s.profiles.first(where: { $0.name == "Zwei" }) { s.delete(p) }
+            log("hier Zwei gelöscht")
+            for _ in 0..<2 { Sync.shared.syncNow(); try? await Task.sleep(for: .seconds(4)) }
+            log("nach weiterem Abgleich")
+        }
         #endif
         if page == "film" { Launcher.shared.play([film], 0) }
         if page == "folgen" { Launcher.shared.play([film, film, film], 1) }

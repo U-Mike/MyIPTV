@@ -23,7 +23,7 @@ for T in "iphone:iPhone 1[67] Pro \(" "ipad:iPad Pro 1[13]"; do
   export SIMCTL_CHILD_MYIPTV_DEMO=http://127.0.0.1:8099
   # „oberfläche“ im Commit-Text: nur die Seiten ansehen
   if git -C "$HERE" log -1 --format=%b | grep -q oberfläche; then
-    SEITEN="home live movies"; [ "$N" = iphone ] && SEITEN="home live kategorien senderinfo movies filmkat series show detail guide guideliste guidealle guide2 sendung settings downloads favorites weather help"
+    SEITEN="home live movies guide"; [ "$N" = iphone ] && SEITEN="home live kategorien senderinfo movies filmkat series show detail guide guideliste guidealle guide2 sendung settings downloads favorites weather help"
     shot home 14 A=1; for P in $SEITEN; do shot $P 8 A=1; done
     if [ "$N" = iphone ]; then
       export SIMCTL_CHILD_MYIPTV_HOLD=1
@@ -34,7 +34,12 @@ for T in "iphone:iPhone 1[67] Pro \(" "ipad:iPad Pro 1[13]"; do
     else shot play 9 SIMCTL_CHILD_MYIPTV_HOLD=1; fi
     # viele Filme, ständig öffnen und schließen: bleibt die Oberfläche stehen? erst neu, dann zum Vergleich der alte Ablauf
     export SIMCTL_CHILD_MYIPTV_DEMO=http://127.0.0.1:8100
-    if [ "$N" = iphone ]; then shot wechsel 150 A=1; shot wechsel 150 SIMCTL_CHILD_MYIPTV_ALT=1 _alt; fi
+    shot wechsel 150 A=1
+    # Profile löschen: gilt nur hier und kommt durch den Abgleich nicht zurück
+    unset SIMCTL_CHILD_MYIPTV_DEMO
+    python3 "$HERE/geraet.py" & DEV=$!; dns-sd -R MyIPTV-probe _myiptv._tcp local 8098 >/dev/null & REG=$!
+    shot loeschen 40 A=1
+    kill $DEV $REG
     cp ~/Library/Logs/DiagnosticReports/MyIPTV*.ips . 2>/dev/null
     xcrun simctl shutdown "$ID"; continue
   fi

@@ -119,28 +119,30 @@ final class Store: ObservableObject {
                 }
                 mark("added", p.hash, t)
                 markMoved(old.hash, to: p.hash, t)
+                mark("removed", old.hash, t)
+                unmark("removed", p.hash)
                 if wasActive { activeHash = p.hash }
                 writeLogs()
             }
         } else if !profiles.contains(where: { $0.hash == p.hash }) {
             profiles.append(p)
             mark("added", p.hash, t)
-            var r = times("removed"); r[p.hash] = nil; d.set(r, forKey: "acct_removed")
+            unmark("removed", p.hash)
         }
         if active == nil { activeHash = p.hash }
         write()
         if notify { onChange?(true) }
     }
 
-    func delete(_ p: Profile, at t: Int64 = nowMs(), notify: Bool = true) {
+    /// nur auf diesem Gerät; „removed“ verhindert, dass der Abgleich die Playlist wieder bringt
+    func delete(_ p: Profile) {
         profiles.removeAll { $0.hash == p.hash }
         logs[p.hash] = nil
         watched[p.hash] = nil
-        mark("removed", p.hash, t)
-        var a = times("added"); a[p.hash] = nil; d.set(a, forKey: "acct_added")
+        mark("removed", p.hash, nowMs())
+        unmark("added", p.hash)
         writeLogs()
         write()
-        if notify { onChange?(true) }
     }
 
     /// Zeitpunkte „added“, „removed“, „edited“ je Playlist-Hash
@@ -153,6 +155,7 @@ final class Store: ObservableObject {
         m[hash] = t
         d.set(m, forKey: "acct_" + which)
     }
+    private func unmark(_ which: String, _ hash: String) { var m = times(which); m[hash] = nil; d.set(m, forKey: "acct_" + which) }
     var moved: [String: [String: Any]] { (d.dictionary(forKey: "acct_moved") as? [String: [String: Any]]) ?? [:] }
     func markMoved(_ from: String, to: String, _ t: Int64) {
         var m = moved
