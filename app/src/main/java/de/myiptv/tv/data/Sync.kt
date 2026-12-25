@@ -225,7 +225,7 @@ object Sync {
             profiles.put(p.hash, lists)
         }
         return JSONObject().put("app", "MyIPTV").put("v", 1).put("profiles", profiles)
-            .put("accounts", accounts()).put("removed", Store.accountTimes(app, Store.ACCT_REMOVED))
+            .put("accounts", accounts()).put("removed", JSONObject())
             .put("moved", Store.accountTimes(app, Store.ACCT_MOVED))
             // Code für den Erwachsenen-Ordner (nur als Prüfsumme), der zuletzt gesetzte gilt
             .put("pin", JSONObject().put("h", Store.pinHash(app) ?: "").put("t", Store.pinStamp(app)))
@@ -258,7 +258,11 @@ object Sync {
         return out
     }
 
-    /** Playlisten eines anderen Geräts übernehmen bzw. dort gelöschte hier löschen; true = neue hinzugekommen */
+    /**
+     * Playlisten eines anderen Geräts übernehmen; true = neue hinzugekommen. Löschen gilt nur auf dem Gerät selbst
+     * (Nutzerwunsch 25.12.2026): „removed“ anderer Geräte zählt nicht, und was hier gelöscht wurde
+     * ([Store.ACCT_REMOVED]), kommt durch den Abgleich nie zurück – nur durch Eintippen.
+     */
     private fun mergeAccounts(remote: JSONObject): Boolean {
         val accts = remote.optJSONArray("accounts")
         val remoteProfiles = HashMap<String, Pair<Profile, JSONObject>>()
@@ -271,6 +275,17 @@ object Sync {
         // dort Server/Benutzer geändert: hier dasselbe Profil umziehen (Favoriten usw. bleiben, auch wenn aktiv)
         var changedHere = false
         remote.optJSONObject("moved")?.let { moved ->
+            // hier gelöscht und dort inzwischen unter anderem Server/Benutzer: bleibt hier trotzdem weg (auch über mehrere Umzüge)
+            val here = Store.profiles(app).mapTo(HashSet()) { it.hash }
+            repeat(moved.length()) {
+                val gone = Store.accountTimes(app, Store.ACCT_REMOVED)
+                for (from in moved.keys()) {
+                    val to = moved.optJSONObject(from)?.optString("to").orEmpty()
+                    if (gone.has(from) && to.isNotEmpty() && to !in here && !gone.has(to)) {
+                        Store.markAccount(app, Store.ACCT_REMOVED, to, maxOf(1L, moved.optJSONObject(from)!!.optLong("t")))
+                    }
+                }
+            }
             for (from in moved.keys()) {
                 val m = moved.optJSONObject(from) ?: continue
                 val to = m.optString("to")
@@ -297,19 +312,6 @@ object Sync {
             changedHere = true
         }
         if (changedHere) handler.post { onActiveChanged?.invoke() }
-        // gelöschte: hier auch löschen, wenn sie hier nicht erst danach (wieder) angelegt wurden; die gerade
-        // benutzte Playlist bleibt (sonst stünde das Gerät plötzlich ohne da)
-        remote.optJSONObject("removed")?.let { removed ->
-            val added = Store.accountTimes(app, Store.ACCT_ADDED)
-            val active = Store.activeProfile(app)?.hash
-            for (hash in removed.keys()) {
-                val t = removed.optLong(hash)
-                Store.markAccount(app, Store.ACCT_REMOVED, hash, t)
-                val p = Store.profiles(app).firstOrNull { it.hash == hash } ?: continue
-                if (hash == active || added.optLong(hash) > t) continue
-                Store.deleteProfile(app, p, t)
-            }
-        }
         if (accts == null) return false
         val removedHere = Store.accountTimes(app, Store.ACCT_REMOVED)
         val have = Store.profiles(app).mapTo(HashSet()) { it.key }
@@ -320,8 +322,8 @@ object Sync {
             val p = Profile(o.optString("name"), type, o.optString("url"), o.optString("user"), o.optString("pass"))
             if (p.url.isBlank() || p.key in have) continue
             val t = o.optLong("t", 1L)
-            // hier gelöscht, nachdem es dort angelegt wurde – nicht wieder einschleppen
-            if (removedHere.optLong(p.hash) >= t) continue
+            // hier gelöscht – nicht wieder einschleppen
+            if (removedHere.has(p.hash)) continue
             Store.addSyncedProfile(app, p, t)
             have += p.key
             newOnes = true

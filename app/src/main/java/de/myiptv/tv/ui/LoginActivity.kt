@@ -331,7 +331,7 @@ class LoginActivity : AppActivity() {
             b.setOnLongClickListener {
                 AlertDialog.Builder(this)
                     .setTitle(p.name)
-                    .setMessage("Profil samt Favoriten, ausgeblendeten Kategorien und gemerkten Positionen löschen?")
+                    .setMessage("Profil samt Favoriten, ausgeblendeten Kategorien und gemerkten Positionen löschen? Das gilt nur auf diesem Gerät. Es kommt hier auch nicht von selbst zurück, sondern nur, wenn du es neu eingibst.")
                     .setPositiveButton("Löschen") { _, _ ->
                         Session.create(this, p).clearCache() // auch die zwischengespeicherte Playlist
                         Store.deleteProfile(this, p)
