@@ -1,6 +1,6 @@
 # Erste Schritte | home
 Die Kacheln der Startseite führen zu Live-TV, Filmen, Serien, Favoriten und Downloads. Das Zahnrad unten öffnet die Einstellungen, die Pfeile daneben laden die Playliste neu. Das geschieht auch von selbst, wenn sie älter als 6 Stunden ist.
-Die kleine Kachel mit der Temperatur öffnet das Wetter für Dresden mit Regenradar. YouTube, Prime Video und Musik öffnen die jeweilige App.
+Die kleine Kachel mit der Temperatur öffnet das Wetter mit Regenradar. Der Ort lässt sich unter Einstellungen → Darstellung wählen. YouTube, Prime Video und Musik öffnen die jeweilige App.
 Auf dem iPhone bleibt die App im Hochformat. Beim Abspielen wechselt sie von selbst ins Querformat und danach zurück. Das iPad dreht wie gewohnt mit; im Querformat ist die App aufgebaut wie auf dem Fire TV Stick 4K.
 ## Überall gleich
 Tippen = Auswählen
@@ -53,7 +53,7 @@ Unter Downloads → TV-Sendungen auf die Aufnahme tippen. Wurde aus einer Aufnah
 Fertige Aufnahmen liegen auf dem NAS und laufen zurzeit nur auf den Fernsehgeräten.
 
 # Startseite und Himmel | moon
-Der Himmel zeigt den echten Stand von Sonne, Mond, Sternen und Planeten über Dresden, dazu das aktuelle Wetter. Blickrichtung ist Norden.
+Der Himmel zeigt den echten Stand von Sonne, Mond, Sternen und Planeten über Dresden, dazu das aktuelle Wetter am eingestellten Ort. Blickrichtung ist Norden.
 Am linken Bildrand ist Westen, am rechten Osten. Zu sehen sind alle Sternbilder, die gerade in diesem Teil des Himmels stehen.
 ## Ruheansicht
 Nach oben wischen = Auf der Startseite: Ruheansicht sofort starten
@@ -74,6 +74,7 @@ Vorrat bei Live-TV = So viele Sekunden hält der Player bereit, um kurze Aussetz
 ## Darstellung
 Farben = Farbe der Auswahl, Hintergrund und Rahmen. In die Skala tippen, dann „Übernehmen“. „Standard“ stellt die Vorgabe wieder her
 Kacheln = YouTube, Prime Video, Wetter und Musik ein- und ausblenden, Musikdienst wählen
+Ort für das Wetter = Gilt für die Wetterkachel, die Wetterseite mit Radar und das Wetter am Himmel der Startseite, nur auf diesem Gerät. Namen eintippen und den Treffer wählen, Vorgabe ist Dresden. Bild, Sonne, Mond und Sterne bleiben die von Dresden
 Jahreszeit = Das Bild von Dresden nach Datum und Schnee oder fest gewählt
 Ruheansicht = Nach welcher Zeit ohne Berührung sie beginnt
 

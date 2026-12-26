@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Wetter von Open-Meteo, nur für den festen Ort Dresden (wie `data/Weather.kt`)
+/// Wetter von Open-Meteo für den eingestellten Ort (`Place`, wie `data/Weather.kt`)
 struct Weather: Equatable, Sendable {
     var code = 0, cloudCover = 25
     var temperature = 0.0, precipitation = 0.0
@@ -97,7 +97,7 @@ final class WeatherService: ObservableObject {
     @Published private(set) var now: Weather?
     private var at = Date.distantPast
     private var loading = false
-    private let url = "https://api.open-meteo.com/v1/forecast?latitude=51.05&longitude=13.74&current=temperature_2m,weather_code,cloud_cover,precipitation,is_day,snow_depth,wind_speed_10m,wind_direction_10m&timezone=Europe%2FBerlin"
+    private let url = "https://api.open-meteo.com/v1/forecast?current=temperature_2m,weather_code,cloud_cover,precipitation,is_day,snow_depth,wind_speed_10m,wind_direction_10m&"
     private let snow = "https://api.open-meteo.com/v1/forecast?latitude=51.035&longitude=13.905&current=snow_depth&timezone=Europe%2FBerlin"
 
     init() {
@@ -118,16 +118,31 @@ final class WeatherService: ObservableObject {
             guard let d = try? await Http.data(u, timeout: 20) else { return nil }
             return (try? JSONSerialization.jsonObject(with: d) as? [String: Any])?.dict("current")
         }
-        guard let c = await current(url) else { return }
+        let place = Place.current
+        guard let c = await current(url + place.query) else { return }
         var w = Self.parse(c)
         w.citySnowCm = c.dbl("snow_depth") * 100
-        w.snowDepthCm = await current(snow).map { $0.dbl("snow_depth") * 100 } ?? now?.snowDepthCm ?? 0
+        if place == .dresden { w.snowDepthCm = await current(snow).map { $0.dbl("snow_depth") * 100 } ?? now?.snowDepthCm ?? 0 }
+        // inzwischen anderer Ort eingestellt: diese Antwort gehört noch zum alten
+        guard place == .current else { return }
         now = w; at = Date()
     }
 
+    /// Ort wechseln: der Stand des alten Orts gilt nicht mehr
+    func move(to p: Place) {
+        guard p != .current else { return }
+        Place.set(p)
+        if at < Date() { now = nil; at = .distantPast }
+        Task {
+            // läuft gerade noch eine Abfrage für den alten Ort, erst deren Ende abwarten
+            while loading { try? await Task.sleep(for: .milliseconds(200)) }
+            await refresh()
+        }
+    }
+
     /// frischer Stand der Wetterseite
-    func take(_ c: [String: Any]) {
-        guard c["weather_code"] != nil, at < Date() else { return }
+    func take(_ c: [String: Any], _ place: Place) {
+        guard place == .current, c["weather_code"] != nil, at < Date() else { return }
         var w = Self.parse(c)
         w.citySnowCm = now?.citySnowCm ?? 0; w.snowDepthCm = now?.snowDepthCm ?? 0
         if now != nil { at = Date() }

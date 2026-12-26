@@ -23,7 +23,7 @@ for T in "iphone:iPhone 1[67] Pro \(" "ipad:iPad Pro 1[13]"; do
   export SIMCTL_CHILD_MYIPTV_DEMO=http://127.0.0.1:8099
   # „oberfläche“ im Commit-Text: nur die Seiten ansehen
   if git -C "$HERE" log -1 --format=%b | grep -q oberfläche; then
-    SEITEN="home live movies guide"; [ "$N" = iphone ] && SEITEN="home live kategorien senderinfo movies filmkat series show detail guide guideliste guidealle guide2 sendung settings downloads favorites weather help"
+    SEITEN="home live movies guide look ort wetterort"; [ "$N" = iphone ] && SEITEN="home live kategorien senderinfo movies filmkat series show detail guide guideliste guidealle guide2 sendung settings downloads favorites weather help look ort wetterort"
     shot home 14 A=1; for P in $SEITEN; do shot $P 8 A=1; done
     if [ "$N" = iphone ]; then
       export SIMCTL_CHILD_MYIPTV_HOLD=1

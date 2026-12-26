@@ -249,7 +249,7 @@ enum Demo {
         case "movies", "filmkat": [.browse(.movie)]
         case "series": [.browse(.series)]
         case "guide", "guide2", "guidealle", "guideliste", "order", "sendung": [.guide]
-        case "weather": [.weather]
+        case "weather", "wetterort": [.weather]
         case "help": [.help]
         case "favorites": [.favorites]
         case "downloads", "aufnahmen": [.downloads]
@@ -259,7 +259,7 @@ enum Demo {
         default: []
         }
     }
-    static var menu: MenuPage? { page == "settings" ? .root : page == "look" ? .look : page == "color" ? .color(.selection) : nil }
+    static var menu: MenuPage? { page == "settings" ? .root : page == "look" ? .look : page == "ort" ? .place : page == "color" ? .color(.selection) : nil }
     static func start() async {
         if page == "play", let l = try? await Store.shared.source?.items(.live, categoryAll) { Launcher.shared.play(l, 0) }
         if page == "order", let s = Store.shared.source, let i = try? await s.items(.live, "1").first {
@@ -384,7 +384,7 @@ private struct WeatherTile: View {
                 else { Text("–°").sp(17, .medium) }
             }
             .frame(width: side ?? 61 * u, height: high ?? 61 * u).tile(on: on, r: 14, shine: 30)
-        }.buttonStyle(PressTile(on: on)).accessibilityLabel("Wetter in Dresden" + (weather.map { ", \(Int($0.temperature.rounded())) Grad" } ?? ""))
+        }.buttonStyle(PressTile(on: on)).accessibilityLabel("Wetter in \(Place.current.name)" + (weather.map { ", \(Int($0.temperature.rounded())) Grad" } ?? ""))
     }
 }
 /// die gewählte Kachel ist wie im Fokus der Fernbedienung etwas größer

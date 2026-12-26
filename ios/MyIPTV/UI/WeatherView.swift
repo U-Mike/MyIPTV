@@ -9,8 +9,9 @@ private final class WeatherModel: ObservableObject {
     @Published var stand = ""
     @Published var problem: String?
     @Published var frames: [(time: Date, image: CGImage)] = []
-    private let url = "https://api.open-meteo.com/v1/forecast?latitude=51.05&longitude=13.74&timezone=Europe%2FBerlin&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,cloud_cover,precipitation&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,is_day&forecast_hours=24&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,sunrise,sunset,uv_index_max,wind_speed_10m_max&forecast_days=7"
-    private let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("weather_forecast.json")
+    private let url = "https://api.open-meteo.com/v1/forecast?current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,cloud_cover,precipitation&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,is_day&forecast_hours=24&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,sunrise,sunset,uv_index_max,wind_speed_10m_max&forecast_days=7&"
+    let place = Place.current
+    private var cache: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(place.file) }
 
     func run() async {
         if let d = try? Data(contentsOf: cache), let t = (try? cache.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate, Date().timeIntervalSince(t) < 12 * 3600, let o = Self.object(d) { data = o; stand = t.clock }
@@ -19,35 +20,37 @@ private final class WeatherModel: ObservableObject {
             for wait in [0.0, 2, 5] {
                 if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
                 do {
-                    let d = try await Http.data(url, timeout: 20)
+                    let d = try await Http.data(url + place.query, timeout: 20)
                     guard let o = Self.object(d) else { throw AppError("Unerwartete Antwort") }
                     try? d.write(to: cache)
                     data = o; stand = Date().clock; problem = nil; ok = true
-                    if let c = o.dict("current") { WeatherService.shared.take(c) }
+                    if let c = o.dict("current") { WeatherService.shared.take(c, place) }
                     break
                 } catch { if Task.isCancelled { return }; problem = error.plain }
             }
-            if ok, let f = try? await Radar.load(), !f.isEmpty { frames = f }
+            if ok, let f = try? await Radar.load(place), !f.isEmpty { frames = f }
             try? await Task.sleep(for: .seconds(ok ? 600 : 30))
         }
     }
     private static func object(_ d: Data) -> [String: Any]? { (try? JSONSerialization.jsonObject(with: d) as? [String: Any]).flatMap { $0["daily"] == nil ? nil : $0 } }
 }
 
-/// Regenradar (RainViewer, Zoomstufe 7) über der dunklen Karte von Esri (Zoomstufe 8), Dresden in der Mitte
+/// Regenradar (RainViewer, Zoomstufe 7) über der dunklen Karte von Esri (Zoomstufe 8), der Ort in der Mitte
 private enum Radar {
     static let w = 768, h = 512
     private static let esri = "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas"
-    static func load() async throws -> [(time: Date, image: CGImage)] {
+    static func load(_ place: Place) async throws -> [(time: Date, image: CGImage)] {
         guard let o = try JSONSerialization.jsonObject(with: try await Http.data("https://api.rainviewer.com/public/weather-maps.json", timeout: 20)) as? [String: Any] else { return [] }
         let host = o.str("host"), past = (o.dict("radar")?.list("past") ?? []).suffix(7)
-        let n = 256.0 * 256, lat = 51.05 * Double.pi / 180
-        let ox = (13.74 + 180) / 360 * n - Double(w) / 2, oy = (1 - log(tan(lat) + 1 / cos(lat)) / .pi) / 2 * n - Double(h) / 2
+        let n = 256.0 * 256, lat = place.lat * Double.pi / 180
+        let ox = (place.lon + 180) / 360 * n - Double(w) / 2, oy = (1 - log(tan(lat) + 1 / cos(lat)) / .pi) / 2 * n - Double(h) / 2
         func tiles(_ size: Double, _ url: @escaping @Sendable (Int, Int) -> String) async -> [(CGRect, CGImage)] {
             await withTaskGroup(of: (CGRect, CGImage)?.self) { g in
-                for x in Int(ox / size)...Int((ox + Double(w) - 1) / size) { for y in Int(oy / size)...Int((oy + Double(h) - 1) / size) {
+                // Spalten über die Datumsgrenze hinweg weiterzählen
+                let all = Int(n / size)
+                for x in Int((ox / size).rounded(.down))...Int(((ox + Double(w) - 1) / size).rounded(.down)) { for y in Int((oy / size).rounded(.down))...Int(((oy + Double(h) - 1) / size).rounded(.down)) {
                     g.addTask {
-                        guard let d = try? await Http.data(url(x, y), timeout: 20), let s = CGImageSourceCreateWithData(d as CFData, nil), let i = CGImageSourceCreateImageAtIndex(s, 0, nil) else { return nil }
+                        guard let d = try? await Http.data(url(((x % all) + all) % all, y), timeout: 20), let s = CGImageSourceCreateWithData(d as CFData, nil), let i = CGImageSourceCreateImageAtIndex(s, 0, nil) else { return nil }
                         return (CGRect(x: Double(x) * size - ox, y: Double(h) - (Double(y) * size - oy) - size, width: size, height: size), i)
                     }
                 } }
@@ -86,7 +89,7 @@ private struct WeatherBody: View {
 
     var body: some View {
         VStack(spacing: 6 * u) {
-            PageHead(title: "Wetter in Dresden") { Text(m.stand.isEmpty ? "" : "Stand \(m.stand)" + (m.problem == nil ? "" : " · keine Verbindung")).sp(wide ? 16 : 12.5).foregroundStyle(Look.dim) }
+            PageHead(title: "Wetter in \(m.place.name)") { Text(m.stand.isEmpty ? "" : "Stand \(m.stand)" + (m.problem == nil ? "" : " · keine Verbindung")).sp(wide ? 16 : 12.5).foregroundStyle(Look.dim) }
             if let o = m.data, let c = o.dict("current"), let d = o.dict("daily") {
                 if wide {
                     GeometryReader { g in
@@ -210,7 +213,7 @@ private struct RadarView: View {
                 if !Task.isCancelled { n = (n + 1) % frames.count }
             }
         }
-        .accessibilityElement().accessibilityLabel("Regenradar um Dresden")
+        .accessibilityElement().accessibilityLabel("Regenradar")
     }
 }
 

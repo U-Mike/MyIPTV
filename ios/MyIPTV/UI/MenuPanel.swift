@@ -1,6 +1,6 @@
 import SwiftUI
 
-indirect enum MenuPage: Hashable { case root, profile, code, play, reserve, audio, record, look, color(Theme.Kind), tiles, music, season, idle, system }
+indirect enum MenuPage: Hashable { case root, profile, code, play, reserve, audio, record, look, color(Theme.Kind), tiles, music, season, idle, place, system }
 
 private struct Row: Identifiable {
     let id: String
@@ -39,6 +39,7 @@ struct MenuPanel: View {
                 VStack(alignment: .leading, spacing: 0) {
                     head(u)
                     if case .color(let k) = page { ColorChoice(kind: k, index: $picked) { theme.set(k, $0); back() }.environment(\.u, u) }
+                    else if page == .place { PlaceChoice { WeatherService.shared.move(to: $0); back() }.environment(\.u, u) }
                     else { ScrollView { VStack(spacing: 0) { ForEach(rows) { r in line(r, u) } }.padding(.horizontal, 8 * u).padding(.bottom, 10 * u) }.scrollBounceBehavior(.basedOnSize).fixedSize(horizontal: false, vertical: false) }
                 }
                 .frame(width: min(608 * u, g.size.width - 24)).frame(maxHeight: min(g.size.height - 16, contentHeight(u)))
@@ -54,11 +55,12 @@ struct MenuPanel: View {
         .sheet(isPresented: $pin) { PinView(change: true) { tick += 1 } }
         .confirmationDialog("Playlist „\(asking?.name ?? "")“ löschen?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible, presenting: asking) { p in
             Button("Auf diesem Gerät löschen", role: .destructive) { store.delete(p) }
-        } message: { _ in Text("Sie wird beim nächsten Abgleich auch auf den anderen MyIPTV-Geräten gelöscht.") }
+        } message: { _ in Text("Gilt nur auf diesem Gerät. Sie kommt hier nicht von selbst zurück, nur wenn du sie neu eintippst.") }
     }
 
     private func contentHeight(_ u: CGFloat) -> CGFloat {
         if case .color = page { return 350 * u }
+        if page == .place { return 460 * u }
         return (page == .root ? 62 : 80) * u + rows.reduce(0) { $0 + max(46, $1.desc.isEmpty ? 46 : 52) * u } + 14 * u
     }
 
@@ -112,6 +114,7 @@ struct MenuPanel: View {
         case .music: "Musikdienst"
         case .season: "Jahreszeit"
         case .idle: "Ruheansicht"
+        case .place: "Ort für das Wetter"
         case .system: "System"
         }
     }
@@ -187,6 +190,7 @@ struct MenuPanel: View {
             l.append(Row(id: "h", icon: "ic_m_color", title: "Hintergrundfarbe", desc: "Seiten, Menüs und Infofelder", value: colorName(.background), more: true) { push(.color(.background)) })
             l.append(Row(id: "r", icon: "ic_m_frame", title: "Rahmenfarbe", desc: "Linien um Kacheln, Fenster und Felder", value: colorName(.frame), more: true) { push(.color(.frame)) })
             l.append(Row(id: "k", icon: "ic_m_tiles", title: "Kacheln", desc: "YouTube, Prime Video, Wetter, Musik", more: true) { push(.tiles) })
+            l.append(Row(id: "o", icon: "ic_m_weather", title: "Ort für das Wetter", desc: "Kachel, Wetterseite, Radar und Himmel", value: Place.current.name, more: true) { push(.place) })
             l.append(Row(id: "j", icon: "ic_m_season", title: "Jahreszeit", desc: "Bild von Dresden auf der Startseite", value: SkyView.seasons.first { $0.0 == season }?.1 ?? "", more: true) { push(.season) })
             l.append(Row(id: "i", icon: "ic_m_moon", title: "Ruheansicht", desc: "Nur Himmel, Uhr und Temperatur", value: delay <= 0 ? "aus" : "nach " + idleText(delay), more: true) { push(.idle) })
             return l
@@ -218,8 +222,55 @@ struct MenuPanel: View {
             l.append(Row(id: "v", icon: "ic_m_info", title: "Version", desc: "Wiedergabe mit VLCKit von VideoLAN (LGPL 2.1), Sternbilder d3-celestial (BSD-3), Mondaufnahme NASA/GSFC/Arizona State University", value: version, info: true))
             l.append(Row(id: "i", icon: "ic_m_settings", title: "iOS-Einstellungen", desc: "Zugriff auf das lokale Netzwerk", more: true) { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } })
             return l
-        case .color: return []
+        case .color, .place: return []
         }
+    }
+}
+
+/// Ort für das Wetter: suchen und antippen; ohne Eingabe stehen die Vorgabe und der eingestellte Ort da
+private struct PlaceChoice: View {
+    let done: (Place) -> Void
+    @State private var text = Demo.page == "ort" ? "Neustadt" : ""
+    @State private var hits: [Place] = []
+    @State private var note = ""
+    @Environment(\.u) private var u
+    private let now = Place.current
+    private var typed: String { text.trimmingCharacters(in: .whitespaces) }
+    private var shown: [Place] { typed.count < 2 ? (now == .dresden ? [.dresden] : [now, .dresden]) : hits }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8 * u) {
+            SearchField(text: $text, prompt: "Ort suchen …").padding(.horizontal, 16 * u)
+            if !note.isEmpty { Text(note).sp(13).foregroundStyle(Look.soft).padding(.horizontal, 24 * u) }
+            ScrollView { VStack(spacing: 0) { ForEach(shown, id: \.self, content: line) }.padding(.horizontal, 8 * u) }
+                .scrollBounceBehavior(.basedOnSize).scrollDismissesKeyboard(.interactively)
+        }
+        .padding(.bottom, 10 * u).frame(maxHeight: .infinity, alignment: .top)
+        .task(id: typed) {
+            guard typed.count >= 2 else { hits = []; note = ""; return }
+            // erst suchen, wenn kurz nichts getippt wurde
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            if hits.isEmpty { note = "Suche …" }
+            let l = try? await Place.search(typed)
+            guard !Task.isCancelled else { return }
+            hits = l ?? []
+            note = l == nil ? "Ortssuche gerade nicht erreichbar" : hits.isEmpty ? "Kein Ort gefunden" : ""
+        }
+    }
+
+    private func line(_ p: Place) -> some View {
+        Button { done(p) } label: {
+            HStack(spacing: 8 * u) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(p.name).sp(16)
+                    Text(p == .dresden ? "Vorgabe" : p.region).sp(12).foregroundStyle(Color(hex: 0xB4BFD0))
+                }.lineLimit(2).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                if p == now { Icon("ic_m_check", 20) }
+            }
+            .padding(.horizontal, 16 * u).padding(.vertical, 7 * u).frame(minHeight: max(44, 46 * u))
+        }.buttonStyle(ItemStyle())
     }
 }
 
