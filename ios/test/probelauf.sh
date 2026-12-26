@@ -30,6 +30,10 @@ for T in "iphone:iPhone 1[67] Pro \(" "ipad:iPad Pro 1[13]"; do
     for O in -36.85,174.76 51.05,13.74; do shot ruhe 9 "SIMCTL_CHILD_MYIPTV_ORT=$O" "_$O"; done
     export SIMCTL_CHILD_MYIPTV_ORT=51.05483,14.38745
     for H in 12 18.6 23; do shot home 9 SIMCTL_CHILD_MYIPTV_HOUR=$H _wehrsdorf_$H; done
+    for J in spring summer winter; do
+      xcrun simctl spawn "$ID" defaults write de.myiptv.ios season $J; shot home 9 SIMCTL_CHILD_MYIPTV_HOUR=12 _wehrsdorf_$J
+    done
+    shot home 9 SIMCTL_CHILD_MYIPTV_HOUR=23 _wehrsdorf_winternacht; xcrun simctl spawn "$ID" defaults delete de.myiptv.ios season
     shot ruhe 9 "SIMCTL_CHILD_MYIPTV_LAND=1 SIMCTL_CHILD_MYIPTV_HOUR=12" _wehrsdorf_quer; unset SIMCTL_CHILD_MYIPTV_ORT
     unset SIMCTL_CHILD_MYIPTV_WX
     if [ "$N" = iphone ]; then

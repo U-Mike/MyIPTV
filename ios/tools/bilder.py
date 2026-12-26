@@ -39,6 +39,8 @@ def layers(name):
     sky = np.isin(lab, list(top))
     first = np.where((~sky[:limit]).any(0), (~sky[:limit]).argmax(0), limit)
     row = np.sort(first)[w // 2]
+    # neue Orte: Lücken in Baumkronen reichen etwas unter die Horizontlinie
+    if scene: row += 14
     for i, sl in enumerate(nd.find_objects(lab), 1):
         if i in top or sl is None: continue
         m = lab[sl] == i
@@ -67,6 +69,9 @@ def layers(name):
         a = min(1, l[y, x] / max(1, ll))
         alpha[y, x] = int(a * 255)
         if a < .98 or l[y, x] > ll + 12: fixed[y, x] = land
+    if fein:  # die äußersten drei Spalten haben keine Kantenrechnung: wie die vierte
+        for a, b in ((slice(0, 3), 3), (slice(w - 3, w), w - 4)):
+            fixed[:limit, a] = fixed[:limit, b][:, None]; alpha[:limit, a] = alpha[:limit, b][:, None]
     land = np.dstack([fixed, alpha.astype(np.uint8)]); land[alpha == 0] = 0
 
     rgb = land[..., :3].astype(int); l = lum(land); opaque = land[..., 3] >= 250
