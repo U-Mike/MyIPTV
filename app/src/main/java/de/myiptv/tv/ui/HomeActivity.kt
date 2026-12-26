@@ -1250,6 +1250,7 @@ class HomeActivity : AppActivity() {
     private fun choosePlace(p: WeatherPlace) {
         if (p != Store.weatherPlace(this)) {
             Store.setWeatherPlace(this, p)
+            findViewById<SkyView>(R.id.sky).reloadPlace()
             findViewById<TextView>(R.id.weather).text = "…"
             lifecycleScope.launch { updateWeather() }
         }
