@@ -541,6 +541,16 @@ object Store {
 
     fun setCitySnowDay(c: Context, day: String) = prefs(c).edit { putString("city_snow_day", day) }
 
+    /** Ort für das Wetter, nur dieses Gerät; Vorgabe Dresden */
+    fun weatherPlace(c: Context): WeatherPlace = WeatherPlace.fromJson(prefs(c).getString("weather_place", null)) ?: WeatherPlace.DRESDEN
+
+    fun setWeatherPlace(c: Context, p: WeatherPlace) = prefs(c).edit {
+        if (p.isDresden) remove("weather_place") else putString("weather_place", p.toJson())
+        // der heutige Schnee gehörte zum alten Ort
+        remove("snow_day")
+        remove("city_snow_day")
+    }
+
     fun pinHash(c: Context): String? = prefs(c).getString("adult_pin", null)
 
     fun setPinHash(c: Context, hash: String?) {

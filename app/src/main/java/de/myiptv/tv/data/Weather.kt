@@ -1,5 +1,6 @@
 package de.myiptv.tv.data
 
+import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -14,9 +15,9 @@ data class Weather(
     /** Niederschlag der letzten Stunde in mm */
     val precipitation: Double = 0.0,
     val isDay: Boolean = true,
-    /** Schneehöhe in cm im Schönfelder Hochland bei Dresden (Schönfeld, ~310 m) – Open-Meteo snow_depth */
+    /** Schneehöhe in cm im Schönfelder Hochland bei Dresden (Schönfeld, ~310 m) – Open-Meteo snow_depth; an anderen Orten 0 */
     val snowDepthCm: Double = 0.0,
-    /** Schneehöhe in cm in der Stadt Dresden */
+    /** Schneehöhe in cm in der Stadt Dresden bzw. am gewählten Ort ([WeatherPlace]) */
     val citySnowCm: Double = 0.0,
     /** Windgeschwindigkeit in 10 m Höhe, km/h */
     val windSpeed: Double = 0.0,
@@ -89,12 +90,13 @@ data class Weather(
 }
 
 /**
- * Wetter von Open-Meteo (frei, ohne Konto). Abgefragt wird nur der feste Ort Dresden – keine Gerätedaten.
+ * Wetter von Open-Meteo (frei, ohne Konto) für den eingestellten Ort ([WeatherPlace], Vorgabe Dresden) – der Standort
+ * des Geräts wird nicht abgefragt.
  * Das Ergebnis wird 15 Minuten wiederverwendet.
  */
 object WeatherService {
-    private const val URL = "https://api.open-meteo.com/v1/forecast?latitude=51.05&longitude=13.74" +
-        "&current=temperature_2m,weather_code,cloud_cover,precipitation,is_day,snow_depth,wind_speed_10m,wind_direction_10m&timezone=Europe%2FBerlin"
+    private const val URL = "https://api.open-meteo.com/v1/forecast?" +
+        "current=temperature_2m,weather_code,cloud_cover,precipitation,is_day,snow_depth,wind_speed_10m,wind_direction_10m&"
     /** Schneehöhe im Hochland um Dresden (Nutzerwunsch): Schönfeld im Schönfelder Hochland, ~310 m */
     private const val SNOW_URL = "https://api.open-meteo.com/v1/forecast?latitude=51.035&longitude=13.905" +
         "&current=snow_depth&timezone=Europe%2FBerlin"
@@ -103,16 +105,26 @@ object WeatherService {
 
     private var last: Weather? = null
     private var lastTime = 0L
+    private var place = WeatherPlace.DRESDEN
+
+    /** Ort wechseln: der Stand des alten Orts gilt nicht mehr */
+    private fun use(p: WeatherPlace) {
+        if (p == place) return
+        place = p
+        last = null
+        lastTime = 0L
+    }
 
     /** Letzter bekannter Stand, ohne Netzabfrage. */
     val cached: Weather? get() = last
 
     /**
-     * Frischer Stand von der Wetterseite (gleiche Open-Meteo-Abfrage für Dresden, „current“-Block):
+     * Frischer Stand von der Wetterseite (gleiche Open-Meteo-Abfrage für den Ort [from], „current“-Block):
      * übernehmen, damit Startseite und Wetterseite dasselbe Symbol und dieselbe Temperatur zeigen.
      * Schneehöhen (eigene Abfragen) bleiben vom letzten Stand.
      */
-    fun takeFrom(c: JSONObject) {
+    fun takeFrom(c: JSONObject, from: WeatherPlace) {
+        if (from != place) return
         val t = c.optDouble("temperature_2m")
         if (t.isNaN() || !c.has("weather_code")) return
         val old = last
@@ -131,12 +143,14 @@ object WeatherService {
         if (old != null) lastTime = System.currentTimeMillis()
     }
 
-    suspend fun current(): Weather? {
+    suspend fun current(context: Context): Weather? {
+        use(Store.weatherPlace(context))
+        val p = place
         val now = System.currentTimeMillis()
         if (last != null && now - lastTime < MAX_AGE_MS) return last
-        return withContext(Dispatchers.IO) {
+        val fresh = withContext(Dispatchers.IO) {
             try {
-                val c = JSONObject(Http.getString(URL)).getJSONObject("current")
+                val c = JSONObject(Http.getString(URL + p.query)).getJSONObject("current")
                 Weather(
                     code = c.optInt("weather_code"),
                     cloudCover = c.optInt("cloud_cover"),
@@ -146,16 +160,19 @@ object WeatherService {
                     windSpeed = c.optDouble("wind_speed_10m", 0.0).takeIf { !it.isNaN() } ?: 0.0,
                     windDirection = c.optDouble("wind_direction_10m", 0.0).takeIf { !it.isNaN() } ?: 0.0,
                     citySnowCm = c.optDouble("snow_depth", 0.0).takeIf { !it.isNaN() }?.times(100) ?: 0.0,
-                    snowDepthCm = runCatching {
+                    snowDepthCm = if (!p.isDresden) 0.0 else runCatching {
                         JSONObject(Http.getString(SNOW_URL)).getJSONObject("current").optDouble("snow_depth", 0.0) * 100
                     }.getOrNull()?.takeIf { !it.isNaN() } ?: (last?.snowDepthCm ?: 0.0),
-                ).also {
-                    last = it
-                    lastTime = now
-                }
+                )
             } catch (_: Exception) {
-                last // ohne Netz: alten Stand behalten
+                null // ohne Netz: alten Stand behalten
             }
         }
+        // inzwischen anderer Ort eingestellt: diese Antwort gehört noch zum alten
+        if (fresh != null && p == place) {
+            last = fresh
+            lastTime = now
+        }
+        return last
     }
 }

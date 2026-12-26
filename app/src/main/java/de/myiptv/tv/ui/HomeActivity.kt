@@ -38,6 +38,7 @@ import kotlinx.coroutines.withContext
 import de.myiptv.tv.data.Profile
 import de.myiptv.tv.data.Session
 import de.myiptv.tv.data.Store
+import de.myiptv.tv.data.WeatherPlace
 import de.myiptv.tv.data.WeatherService
 
 class HomeActivity : AppActivity() {
@@ -85,6 +86,7 @@ class HomeActivity : AppActivity() {
         private const val MENU_BACKGROUND = 15
         private const val MENU_TILES = 16
         private const val MENU_FRAME = 17
+        private const val MENU_PLACE = 18
 
         // Bereiche des Einstellungsmenüs (erste Ebene)
         private const val GROUP_PROFILE = 100
@@ -100,6 +102,7 @@ class HomeActivity : AppActivity() {
             MENU_SHARE to GROUP_RECORD, MENU_STORAGE to GROUP_RECORD,
             MENU_SEASON to GROUP_LOOK, MENU_IDLE to GROUP_LOOK, MENU_3D to GROUP_LOOK,
             MENU_SELECTION to GROUP_LOOK, MENU_BACKGROUND to GROUP_LOOK, MENU_TILES to GROUP_LOOK, MENU_FRAME to GROUP_LOOK,
+            MENU_PLACE to GROUP_LOOK,
             MENU_UPDATE to GROUP_SYSTEM, MENU_ANDROID to GROUP_SYSTEM,
         )
 
@@ -725,11 +728,11 @@ class HomeActivity : AppActivity() {
             .showFocused()
     }
 
-    // ---- Wetter in Dresden (unter der Uhr und im Tageszeit-Himmel) ----
+    // ---- Wetter am eingestellten Ort (unter der Uhr und im Tageszeit-Himmel) ----
 
     /** Holt das Wetter höchstens alle 15 Minuten neu (siehe [WeatherService]) und zeigt es an. */
     private suspend fun updateWeather() {
-        val wx = WeatherService.current() ?: return
+        val wx = WeatherService.current(this) ?: return
         findViewById<TextView>(R.id.weather).apply {
             // kleine Kachel: Wettersymbol, darunter die Temperatur – je kälter, desto blauer, je wärmer, desto röter
             val t = wx.temperature.roundToInt()
@@ -936,6 +939,8 @@ class HomeActivity : AppActivity() {
                     value = { chosen(Look.Kind.FRAME) }, more = true) { colorMenu(Look.Kind.FRAME) }
                 list += MenuRow(MENU_TILES, R.drawable.ic_m_tiles, "Kacheln", "YouTube, Prime Video, Wetter, Musik",
                     more = true) { tilesMenu() }
+                list += MenuRow(MENU_PLACE, R.drawable.ic_m_weather, "Ort für das Wetter", "Kachel, Wetterseite, Radar und Himmel",
+                    value = { Store.weatherPlace(this).name }, more = true) { placeMenu() }
                 list += MenuRow(MENU_SEASON, R.drawable.ic_m_season, "Jahreszeit", "Bild von Dresden auf der Startseite",
                     value = { SEASONS.firstOrNull { it.first == Store.seasonOverride(this) }?.second }, more = true) { seasonMenu() }
                 list += MenuRow(MENU_IDLE, R.drawable.ic_m_moon, "Ruheansicht", "Nur Himmel, Uhr und Temperatur",
@@ -1177,6 +1182,78 @@ class HomeActivity : AppActivity() {
             }
         }
         openDialog = glassMenu("Jahreszeit", "Einstellungen › Darstellung", rows, current, current) { showSettings(MENU_SEASON) }
+    }
+
+    /** Ort für das Wetter: Dresden (Vorgabe) oder ein gesuchter; die Wahl gilt sofort */
+    private fun placeMenu(selected: Int = 0) {
+        val now = Store.weatherPlace(this)
+        val rows = ArrayList<MenuRow>()
+        rows += MenuRow(0, 0, WeatherPlace.DRESDEN.name, "Vorgabe") { choosePlace(WeatherPlace.DRESDEN) }
+        if (!now.isDresden) rows += MenuRow(1, 0, now.name, now.region) { showSettings(MENU_PLACE) }
+        rows += MenuRow(2, 0, "Anderer Ort", "Nach dem Namen suchen", more = true) { placeForm("") }
+        val checked = if (now.isDresden) 0 else 1
+        openDialog = glassMenu(
+            "Ort für das Wetter", "Einstellungen › Darstellung", rows, if (selected == 2) 2 else checked, checked,
+        ) { showSettings(MENU_PLACE) }
+    }
+
+    private fun placeForm(text: String) {
+        val box = shareBox()
+        val field = shareField(box, "Name des Orts", text, secret = false)
+        field.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+        // zurück aus den Treffern: der alte Name ist markiert, Tippen ersetzt ihn
+        field.selectAll()
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Ort suchen")
+            .setView(box)
+            .setPositiveButton("Suchen", null)
+            .setOnCancelListener { placeMenu(2) }
+            .create()
+        openDialog = dialog
+        dialog.show3d()
+        val go = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        fun search() {
+            val name = field.text.toString().trim()
+            if (!go.isEnabled) return
+            if (name.length < 2) {
+                Toast.makeText(this, "Mindestens zwei Buchstaben eingeben", Toast.LENGTH_SHORT).show()
+                return
+            }
+            // die Tastatur füllt beim Fire TV das ganze Bild und verdeckt sonst Meldung und Treffer
+            (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                .hideSoftInputFromWindow(field.windowToken, 0)
+            go.isEnabled = false
+            go.text = "Suche …"
+            lifecycleScope.launch {
+                val hits = withContext(Dispatchers.IO) { runCatching { WeatherPlace.search(name) }.getOrNull() }
+                // inzwischen mit Zurück verlassen
+                if (isFinishing || !dialog.isShowing) return@launch
+                go.isEnabled = true
+                go.text = "Suchen"
+                if (hits.isNullOrEmpty()) {
+                    val why = if (hits == null) "Ortssuche gerade nicht erreichbar" else "Kein Ort „$name“ gefunden"
+                    Toast.makeText(this@HomeActivity, why, Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                dialog.dismiss()
+                val rows = hits.mapIndexed { i, p -> MenuRow(i, 0, p.name, p.region) { choosePlace(p) } }
+                openDialog = glassMenu("Ort auswählen", "Gefunden zu „$name“", rows, 0) { placeForm(name) }
+            }
+        }
+        go.setOnClickListener { search() }
+        field.setOnEditorActionListener { _, _, event ->
+            if (event == null || event.action == KeyEvent.ACTION_DOWN) search()
+            true
+        }
+    }
+
+    private fun choosePlace(p: WeatherPlace) {
+        if (p != Store.weatherPlace(this)) {
+            Store.setWeatherPlace(this, p)
+            findViewById<TextView>(R.id.weather).text = "…"
+            lifecycleScope.launch { updateWeather() }
+        }
+        showSettings(MENU_PLACE)
     }
 
     /**
