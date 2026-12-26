@@ -61,6 +61,8 @@ object Store {
             markMoved(c, old.hash, new.hash, at)
             markAccount(c, ACCT_EDITED, new.hash, at)
         }
+        // Aufnahmen und Downloads dieses Profils bleiben bei ihm
+        de.myiptv.tv.ui.Owners.moved(c, old, new)
         val wasActive = activeProfile(c)?.key == old.key
         val list = profiles(c).filterNot { it.key == new.key && it.key != old.key }
         val i = list.indexOfFirst { it.key == old.key }

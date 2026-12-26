@@ -58,9 +58,11 @@ object MissedRecordings {
         val reason: String,
         /** Teil-Datei auf dem NAS, die später noch fertig benannt wird – dann ist die Aufnahme da, der Eintrag geht */
         val part: String = "",
+        /** Profil ([Owners]); leer = unbekannt (Einträge älterer Versionen) */
+        val owner: String = "",
     ) {
         fun json(): JSONObject = JSONObject().put("id", id).put("kind", kind).put("title", title).put("icon", icon)
-            .put("start", start).put("end", end).put("why", reason).put("part", part)
+            .put("start", start).put("end", end).put("why", reason).put("part", part).put("own", owner)
     }
 
     /** Zeile in „Downloads“; [device] = Name des Geräts, das aufnehmen sollte, leer = dieses hier */
@@ -68,7 +70,7 @@ object MissedRecordings {
 
     fun entryOf(o: JSONObject) = Entry(
         o.optString("id"), o.optString("kind"), o.optString("title"), o.optString("icon"),
-        o.optLong("start"), o.optLong("end"), o.optString("why"), o.optString("part"),
+        o.optLong("start"), o.optLong("end"), o.optString("why"), o.optString("part"), o.optString("own"),
     )
 
     /** Kennung zu einem Plan ([planId] ≠ 0) bzw. zu einer von Hand gestarteten Aufnahme auf Gerät [device] */
@@ -157,7 +159,7 @@ object MissedRecordings {
         c,
         Entry(
             idOf(RecShare.deviceId(c), p.id, p.showStart), kind, p.title, p.icon,
-            p.showStart, p.end - LiveRecorder.POST_PAD_MS, reason,
+            p.showStart, p.end - LiveRecorder.POST_PAD_MS, reason, owner = Owners.ofUrl(c, p.url),
         ),
     )
 
@@ -233,8 +235,8 @@ object MissedRecordings {
     private var aliveSaved = 0L
 
     /** Aufnahme beginnt: bis zum Ende in den Prefs vermerkt – stirbt die App vorher, meldet es [checkInterrupted] */
-    fun begin(c: Context, id: String, title: String, icon: String, start: Long, end: Long) {
-        val e = Entry(id, FAILED, title, icon, start, end, "")
+    fun begin(c: Context, id: String, title: String, icon: String, start: Long, end: Long, owner: String) {
+        val e = Entry(id, FAILED, title, icon, start, end, "", owner = owner)
         val now = System.currentTimeMillis()
         synchronized(lock) {
             running[id] = e
@@ -268,7 +270,7 @@ object MissedRecordings {
     /** Aufnahme gescheitert; [part] = Teil-Datei, die auf dem NAS noch fertig benannt wird */
     fun fail(c: Context, id: String, end: Long, reason: String, part: String = "") {
         val e = forget(c, id) ?: return
-        add(c, Entry(id, FAILED, e.title, e.icon, e.start, end, reason, part))
+        add(c, Entry(id, FAILED, e.title, e.icon, e.start, end, reason, part, e.owner))
     }
 
     /** noch als laufend vermerkt, aber nicht in diesem Prozess: App beendet oder Gerät ausgegangen */
@@ -286,7 +288,7 @@ object MissedRecordings {
             val why = (if (boot > alive) "Das Gerät ist während der Aufnahme ausgegangen" else "MyIPTV wurde während der Aufnahme beendet") +
                 " (zuletzt aktiv: ${clock(alive, e.start)})." +
                 if (o.optBoolean("saved")) " Was bis dahin auf dem NAS ankam, erscheint hier als eigene Aufnahme." else ""
-            add(c, Entry(e.id, FAILED, e.title, e.icon, e.start, e.end, why))
+            add(c, Entry(e.id, FAILED, e.title, e.icon, e.start, e.end, why, owner = e.owner))
         }
     }
 

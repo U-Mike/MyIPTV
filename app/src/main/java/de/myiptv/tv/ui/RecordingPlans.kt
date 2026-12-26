@@ -320,10 +320,11 @@ object RecDots {
         return s
     }
 
-    /** Zustand insgesamt (Startseiten-Kachel, Kategorie „Sendungen“) */
+    /** Zustand insgesamt, nur Aufnahmen des gewählten Profils (Startseiten-Kachel, Kategorie „Sendungen“) */
     fun anyState(c: Context): Int =
-        (if (LiveRecorder.active != null) REC else 0) or (if (RecordingPlans.urls(c).isNotEmpty()) PLAN else 0) or
-            RecShare.anyForeignState()
+        (if (LiveRecorder.active?.let { Owners.visible(c, it.task.owner) } == true) REC else 0) or
+            (if (RecordingPlans.urls(c).any { Owners.visible(c, Owners.ofUrl(c, it)) }) PLAN else 0) or
+            RecShare.anyForeignState(c)
 
     /** Grafik für Listen (Kategorie, Reiter); 0 = keine */
     fun drawable(state: Int): Int = when (state) {

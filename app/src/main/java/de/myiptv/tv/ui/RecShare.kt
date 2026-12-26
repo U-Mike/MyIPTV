@@ -127,7 +127,11 @@ object RecShare {
         val pending: Boolean = false,
         /** Kennung dieses Auftrags (nur [pending]) */
         val oid: String = "",
+        private val own: String = "",
     ) {
+        /** Profil, zu dem die Aufnahme gehört ([Owners]) – ältere Versionen schreiben nur den Zugang */
+        val owner: String get() = own.ifEmpty { acct }
+
         /** eindeutig je Gerät und Plan bzw. Aufnahme bzw. Auftrag */
         val key: String
             get() = device + "|" + when {
@@ -172,6 +176,8 @@ object RecShare {
         val missed: List<MissedRecordings.Entry>,
         /** dort aus „Downloads“ entfernte Einträge */
         val dismissed: Set<String>,
+        /** Profile der Dateien auf dem NAS, die dieses Gerät zugeordnet hat ([Owners]) */
+        val files: JSONObject?,
     )
 
     @android.annotation.SuppressLint("StaticFieldLeak") // nur der Application-Context
@@ -576,6 +582,7 @@ object RecShare {
                     "o:" + o.oid, MissedRecordings.MISSED, o.title, o.icon, o.show, o.showEnd,
                     "„$name“ hat den Auftrag (${MissedRecordings.clock(o.t, o.show)}) nicht bestätigt. Vermutlich war das " +
                         "Gerät aus, ohne Internet oder ist im Standby nicht aufgewacht.",
+                    owner = o.acct,
                 ),
                 name,
             )
@@ -590,7 +597,7 @@ object RecShare {
                 MissedRecordings.Entry(
                     MissedRecordings.idOf(d.id, e.pid, e.showStart),
                     if (e.running) MissedRecordings.FAILED else MissedRecordings.MISSED,
-                    e.title, e.icon, e.showStart, e.showEnd, why,
+                    e.title, e.icon, e.showStart, e.showEnd, why, owner = e.owner,
                 ),
                 d.name,
             )
@@ -637,10 +644,10 @@ object RecShare {
         }
     }
 
-    /** gibt es Aufnahmen anderer Geräte: [RecDots.REC] = läuft, [RecDots.PLAN] = geplant */
-    fun anyForeignState(): Int {
+    /** gibt es Aufnahmen anderer Geräte für das gewählte Profil: [RecDots.REC] = läuft, [RecDots.PLAN] = geplant */
+    fun anyForeignState(c: Context): Int {
         var s = 0
-        for (e in foreign()) s = s or (if (e.running) RecDots.REC else RecDots.PLAN)
+        for (e in foreign()) if (Owners.visible(c, e.owner)) s = s or (if (e.running) RecDots.REC else RecDots.PLAN)
         return s
     }
 
@@ -857,7 +864,7 @@ object RecShare {
      * auswerten (angenommen → steht jetzt in der Liste des Ziels; abgelehnt → Meldung).
      */
     private fun processIncoming(c: Context) {
-        var changed = false
+        var changed = Owners.merge(c, others.values.mapNotNull { it.files })
         synchronized(processLock) {
             val me = deviceId(c)
             val now = System.currentTimeMillis()
@@ -910,6 +917,7 @@ object RecShare {
                             MissedRecordings.Entry(
                                 "o:" + o.oid, if (r.t >= end) MissedRecordings.MISSED else MissedRecordings.REJECTED,
                                 o.title, o.icon, o.show, o.showEnd, "„$name“: " + r.why.trimEnd('.') + ".",
+                                owner = o.acct,
                             ),
                         )
                         notifyUser(
@@ -958,7 +966,7 @@ object RecShare {
                     MissedRecordings.add(
                         c,
                         MissedRecordings.Entry(
-                            "o:" + o.oid, MissedRecordings.MISSED, o.title, o.icon, o.show, o.showEnd, "$why.",
+                            "o:" + o.oid, MissedRecordings.MISSED, o.title, o.icon, o.show, o.showEnd, "$why.", owner = o.acct,
                         ),
                     )
                     return fail(why)
@@ -1184,14 +1192,14 @@ object RecShare {
             id, name, o.optLong("t"), list, array("answers") { answerOf(it) },
             o.optBoolean("accepts"), o.optString("role"), strings("accts"), array("orders") { orderOf(it) },
             array("results") { resultOf(it) },
-            array("missed") { MissedRecordings.entryOf(it) }, strings("dismissed"),
+            array("missed") { MissedRecordings.entryOf(it) }, strings("dismissed"), o.optJSONObject("files"),
         )
     }
 
     private fun entryOf(dev: String, devName: String, o: JSONObject, running: Boolean) = Entry(
         dev, devName, o.optString("acct"), o.optString("sid"), o.optString("ch"), o.optString("title"),
         o.optString("icon"), o.optLong("start"), o.optLong("end"), o.optLong("show"), o.optLong("showEnd"),
-        o.optLong("pid"), if (running) o.optString("rk") else "", running,
+        o.optLong("pid"), if (running) o.optString("rk") else "", running, own = o.optString("own"),
     )
 
     // ---------------------------------------------------------------- Schreiben
@@ -1239,7 +1247,7 @@ object RecShare {
             if (p.end <= now) continue
             plans.put(
                 entryJson(p.url, p.channel, p.title, p.icon, p.start, p.end, p.showStart, p.end - LiveRecorder.POST_PAD_MS)
-                    .put("pid", p.id),
+                    .put("pid", p.id).put("own", Owners.ofUrl(c, p.url)),
             )
         }
         val o = JSONObject().put("app", "MyIPTV").put("v", 2).put("id", deviceId(c)).put("name", deviceName(c))
@@ -1250,7 +1258,7 @@ object RecShare {
                 "rec",
                 entryJson(r.sharedUrl, r.sharedChannel, r.title, Store.downloadIcon(c, r.title), r.coreStart,
                     r.endWall, r.coreStart, r.coreEnd)
-                    .put("pid", r.planId).put("rk", rkOf(r)),
+                    .put("pid", r.planId).put("rk", rkOf(r)).put("own", r.task.owner),
             )
         }
         o.put("answers", JSONArray().also { a -> myAnswers(c).filter { now - it.t < ANSWER_KEEP_MS }.forEach { a.put(it.json()) } })
@@ -1260,6 +1268,8 @@ object RecShare {
         val myOrder = "o:" + deviceId(c) + "-"
         o.put("missed", JSONArray().also { a -> MissedRecordings.own(c).filter { !it.id.startsWith(myOrder) }.forEach { a.put(it.json()) } })
         o.put("dismissed", JSONArray().also { a -> MissedRecordings.dismissed(c).sorted().forEach { a.put(it) } })
+        // zu welchem Profil gehören die Aufnahmen und Downloads auf dem NAS?
+        o.put("files", Owners.shared(c))
         return o
     }
 

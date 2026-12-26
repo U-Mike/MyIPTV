@@ -214,6 +214,7 @@ class HomeActivity : AppActivity() {
         // geplante/laufende Aufnahmen mit den anderen Geräten teilen (GitHub, auch unterwegs) – vor dem Heimnetz-
         // Abgleich, der den Schlüssel mitbringen kann
         RecShare.start(this)
+        Owners.adoptOld(this)
         // Favoriten und „Zuletzt“ mit den anderen MyIPTV-Geräten im Heimnetz abgleichen
         de.myiptv.tv.data.Sync.start(this)
         // geplante Aufnahmen: Wecker sicherheitshalber neu stellen
@@ -297,7 +298,7 @@ class HomeActivity : AppActivity() {
 
     /** unten rechts auf der Downloads-Kachel: Anzahl neuer, noch nicht angeklickter Aufnahmen */
     private fun updateDownloadsBadge() {
-        val n = Store.newRecordings(this).size
+        val n = Store.newRecordings(this).count { Owners.visible(this, Owners.ofFile(this, java.io.File(it))) }
         findViewById<View>(R.id.btnDownloads)?.foreground = if (n > 0) CountBadge(this, n) else null
     }
 

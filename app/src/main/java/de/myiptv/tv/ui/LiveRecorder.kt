@@ -153,6 +153,7 @@ object LiveRecorder {
             val task = Downloads.Task(title, b.url, file).apply {
                 state = Downloads.State.RUNNING
                 recordUntil = endWall
+                owner = Owners.ofUrl(c, b.url)
             }
             val from = synchronized(b.lock) {
                 val f = fromOffset.coerceIn(b.oldestOffset, b.written)
@@ -171,7 +172,7 @@ object LiveRecorder {
             if (!playerAttached) b.detachReader()
             active = r
             Downloads.tasks.add(task)
-            MissedRecordings.begin(c, r.missId, title, icon, r.coreStart, r.coreEnd)
+            MissedRecordings.begin(c, r.missId, title, icon, r.coreStart, r.coreEnd, task.owner)
             r.thread = Thread({ write(r, from) }, "Aufnahme").apply { start() }
             r
         }
@@ -377,6 +378,8 @@ object LiveRecorder {
             }
             task.file = uniqueNasFile(task.file)
         }
+        // schon jetzt: Bricht die Aufnahme ab, benennt später vielleicht ein anderes Gerät die Teil-Datei fertig
+        if (c != null) Owners.setFile(c, task.file, task.owner)
         val locks = c?.let { WakeLocks(it, "MyIPTV:Aufnahme-Datei") }
         val out = RecOutput(nas, task)
         // Zeitstempel durchgehend machen und angeschnittene Pakete weglassen: Reißt die Verbindung zum Anbieter ab,
@@ -586,6 +589,7 @@ object LiveRecorder {
             // neue Aufnahme: zählt auf der Downloads-Kachel, bis sie in Downloads angeklickt wird
             app?.let {
                 if (task.source.isNotEmpty()) Store.setRecordingSource(it, r.title, task.source)
+                Owners.setFile(it, task.file, task.owner)
                 Store.setNewRecording(it, task.file.absolutePath, true)
                 MissedRecordings.done(it, r.missId)
             }
@@ -738,6 +742,7 @@ object LiveRecorder {
             }
             try {
                 Nas.rename(e.name, target)
+                if (target != finalName) Owners.setFile(c, File(Nas.ROOT, target), Owners.ofFile(c, File(Nas.ROOT, finalName)))
                 Log.i(TAG, "Liegengebliebene Aufnahme fertig benannt: $target")
                 Store.setNewRecording(c, File(Nas.ROOT, target).absolutePath, true)
                 MissedRecordings.recovered(c, e.name)
