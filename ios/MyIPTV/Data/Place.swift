@@ -11,7 +11,7 @@ struct Place: Codable, Hashable, Sendable {
     static var current: Place {
         #if DEBUG
         // Probelauf: Wetterseite für einen anderen Ort
-        if Demo.page == "wetterort" { return Place(name: "Rostock", region: "Mecklenburg-Vorpommern, Deutschland", lat: 54.0887, lon: 12.1405) }
+        if ProcessInfo.processInfo.environment["MYIPTV_PAGE"] == "wetterort" { return Place(name: "Rostock", region: "Mecklenburg-Vorpommern, Deutschland", lat: 54.0887, lon: 12.1405) }
         #endif
         return UserDefaults.standard.data(forKey: store).flatMap { try? JSONDecoder().decode(Place.self, from: $0) } ?? dresden
     }
