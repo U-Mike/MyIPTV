@@ -38,6 +38,8 @@
         <package android:name="com.amazon.firetv.youtube" />
         <package android:name="com.amazon.avod" />
         <package android:name="com.amazon.firebat" />
+        <package android:name="com.netflix.ninja" />
+        <package android:name="com.netflix.mediaclient" />
         <package android:name="com.amazon.music.tv" />
         <package android:name="com.amazon.bueller.music" />
         <package android:name="com.amazon.mp3" />
