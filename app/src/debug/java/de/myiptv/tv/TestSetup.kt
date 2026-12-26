@@ -22,6 +22,7 @@ class TestSetup : Activity() {
         val p = if (intent.getStringExtra("profil") == "frank") frank else mike
         Store.setActive(this, p); Session.reset()
         if (intent.getBooleanExtra("netflix", false)) Store.setTileShown(this, "netflix", true)
+        if (intent.getBooleanExtra("paramount", false)) Store.setTileShown(this, "paramount", true)
         val c = Class.forName("de.myiptv.tv.ui." + (intent.getStringExtra("page") ?: "HomeActivity"))
         startActivity(Intent(this, c).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         finish()

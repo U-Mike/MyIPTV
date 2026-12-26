@@ -131,7 +131,7 @@
                 android:textSize="17sp"
                 tools:ignore="HardcodedText" />
 
-            <!-- abgeschaltet, bis man sie hinzufügt; steht unter dem Wetter, die Musik dann darunter -->
+            <!-- abgeschaltet, bis man sie hinzufügt; steht unter dem Wetter, die Musik zuletzt -->
             <Button
                 android:id="@+id/btnNetflix"
                 style="@style/Tile"
@@ -149,6 +149,27 @@
                 android:paddingBottom="6dp"
                 android:singleLine="true"
                 android:text="Netflix"
+                android:textSize="10sp"
+                tools:ignore="HardcodedText" />
+
+            <!-- wie Netflix: abgeschaltet, bis man sie hinzufügt -->
+            <Button
+                android:id="@+id/btnParamount"
+                style="@style/Tile"
+                android:visibility="gone"
+                android:background="@drawable/tile_bg_small"
+                android:layout_width="61dp"
+                android:layout_height="61dp"
+                android:drawableTop="@drawable/ic_tile_paramount"
+                android:drawablePadding="1dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingStart="2dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="2dp"
+                android:paddingBottom="6dp"
+                android:singleLine="true"
+                android:text="Paramount"
                 android:textSize="10sp"
                 tools:ignore="HardcodedText" />
 
