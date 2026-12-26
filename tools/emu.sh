@@ -12,6 +12,8 @@ st --ei sel -1; sleep 16; p 00_dresden; k 82; sleep 3; k $X $D $D $D $OK; sleep 
 ort(){ adb shell input text $1; k 66; sleep 5; k $OK; sleep 4; k $B; sleep 1; k $B; sleep 5; p $2; k $U; k $U; sleep 4; k $L; sleep 4; p $2_ruhe; k $OK; sleep 3; k $R; }
 menu(){ k 82; sleep 3; k $D $D $D $OK; sleep 2; k $D $D $D $D $OK; sleep 2; k $D $OK; sleep 3; }
 ort Wehrsdorf 01_wehrsdorf
+jahr(){ k 82; sleep 3; k $D $D $D $OK; sleep 2; k $D $D $D $D $D $OK; sleep 2; k $D $OK; sleep 1; k $B; sleep 1; k $B; sleep 1; k $B; sleep 6; p $1; }
+jahr 02_jahr1; jahr 03_jahr2; jahr 04_jahr3; jahr 05_jahr4; k $U; k $U; sleep 5; p 06_ruhe
 adb logcat -d | grep -E "AndroidRuntime|FATAL|Force finishing" | tail -200 > $O/log.txt
 adb logcat -d -b crash > $O/crash.txt
 true
