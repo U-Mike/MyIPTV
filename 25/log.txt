@@ -1,0 +1,96 @@
+12-26 11:21:39.228  4245  4245 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:21:39.229  4245  4245 D AndroidRuntime: CheckJNI is OFF
+12-26 11:21:39.314  4245  4245 D AndroidRuntime: Calling main entry com.android.commands.am.Am
+12-26 11:21:39.319  4245  4245 D AndroidRuntime: Shutting down VM
+12-26 11:21:39.483  4269  4269 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:21:39.485  4269  4269 D AndroidRuntime: CheckJNI is OFF
+12-26 11:21:39.547  4269  4269 D AndroidRuntime: Calling main entry com.android.commands.am.Am
+12-26 11:21:41.934  4269  4269 D AndroidRuntime: Shutting down VM
+12-26 11:22:02.284  4400  4400 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:22:02.285  4400  4400 D AndroidRuntime: CheckJNI is OFF
+12-26 11:22:02.398  4400  4400 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 11:22:02.876  4400  4400 D AndroidRuntime: Shutting down VM
+12-26 11:22:06.611  4456  4456 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:22:06.614  4456  4456 D AndroidRuntime: CheckJNI is OFF
+12-26 11:22:06.702  4456  4456 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 11:22:06.927  4456  4456 D AndroidRuntime: Shutting down VM
+12-26 11:22:07.694  4467  4467 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:22:07.707  4467  4467 D AndroidRuntime: CheckJNI is OFF
+12-26 11:22:07.767  4467  4467 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 11:22:08.084  4467  4467 D AndroidRuntime: Shutting down VM
+12-26 11:22:08.873  4479  4479 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:22:08.875  4479  4479 D AndroidRuntime: CheckJNI is OFF
+12-26 11:22:08.956  4479  4479 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 11:22:09.292  4479  4479 D AndroidRuntime: Shutting down VM
+12-26 11:22:10.048  4489  4489 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:22:10.049  4489  4489 D AndroidRuntime: CheckJNI is OFF
+12-26 11:22:10.110  4489  4489 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 11:22:10.613  4489  4489 D AndroidRuntime: Shutting down VM
+12-26 11:22:13.397  4500  4500 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:22:13.399  4500  4500 D AndroidRuntime: CheckJNI is OFF
+12-26 11:22:13.468  4500  4500 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 11:22:13.784  4500  4500 D AndroidRuntime: Shutting down VM
+12-26 11:22:14.566  4510  4510 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:22:14.568  4510  4510 D AndroidRuntime: CheckJNI is OFF
+12-26 11:22:14.617  4510  4510 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 11:22:14.973  4510  4510 D AndroidRuntime: Shutting down VM
+12-26 11:22:15.725  4520  4520 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:22:15.727  4520  4520 D AndroidRuntime: CheckJNI is OFF
+12-26 11:22:15.774  4520  4520 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 11:22:16.044  4520  4520 D AndroidRuntime: Shutting down VM
+12-26 11:22:16.809  4530  4530 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:22:16.810  4530  4530 D AndroidRuntime: CheckJNI is OFF
+12-26 11:22:16.883  4530  4530 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 11:22:17.109  4530  4530 D AndroidRuntime: Shutting down VM
+12-26 11:22:17.931  4540  4540 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:22:17.933  4540  4540 D AndroidRuntime: CheckJNI is OFF
+12-26 11:22:17.998  4540  4540 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 11:22:18.440  4540  4540 D AndroidRuntime: Shutting down VM
+12-26 11:22:21.193  4552  4552 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:22:21.196  4552  4552 D AndroidRuntime: CheckJNI is OFF
+12-26 11:22:21.271  4552  4552 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 11:22:21.453  4552  4552 D AndroidRuntime: Shutting down VM
+12-26 11:22:22.242  4562  4562 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:22:22.243  4562  4562 D AndroidRuntime: CheckJNI is OFF
+12-26 11:22:22.314  4562  4562 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 11:22:22.511  4562  4562 D AndroidRuntime: Shutting down VM
+12-26 11:22:26.266  4580  4580 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:22:26.267  4580  4580 D AndroidRuntime: CheckJNI is OFF
+12-26 11:22:26.336  4580  4580 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 11:22:32.741  4580  4580 D AndroidRuntime: Shutting down VM
+12-26 11:22:32.963  4592  4592 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:22:32.965  4592  4592 D AndroidRuntime: CheckJNI is OFF
+12-26 11:22:33.033  4592  4592 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 11:22:33.670  4592  4592 D AndroidRuntime: Shutting down VM
+12-26 11:22:39.432  4606  4606 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:22:39.436  4606  4606 D AndroidRuntime: CheckJNI is OFF
+12-26 11:22:39.517  4606  4606 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 11:22:39.852  4606  4606 D AndroidRuntime: Shutting down VM
+12-26 11:22:44.599  4617  4617 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:22:44.600  4617  4617 D AndroidRuntime: CheckJNI is OFF
+12-26 11:22:44.667  4617  4617 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 11:22:45.068  4617  4617 D AndroidRuntime: Shutting down VM
+12-26 11:22:46.824  4629  4629 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:22:46.825  4629  4629 D AndroidRuntime: CheckJNI is OFF
+12-26 11:22:46.891  4629  4629 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 11:22:47.261  4629  4629 D AndroidRuntime: Shutting down VM
+12-26 11:22:56.999  4665  4665 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:22:57.001  4665  4665 D AndroidRuntime: CheckJNI is OFF
+12-26 11:22:57.074  4665  4665 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 11:22:57.490  4665  4665 D AndroidRuntime: Shutting down VM
+12-26 11:22:58.238  4675  4675 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:22:58.240  4675  4675 D AndroidRuntime: CheckJNI is OFF
+12-26 11:22:58.322  4675  4675 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 11:22:58.792  4675  4675 D AndroidRuntime: Shutting down VM
+12-26 11:23:03.536  4685  4685 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:23:03.538  4685  4685 D AndroidRuntime: CheckJNI is OFF
+12-26 11:23:03.601  4685  4685 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 11:23:04.085  4685  4685 D AndroidRuntime: Shutting down VM
+12-26 11:23:12.585  4702  4702 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:23:12.586  4702  4702 D AndroidRuntime: CheckJNI is OFF
+12-26 11:23:12.647  4702  4702 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 11:23:13.141  4702  4702 D AndroidRuntime: Shutting down VM
+12-26 11:23:16.873  4712  4712 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-26 11:23:16.875  4712  4712 D AndroidRuntime: CheckJNI is OFF
+12-26 11:23:16.961  4712  4712 D AndroidRuntime: Calling main entry com.android.commands.input.Input
+12-26 11:23:17.500  4712  4712 D AndroidRuntime: Shutting down VM
