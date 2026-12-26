@@ -33,6 +33,7 @@ import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.tan
 import kotlin.math.max
@@ -55,7 +56,7 @@ import kotlin.random.Random
  */
 class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
 
-    /** Aktuelles Wetter (Dresden) – Bewölkung, Regen, Schnee, Nebel, Gewitter. */
+    /** Aktuelles Wetter am eingestellten Ort – Bewölkung, Regen, Schnee, Nebel, Gewitter. */
     var weather: Weather? = null
         set(value) {
             field = value
@@ -115,14 +116,24 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     /**
      * „Himmels-Uhrzeit“ für Farben, Dämmerung und Licht: Die Farbverläufe oben sind für einen Tag mit
      * Sonnenaufgang 7 Uhr, Höchststand 13 Uhr und Untergang 18:36 gemacht. Die echte Uhrzeit wird so umgerechnet,
-     * dass diese Punkte auf den heutigen echten Sonnenaufgang, -höchststand und -untergang in Dresden fallen –
+     * dass diese Punkte auf den heutigen echten Sonnenaufgang, -höchststand und -untergang am eingestellten Ort fallen –
      * im Winter wird es also früh dunkel, im Sommer spät.
      */
     private fun hourNow(): Float {
         fixedHour?.let { return it }
-        val c = Calendar.getInstance()
-        val real = c.get(Calendar.HOUR_OF_DAY) + c.get(Calendar.MINUTE) / 60f + c.get(Calendar.SECOND) / 3600f
-        val t = sunTimes(c) ?: return real
+        val ms = System.currentTimeMillis()
+        val real = solarHour(ms)
+        val t = sunTimes(ms)
+        if (t == null) {
+            // Polartag bzw. -nacht: allein nach dem Sonnenstand, vormittags aufsteigend, nachmittags absteigend
+            val e = solar(ms)[0]
+            if (e >= SUN_HORIZON) {
+                val f = ((e - SUN_HORIZON) / 12.0).toFloat().coerceAtMost(1f)
+                return if (real < 12f) 7f + f * 6f else 18.6f - f * 5.6f
+            }
+            val f = ((SUN_HORIZON - e) / (SUN_HORIZON - NIGHT_ELEV)).toFloat().coerceIn(0f, 1f)
+            return if (real < 12f) 7f - f * 2.5f else 18.6f + f * 2.4f
+        }
         if (real >= t[0] && real <= t[2]) {
             // Tag: Aufgang → 7, Höchststand → 13, Untergang → 18,6
             return if (real <= t[1]) 7f + (real - t[0]) / (t[1] - t[0]) * 6f
@@ -137,26 +148,45 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             return (21f + (since / len).coerceIn(0f, 1f) * 7.5f) % 24f
         }
         // Dämmerung nach echtem Sonnenstand (im Winter ist es eine Dreiviertelstunde nach Untergang schon dunkel)
-        val elev = solar(c.timeInMillis)[0]
+        val elev = solar(ms)[0]
         val depth = ((SUN_HORIZON - elev) / (SUN_HORIZON - NIGHT_ELEV)).toFloat().coerceIn(0f, 1f)
         return if (real > t[2]) 18.6f + depth * 2.4f else 7f - depth * 2.5f
     }
 
-    // ---------------------------------------------------------------- echter Sonnenstand in Dresden
+    // ---------------------------------------------------------------- echter Sonnenstand am eingestellten Ort
 
-    private var sunDay = -1
+    /**
+     * Ort des Himmels (Nutzerwunsch 26.12.2026: wie das Wetter, vorher immer Dresden): Sonne, Mond, Planeten und
+     * Sterne stehen so, wie sie dort gerade stehen. Das Bild der Stadt bleibt Dresden.
+     */
+    private var place = de.myiptv.tv.data.Store.weatherPlace(context)
+    private val lat get() = Math.toRadians(place.lat)
+
+    /** Ort wurde in den Einstellungen gewechselt: Himmel gleich neu rechnen */
+    fun reloadPlace() {
+        place = de.myiptv.tv.data.Store.weatherPlace(context)
+        sunDay = Long.MIN_VALUE
+        projTime = 0L
+        // das Wetter des neuen Orts gilt gleich ganz, statt vom alten aus zu gleiten
+        coverSet = false
+        weather = null
+        invalidate()
+    }
+
+    /** Sonnentag am Ort: beginnt, wenn dort die Sonne am tiefsten steht – unabhängig von der Zeitzone des Geräts */
+    private fun solarDays(ms: Long): Double = ms / 86_400_000.0 + place.lon / 360.0
+
+    /** Uhrzeit nach dem Sonnenstand am Ort in Stunden, 12 = Mittag (auf eine Viertelstunde) */
+    private fun solarHour(ms: Long): Float = solarDays(ms).let { ((it - floor(it)) * 24).toFloat() }
+
+    private var sunDay = Long.MIN_VALUE
     private var sunTimesCache: FloatArray? = null
 
-    /** heutiger Sonnenaufgang, Höchststand, Untergang in Ortszeit-Stunden (null bei Polartag/-nacht) */
-    private fun sunTimes(now: Calendar): FloatArray? {
-        val day = now.get(Calendar.YEAR) * 1000 + now.get(Calendar.DAY_OF_YEAR)
+    /** heutiger Sonnenaufgang, Höchststand, Untergang in Stunden wie [solarHour] (null bei Polartag/-nacht) */
+    private fun sunTimes(ms: Long): FloatArray? {
+        val day = floor(solarDays(ms)).toLong()
         if (day == sunDay) return sunTimesCache
-        val c = now.clone() as Calendar
-        c.set(Calendar.HOUR_OF_DAY, 0)
-        c.set(Calendar.MINUTE, 0)
-        c.set(Calendar.SECOND, 0)
-        c.set(Calendar.MILLISECOND, 0)
-        val midnight = c.timeInMillis
+        val midnight = ((day - place.lon / 360.0) * 86_400_000.0).toLong()
         var rise = -1f
         var set = -1f
         var noon = 12f
@@ -192,14 +222,16 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
      */
     private fun nightProgress(): Float {
         fixedHour?.let { return ((it - 19f + 24f) % 24f / 11f).coerceIn(0f, 1f) }
-        val c = Calendar.getInstance()
-        val real = c.get(Calendar.HOUR_OF_DAY) + c.get(Calendar.MINUTE) / 60f +
-            (c.get(Calendar.SECOND) + c.get(Calendar.MILLISECOND) / 1000f) / 3600f
-        val t = sunTimes(c) ?: return 0.5f
+        val ms = System.currentTimeMillis()
+        val real = solarHour(ms)
+        val t = sunTimes(ms) ?: return 0.5f
         val len = 24f - t[2] + t[0]
         val since = if (real >= t[2]) real - t[2] else real + 24f - t[2]
         return (since / len).coerceIn(0f, 1f)
     }
+
+    /** Ort des Monds auf dem Bogen; auf der Südhalbkugel zieht er von rechts nach links */
+    private fun moonPath(): Float = nightProgress().let { if (place.lat < 0) 1f - it else it }
 
     /** Horizont-Höhe aus dem letzten Neuaufbau (für die Mondbahn in voller Auflösung) */
     private var moonHorizonY = 0f
@@ -207,13 +239,13 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     /** Mondscheibe jedes Bild neu auf ihre Bahn setzen – so gleitet sie statt minütlich zu springen */
     private fun updateMoonPosition(w: Int, h: Int) {
         if (moonR <= 0f || moonHorizonY <= 0f) return
-        val p = nightProgress()
+        val p = moonPath()
         moonX = w * (0.08f + 0.84f * p)
         moonY = moonHorizonY + h * 0.06f - (moonHorizonY - h * 0.1f) * sin(PI * p).toFloat()
     }
 
     /**
-     * Sonnenhöhe und Himmelsrichtung (Grad; Richtung von Norden über Osten) in Dresden zum Zeitpunkt [ms]
+     * Sonnenhöhe und Himmelsrichtung (Grad; Richtung von Norden über Osten) am Ort zum Zeitpunkt [ms], dazu Deklination
      * – vereinfachte astronomische Formeln, auf etwa eine Minute genau.
      */
     private fun solar(ms: Long): DoubleArray {
@@ -225,11 +257,11 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         val ra = atan2(cos(e) * sin(l), cos(l))
         val dec = asin(sin(e) * sin(l))
         val gmst = ((18.697374558 + 24.06570982441908 * d) % 24 + 24) % 24
-        val ha = Math.toRadians(gmst * 15 + DRESDEN_LON) - ra
-        val lat = Math.toRadians(DRESDEN_LAT)
+        val ha = Math.toRadians(gmst * 15 + place.lon) - ra
+        val lat = this.lat
         val elev = asin(sin(lat) * sin(dec) + cos(lat) * cos(dec) * cos(ha))
         val az = atan2(-sin(ha), tan(dec) * cos(lat) - sin(lat) * cos(ha))
-        return doubleArrayOf(Math.toDegrees(elev), (Math.toDegrees(az) + 360) % 360)
+        return doubleArrayOf(Math.toDegrees(elev), (Math.toDegrees(az) + 360) % 360, Math.toDegrees(dec))
     }
 
     /** 0 = Tag, 1 = tiefe Nacht */
@@ -792,7 +824,6 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         const val BLACK = 22
 
         const val DRESDEN_LAT = 51.05
-        const val DRESDEN_LON = 13.74
         /** Höhe des Himmelspols (Polarstern) im Bild, Anteil der Höhe */
         const val POLE_Y = 0.07f
         /** Sonnenhöhe bei Auf-/Untergang (Oberrand am Horizont, mit Lichtbrechung) */
@@ -980,12 +1011,16 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         // dem Horizont wie am Himmel (Wintermittag tief, Sommermittag hoch). Mond nachts auf einem Bogen.
         val sun = if (fixedHour == null) solar(System.currentTimeMillis()) else {
             val fp = ((hour - 6f) / 14f).toDouble()
-            doubleArrayOf(60.0 * sin(PI * fp), 90.0 + 180.0 * fp)
+            doubleArrayOf(60.0 * sin(PI * fp), 90.0 + 180.0 * fp, -90.0)
         }
         val sunUp = sun[0] > -1.5
         moonR = 0f // tagsüber kein Mond
         sunR = 0f // nachts keine Sonne
-        val p = if (sunUp) ((sun[1] - 90.0) / 180.0).toFloat().coerceIn(0.02f, 0.98f) else nightProgress()
+        // zieht die Sonne dort über den Norden (Südhalbkugel, zeitweise die Tropen), geht der Blick nach Norden:
+        // Osten rechts, Westen links
+        val north = fixedHour == null && sun[2] > place.lat
+        val side = if (north) 0.5 + (if (sun[1] > 180) sun[1] - 360 else sun[1]) / 180.0 else (sun[1] - 90.0) / 180.0
+        val p = if (sunUp) side.toFloat().coerceIn(0.02f, 0.98f) else moonPath()
         moonHorizonY = horizonY
         val arc = if (sunUp) (sun[0] / 30.0).toFloat().coerceIn(0f, 1f) else sin(PI * p).toFloat()
         val sx = w * (0.08f + 0.84f * p) / 2f
@@ -1163,7 +1198,7 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private val moonLitDir = arrayOfNulls<FloatArray>(2)
 
     /**
-     * Richtung zur Sonne, wie man sie von Dresden aus am Mond sieht: x = rechts, y = oben (zum Zenit),
+     * Richtung zur Sonne, wie man sie vom eingestellten Ort aus am Mond sieht: x = rechts, y = oben (zum Zenit),
      * z = zum Betrachter. Aus dem echten Stand von Sonne ([solar]) und Mond ([lunar]) – so stimmen
      * Fülle UND Neigung der Lichtseite (zunehmender Abendmond im Winter z. B. von rechts unten).
      * Viertens: um so viel (Bogenmaß, nach rechts) ist Norden am Mond gegen „oben“ gedreht – beim Aufgang liegt er
@@ -1186,14 +1221,14 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         // „rechts“ = Blickrichtung × oben
         val r = doubleArrayOf(m[1] * u[2] - m[2] * u[1], m[2] * u[0] - m[0] * u[2], m[0] * u[1] - m[1] * u[0])
         fun dot(a: DoubleArray, b: DoubleArray) = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-        val phi = Math.toRadians(DRESDEN_LAT)
+        val phi = lat
         val pole = doubleArrayOf(0.0, cos(phi), sin(phi))
         val turn = atan2(dot(pole, r), dot(pole, u))
         return floatArrayOf(dot(s, r).toFloat(), dot(s, u).toFloat(), (-dot(s, m)).toFloat(), turn.toFloat())
     }
 
     /**
-     * Mondhöhe und Himmelsrichtung (Grad, Richtung von Norden über Osten) in Dresden – vereinfachte
+     * Mondhöhe und Himmelsrichtung (Grad, Richtung von Norden über Osten) am Ort – vereinfachte
      * Mondbahn (Hauptstörungen), auf etwa ½ Grad genau; reicht für die Neigung der Lichtseite.
      */
     private fun lunar(ms: Long): DoubleArray {
@@ -1213,8 +1248,8 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         val ra = atan2(sin(lon) * cos(e) - tan(lat) * sin(e), cos(lon))
         val dec = asin(sin(lat) * cos(e) + cos(lat) * sin(e) * sin(lon))
         val gmst = ((18.697374558 + 24.06570982441908 * d) % 24 + 24) % 24
-        val ha = Math.toRadians(gmst * 15 + DRESDEN_LON) - ra
-        val phi = Math.toRadians(DRESDEN_LAT)
+        val ha = Math.toRadians(gmst * 15 + place.lon) - ra
+        val phi = Math.toRadians(place.lat)
         val elev = asin(sin(phi) * sin(dec) + cos(phi) * cos(dec) * cos(ha))
         val az = atan2(-sin(ha), tan(dec) * cos(phi) - sin(phi) * cos(ha))
         return doubleArrayOf(Math.toDegrees(elev), (Math.toDegrees(az) + 360) % 360)
@@ -1416,8 +1451,24 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         }
     }
 
+    /** Hintergrundsterne des Südhimmels – über Dresden nie zu sehen, nur an Orten nahe dem Äquator und südlich davon */
+    private val southStars = Random(11).let { r ->
+        val from = sin(Math.toRadians(40.0))
+        List(480) {
+            val m = r.nextFloat()
+            val dec = -asin(from + r.nextDouble() * (1 - from))
+            val ra = r.nextDouble() * 2 * PI
+            floatArrayOf(
+                (PI / 2 - dec).toFloat(), sin(ra).toFloat(), cos(ra).toFloat(), sin(dec).toFloat(), cos(dec).toFloat(),
+                0.35f + m * m * m * 1.6f, r.nextFloat() * 6.28f, 1.2f + r.nextFloat() * 3.2f, r.nextInt(5).toFloat(), 0f, 0f,
+            )
+        }
+    }
+
+    private val allStars = stars + southStars
+
     // Projektion des Nachthimmels (je Bild einmal gesetzt): Blick nach Norden, Polarstern oben mittig, Sterne kreisen
-    // nach echter Sternzeit für Dresden gegen den Uhrzeigersinn um den Pol. Stereografisch um den Nordpunkt des
+    // nach echter Sternzeit des Orts gegen den Uhrzeigersinn um den Pol. Stereografisch um den Nordpunkt des
     // Horizonts (wie in Planetariumsprogrammen, seit 22.12.2026): Der Horizont ist eine gerade Linie von Westen (linker
     // Rand) bis Osten (rechter Rand), Sternbilder behalten ihre Form, zu den Seiten hin werden sie größer. Vorher war
     // der Abstand vom Pol linear – dann lag links und rechts unten alles unter dem Horizont, die Ecken blieben leer.
@@ -1429,8 +1480,8 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private var skyHorizon = 0f
     private var projX = 0f
     private var projY = 0f
-    private val sinLat = sin(Math.toRadians(DRESDEN_LAT)).toFloat()
-    private val cosLat = cos(Math.toRadians(DRESDEN_LAT)).toFloat()
+    private var sinLat = 0f
+    private var cosLat = 1f
 
     private var projTime = 0L
     private var projW = 0
@@ -1445,14 +1496,18 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         projW = w
         projH = h
         val d = System.currentTimeMillis() / 86_400_000.0 + 2440587.5 - 2451545.0
-        val lst = Math.toRadians(((280.46061837 + 360.98564736629 * d + DRESDEN_LON) % 360 + 360) % 360)
+        val lst = Math.toRadians(((280.46061837 + 360.98564736629 * d + place.lon) % 360 + 360) % 360)
         skySinL = sin(lst).toFloat()
         skyCosL = cos(lst).toFloat()
         poleX = w / 2f
         poleY = h * POLE_Y
-        // genau unter dem Pol liegt der Nordhorizont, der Pol steht um die geografische Breite darüber
+        // genau unter dem Pol liegt der Nordhorizont, der Pol steht um die geografische Breite darüber: ab der Breite
+        // von Dresden immer oben im Bild, an südlicheren Orten im selben Maßstab entsprechend tiefer (am Äquator
+        // am Horizont, südlich davon darunter)
+        sinLat = sin(lat).toFloat()
+        cosLat = cos(lat).toFloat()
         skyHorizon = horizon
-        skyScale = (skyHorizon - poleY) / tan(Math.toRadians(DRESDEN_LAT) / 2).toFloat()
+        skyScale = (skyHorizon - poleY) / tan(max(lat, Math.toRadians(DRESDEN_LAT)) / 2).toFloat()
         return true
     }
 
@@ -1804,7 +1859,8 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             val unit = h / 1080f * 2f
             val sky = night * (1f - cover * 0.9f)
             val moved = setupSkyProjection(w, h)
-            for (s in stars) {
+            val field = if (place.lat < 20) allStars else stars
+            for (s in field) {
                 // Hintergrundsterne: nur die Lage zählt (die Landschaft verdeckt ohnehin alles unter dem Horizont)
                 if (moved) {
                     projectStar(s[1], s[2], s[3], s[4])
@@ -2164,7 +2220,7 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         // einzelne Namen: Polarstern (unter dem Stern) und Plejaden
         if (label > 0f) {
             val umi = constellations[0]
-            drawSkyLabel("Polarstern", umi.x[0], umi.y[0] + h * 0.03f, w, h, sky * label * 0.55f)
+            if (umi.vis[0] > 0f) drawSkyLabel("Polarstern", umi.x[0], umi.y[0] + h * 0.03f, w, h, sky * label * 0.55f)
             val single = constellations.last()
             if (single.vis[0] > 0f) {
                 drawSkyLabel("Plejaden", single.x[0], single.y[0] + h * 0.025f, w, h, sky * label * 0.55f)

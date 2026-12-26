@@ -7,8 +7,8 @@ import kotlin.math.abs
 
 /**
  * Ort für das Wetter (Einstellungen → Darstellung, Nutzerwunsch 26.12.2026), nur dieses Gerät; Vorgabe Dresden.
- * Er gilt für Wetterkachel, Wetterseite, Radar und das Wetter am Himmel der Startseite. Bild, Sonne, Mond und Sterne
- * bleiben Dresden.
+ * Er gilt für Wetterkachel, Wetterseite, Radar und den Himmel der Startseite: Wetter, Sonne, Mond, Planeten, Sterne.
+ * Nur das Bild der Stadt bleibt Dresden.
  */
 data class WeatherPlace(
     val name: String,
