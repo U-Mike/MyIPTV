@@ -119,7 +119,7 @@ class HomeActivity : AppActivity() {
         )
 
         /** Fernseher (Google TV und Fire TV) zuerst, dann die Handy-Fassung */
-        private val PKG_NETFLIX = listOf("com.android.settings", "com.netflix.mediaclient")
+        private val PKG_NETFLIX = listOf("com.netflix.ninja", "com.netflix.mediaclient")
 
         // kleine Kacheln, Kennung in Store.tileShown
         private const val TILE_YOUTUBE = "youtube"
@@ -683,18 +683,18 @@ class HomeActivity : AppActivity() {
         }
         // ◄ von Live-TV und ► von Downloads: immer auf die obere der beiden kleinen Kacheln
         findViewById<View>(R.id.btnLive).nextFocusLeftId =
-            column(R.id.tilesLeft, R.id.spaceLeft, listOf(R.id.btnYoutube to TILE_YOUTUBE, R.id.btnPrime to TILE_PRIME, R.id.btnNetflix to TILE_NETFLIX))
+            column(R.id.tilesLeft, R.id.spaceLeft, listOf(R.id.btnYoutube to TILE_YOUTUBE, R.id.btnPrime to TILE_PRIME))
         findViewById<View>(R.id.btnDownloads).nextFocusRightId =
-            column(R.id.tilesRight, R.id.spaceRight, listOf(R.id.weather to TILE_WEATHER, R.id.btnMusic to TILE_MUSIC))
+            column(R.id.tilesRight, R.id.spaceRight, listOf(R.id.weather to TILE_WEATHER, R.id.btnNetflix to TILE_NETFLIX, R.id.btnMusic to TILE_MUSIC))
         findViewById<TextView>(R.id.btnMusic).text = musicService().label
         showNetflixIcon()
-        // drei Kacheln links: die dritte hängt unter der Reihe – ▼ von den anderen führt trotzdem nach unten links
-        val three = listOf(TILE_YOUTUBE, TILE_PRIME, TILE_NETFLIX).all { Store.tileShown(this, it) }
-        for (id in listOf(R.id.btnLive, R.id.btnMovies, R.id.btnSeries, R.id.btnFav, R.id.btnDownloads, R.id.btnMusic)) {
+        // drei Kacheln rechts: die Musik hängt unter der Reihe – ▼ von den großen führt trotzdem nach unten links,
+        // ◄ von der Musik zu Downloads
+        val three = listOf(TILE_WEATHER, TILE_NETFLIX, TILE_MUSIC).all { Store.tileShown(this, it) }
+        for (id in listOf(R.id.btnLive, R.id.btnMovies, R.id.btnSeries, R.id.btnFav, R.id.btnDownloads)) {
             findViewById<View>(id).nextFocusDownId = if (three) R.id.btnSync else View.NO_ID
         }
-        findViewById<View>(R.id.weather).nextFocusDownId =
-            if (three && !Store.tileShown(this, TILE_MUSIC)) R.id.btnSync else View.NO_ID
+        findViewById<View>(R.id.btnMusic).nextFocusLeftId = if (three) R.id.btnDownloads else View.NO_ID
     }
 
     /** Menü-/Einstellungstaste der Fernbedienung (Fire TV): öffnet die Einstellungen von MyIPTV. */
@@ -980,7 +980,7 @@ class HomeActivity : AppActivity() {
                     value = { chosen(Look.Kind.BACKGROUND) }, more = true) { colorMenu(Look.Kind.BACKGROUND) }
                 list += MenuRow(MENU_FRAME, R.drawable.ic_m_frame, "Rahmenfarbe", "Linien um Kacheln, Fenster und Felder",
                     value = { chosen(Look.Kind.FRAME) }, more = true) { colorMenu(Look.Kind.FRAME) }
-                list += MenuRow(MENU_TILES, R.drawable.ic_m_tiles, "Kacheln", "YouTube, Prime Video, Netflix, Wetter, Musik",
+                list += MenuRow(MENU_TILES, R.drawable.ic_m_tiles, "Kacheln", "YouTube, Prime Video, Wetter, Netflix, Musik",
                     more = true) { tilesMenu() }
                 list += MenuRow(MENU_PLACE, R.drawable.ic_m_weather, "Ort für das Wetter", "Kachel, Wetterseite, Radar und Himmel",
                     value = { Store.weatherPlace(this).name }, more = true) { placeMenu() }
@@ -1147,8 +1147,8 @@ class HomeActivity : AppActivity() {
         val rows = listOf(
             tile(0, R.drawable.ic_tile_youtube, "YouTube", TILE_YOUTUBE),
             tile(1, R.drawable.ic_tile_prime, "Prime Video", TILE_PRIME),
-            tile(2, R.drawable.ic_tile_netflix, "Netflix", TILE_NETFLIX),
-            tile(3, R.drawable.ic_m_weather, "Wetter", TILE_WEATHER),
+            tile(2, R.drawable.ic_m_weather, "Wetter", TILE_WEATHER),
+            tile(3, R.drawable.ic_tile_netflix, "Netflix", TILE_NETFLIX),
             tile(4, R.drawable.ic_tile_music, "Musik", TILE_MUSIC),
             MenuRow(5, R.drawable.ic_m_play, "Musikdienst", "Öffnet sich über die Kachel „Musik“",
                 value = { musicService().name }, more = true) { musicMenu() },

@@ -92,28 +92,6 @@
                 android:text="Prime"
                 android:textSize="10sp"
                 tools:ignore="HardcodedText" />
-
-            <!-- abgeschaltet, bis man sie hinzufügt; als dritte steht sie unter der Kachelreihe -->
-            <Button
-                android:id="@+id/btnNetflix"
-                style="@style/Tile"
-                android:nextFocusRight="@id/btnLive"
-                android:visibility="gone"
-                android:background="@drawable/tile_bg_small"
-                android:layout_width="61dp"
-                android:layout_height="61dp"
-                android:drawableTop="@drawable/ic_tile_netflix"
-                android:drawablePadding="1dp"
-                android:minWidth="0dp"
-                android:minHeight="0dp"
-                android:paddingStart="2dp"
-                android:paddingTop="10dp"
-                android:paddingEnd="2dp"
-                android:paddingBottom="6dp"
-                android:singleLine="true"
-                android:text="Netflix"
-                android:textSize="10sp"
-                tools:ignore="HardcodedText" />
         </LinearLayout>
 
         <Space android:id="@+id/spaceLeft" android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
@@ -151,6 +129,27 @@
                 android:padding="2dp"
                 android:text="–°"
                 android:textSize="17sp"
+                tools:ignore="HardcodedText" />
+
+            <!-- abgeschaltet, bis man sie hinzufügt; steht unter dem Wetter, die Musik dann darunter -->
+            <Button
+                android:id="@+id/btnNetflix"
+                style="@style/Tile"
+                android:visibility="gone"
+                android:background="@drawable/tile_bg_small"
+                android:layout_width="61dp"
+                android:layout_height="61dp"
+                android:drawableTop="@drawable/ic_tile_netflix"
+                android:drawablePadding="1dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingStart="2dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="2dp"
+                android:paddingBottom="6dp"
+                android:singleLine="true"
+                android:text="Netflix"
+                android:textSize="10sp"
                 tools:ignore="HardcodedText" />
 
             <!-- Musikdienst (Amazon Music oder Spotify, Einstellungen → Darstellung → Kacheln); Name setzt HomeActivity -->
