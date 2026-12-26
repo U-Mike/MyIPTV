@@ -717,6 +717,9 @@ class HomeActivity : AppActivity() {
             findViewById<View>(id).nextFocusDownId = if (shown.size > 2) R.id.btnSync else View.NO_ID
         }
         shown.forEachIndexed { i, id -> findViewById<View>(id).nextFocusLeftId = if (i > 1) R.id.btnDownloads else View.NO_ID }
+        // ▲ von unten links: zur unteren Kachel darüber, nicht quer hinüber zu den hängenden rechts
+        val up = listOf(R.id.btnPrime to TILE_PRIME, R.id.btnYoutube to TILE_YOUTUBE).firstOrNull { Store.tileShown(this, it.second) }?.first ?: R.id.btnLive
+        for (id in listOf(R.id.btnSettings, R.id.btnSync)) findViewById<View>(id).nextFocusUpId = up
     }
 
     /** Menü-/Einstellungstaste der Fernbedienung (Fire TV): öffnet die Einstellungen von MyIPTV. */
