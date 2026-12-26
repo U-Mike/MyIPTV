@@ -172,6 +172,16 @@ class HomeActivity : AppActivity() {
         findViewById<View>(R.id.btnSettings).setOnClickListener { showSettings() }
         syncLabel = findViewById(R.id.syncLabel)
         styleFooter()
+        // Winterbild von Wehrsdorf: weiße Schrift vor hellem Schnee – dort mit dunklem Schatten dahinter (Nutzerwunsch)
+        findViewById<TextShade>(R.id.textShade).let { shade ->
+            shade.attach(
+                listOf(findViewById(R.id.clock), findViewById(R.id.date)),
+                listOf(findViewById(R.id.btnSettings), syncLabel, findViewById(R.id.profileName)),
+            )
+            findViewById<SkyView>(R.id.sky).onPicture = {
+                shade.visibility = if (it == "wehrsdorf_winter") View.VISIBLE else View.GONE
+            }
+        }
         btnSync = findViewById(R.id.btnSync)
         syncIcon = findViewById(R.id.syncIcon)
         btnSync.setOnClickListener { syncLibrary() }
