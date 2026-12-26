@@ -1,7 +1,7 @@
 import Foundation
 
 /// Ort für das Wetter (Einstellungen → Darstellung), nur dieses Gerät; Vorgabe Dresden – wie `data/WeatherPlace.kt`.
-/// Er gilt für Kachel, Wetterseite, Radar und den Himmel (Wetter, Sonne, Mond, Planeten, Sterne). Nur das Bild der Stadt bleibt Dresden.
+/// Er gilt für Kachel, Wetterseite, Radar und den Himmel (Wetter, Sonne, Mond, Planeten, Sterne). Das Bild bleibt Dresden, außer der Ort hat ein eigenes (`scene`).
 struct Place: Codable, Hashable, Sendable {
     var name: String, region: String, lat: Double, lon: Double
 
@@ -24,6 +24,9 @@ struct Place: Codable, Hashable, Sendable {
         // der heutige Schnee gehörte zum alten Ort
         d.removeObject(forKey: "snow_day"); d.removeObject(forKey: "city_snow_day")
     }
+
+    /// Ort mit eigenem Bild auf der Startseite („<ort>_<jahreszeit>“ aus `ios/tools/bilder.py`), sonst nil = Dresden
+    var scene: String? { abs(lat - 51.0548) < 0.03 && abs(lon - 14.3875) < 0.04 ? "wehrsdorf" : nil }
 
     /// Zeiten kommen in der Ortszeit
     var query: String { "latitude=\(lat)&longitude=\(lon)&timezone=auto" }

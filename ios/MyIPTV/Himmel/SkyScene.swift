@@ -24,7 +24,7 @@ final class SkyScene: SKScene {
     private let fog = SKSpriteNode(), flash = SKSpriteNode(color: .white, size: .zero)
 
     // Zustand
-    private struct Season: Decodable { let horizon: Double; let skyline: [Double] }
+    private struct Season: Decodable { let horizon: Double; let skyline: [Double]; var focus: Double? }
     private static let seasons: [String: Season] = {
         guard let u = Bundle.main.url(forResource: "himmel", withExtension: "json"), let d = try? Data(contentsOf: u) else { return [:] }
         return (try? JSONDecoder().decode([String: Season].self, from: d)) ?? [:]
@@ -81,6 +81,8 @@ final class SkyScene: SKScene {
                 if d.string(forKey: "city_snow_day") == today { s = "winter" } else if d.string(forKey: "snow_day") == today { s = "highland" }
             }
         }
+        // eigenes Bild des Orts; fehlt die Jahreszeit dort (noch), gilt das Herbstbild
+        if let o = SkyMath.place.scene { s = Self.seasons["\(o)_\(s)"] != nil ? "\(o)_\(s)" : "\(o)_autumn" }
         guard s != season, Self.seasons[s] != nil else { return }
         season = s
         func image(_ n: String) -> UIImage? { Bundle.main.path(forResource: "\(s)_\(n)", ofType: "png").flatMap(UIImage.init(contentsOfFile:)) }
@@ -94,9 +96,9 @@ final class SkyScene: SKScene {
         guard let s = Self.seasons[season], w > 1 else { return }
         var lw = w, lh = w * 756 / 1344, x = 0.0
         if h > w {
-            // Hochformat: Ausschnitt mit der Frauenkirche
+            // Hochformat: Ausschnitt mit der Kirche
             lh = max(lh, h * 0.6); lw = lh * 1344 / 756
-            x = min(0, max(w - lw, w * 0.5 - lw * 0.24))
+            x = min(0, max(w - lw, w * 0.5 - lw * (s.focus ?? 0.24)))
         }
         // breiter als der Fernseher (iPhone quer): Horizont bleibt auf gleicher Höhe, unten fällt etwas Wasser weg
         let y = lh > h ? s.horizon * (h - lh) : h - lh
@@ -751,7 +753,7 @@ final class SkyScene: SKScene {
         guard w > 1, !season.isEmpty else { return }
         let dt = last == 0 ? 0 : min(0.1, t - last), now = Date()
         last = t
-        if place != SkyMath.place { place = SkyMath.place; dayKey = .min; projTime = 0; coverSet = false; weather = nil; dirty = true }
+        if place != SkyMath.place { place = SkyMath.place; dayKey = .min; projTime = 0; coverSet = false; weather = nil; dirty = true; checkSeason() }
         if dirty || t - lastBuild > 60 { lastBuild = t; rebuild(now) }
         moon.isHidden = moonR <= 0 || moonAlpha <= 0.02
         if !moon.isHidden {

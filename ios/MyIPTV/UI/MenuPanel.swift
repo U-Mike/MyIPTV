@@ -191,7 +191,7 @@ struct MenuPanel: View {
             l.append(Row(id: "r", icon: "ic_m_frame", title: "Rahmenfarbe", desc: "Linien um Kacheln, Fenster und Felder", value: colorName(.frame), more: true) { push(.color(.frame)) })
             l.append(Row(id: "k", icon: "ic_m_tiles", title: "Kacheln", desc: "YouTube, Prime Video, Wetter, Musik", more: true) { push(.tiles) })
             l.append(Row(id: "o", icon: "ic_m_weather", title: "Ort für das Wetter", desc: "Kachel, Wetterseite, Radar und Himmel", value: Place.current.name, more: true) { push(.place) })
-            l.append(Row(id: "j", icon: "ic_m_season", title: "Jahreszeit", desc: "Bild von Dresden auf der Startseite", value: SkyView.seasons.first { $0.0 == season }?.1 ?? "", more: true) { push(.season) })
+            l.append(Row(id: "j", icon: "ic_m_season", title: "Jahreszeit", desc: "Bild auf der Startseite", value: SkyView.seasons.first { $0.0 == season }?.1 ?? "", more: true) { push(.season) })
             l.append(Row(id: "i", icon: "ic_m_moon", title: "Ruheansicht", desc: "Nur Himmel, Uhr und Temperatur", value: delay <= 0 ? "aus" : "nach " + idleText(delay), more: true) { push(.idle) })
             return l
         case .tiles:

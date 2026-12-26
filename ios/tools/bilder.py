@@ -21,8 +21,14 @@ LAMPS = [(174,530,HIGH),(298,530,HIGH),(361,531,HIGH),(394,530,HIGH),(298,572,LO
 def lum(a): return (a[..., 0].astype(int) * 299 + a[..., 1].astype(int) * 587 + a[..., 2].astype(int) * 114) // 1000
 
 
+# weitere Orte (SkyView.SCENES): Bilder „<ort>_<jahreszeit>.jpg“, Laternen von Hand, Bildmitte im Hochformat
+SCENES = {"wehrsdorf": {"lamps": [], "focus": .36}}
+
+
 def layers(name):
-    px = np.asarray(Image.open(f"{RES}drawable-nodpi/dresden_{name}.jpg").convert("RGB"))
+    scene = SCENES.get(name.split("_")[0])
+    lampen = scene["lamps"] if scene else LAMPS
+    px = np.asarray(Image.open(f"{RES}drawable-nodpi/{'' if scene else 'dresden_'}{name}.jpg").convert("RGB"))
     h, w, _ = px.shape
     limit = int(h * .62)
     black = px.max(2) <= 22
@@ -38,17 +44,25 @@ def layers(name):
         if sl[0].stop <= row and m.sum() >= 6: sky[sl] |= m
     lowest = np.sort(np.where(sky.any(0), h - 1 - sky[::-1].argmax(0), 0))
     horizon = (lowest[w // 2] + 2) / h
-    band = nd.binary_dilation(sky, np.ones((7, 7))) & ~sky
+    # neue Orte mit schmaler Kante (1 statt 3 Punkte): dunkle, feine Turmspitzen würden sonst durchsichtig
+    fein = bool(scene)
+    band = nd.binary_dilation(sky, np.ones((3, 3) if fein else (7, 7))) & ~sky
     band[:3] = band[limit:] = False; band[:, :3] = band[:, w - 3:] = False
     l = lum(px); fixed = px.copy(); alpha = np.where(sky, 0, 255)
     solid = ~sky & ~band
     for y, x in zip(*np.nonzero(band)):
+        dunn = 0  # haarfeine dunkle Teile (Stab der Wetterfahne) nur angedeutet statt schwarzer Punkte
         s = solid[y:y + 6, x - 2:x + 3]
         c = px[y:y + 6, x - 2:x + 3][s]
-        if not len(c):
+        if fein:
+            s = solid[y - 2:y + 3, x - 2:x + 3]; c = px[y - 2:y + 3, x - 2:x + 3][s]
+            if not len(c):  # nur wenige Punkte breit: der hellste in der Nähe
+                n = px[y - 2:y + 3, x - 2:x + 3].reshape(-1, 3); c = n[[lum(n).argmax()]]
+                dunn = 80
+        elif not len(c):
             s = solid[max(0, y - 4):y + 5, max(0, x - 4):x + 5]; c = px[max(0, y - 4):y + 5, max(0, x - 4):x + 5][s]
             if not len(c): continue
-        land = c.astype(int).sum(0) // len(c); ll = int(lum(land))
+        land = c.astype(int).sum(0) // len(c); ll = max(dunn, int(lum(land)))
         a = min(1, l[y, x] / max(1, ll))
         alpha[y, x] = int(a * 255)
         if a < .98 or l[y, x] > ll + 12: fixed[y, x] = land
@@ -62,7 +76,7 @@ def layers(name):
     m = opaque & (r > 150) & (r - b > 45) & (l - mean > 22); m[:wt] = False; m[:, int(w * .75):] = False
     water[m] = land[m]
     reach = np.zeros(w, int); shore = int(h * 625 / 756)
-    for lx, ly, kind in LAMPS:
+    for lx, ly, kind in lampen:
         cx, cy = lx, ly; br = kind == BRIDGE; t = bridge if br else lamps
         if kind != MAST:
             for dy in range(-4, 5):
@@ -99,7 +113,9 @@ def layers(name):
     for n, i in (("land", land), ("lamps", lamps), ("water", water), ("bridge", bridge), ("glow", glow)):
         Image.fromarray(i).save(f"{OUT}{name}_{n}.png")
     line = np.where((land[..., 3] >= 64).any(0), (land[..., 3] >= 64).argmax(0), h) / h
-    return {"horizon": round(float(horizon), 5), "skyline": [round(float(v), 4) for v in line[::4]]}
+    out = {"horizon": round(float(horizon), 5), "skyline": [round(float(v), 4) for v in line[::4]]}
+    if scene: out["focus"] = scene["focus"]
+    return out
 
 
 def icons():
@@ -123,7 +139,8 @@ def icons():
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
-    json.dump({n: layers(n) for n in ("spring", "summer", "autumn", "winter", "highland")}, open(OUT + "himmel.json", "w"))
+    weitere = sorted(os.path.basename(f)[:-4] for o in SCENES for f in glob.glob(f"{RES}drawable-nodpi/{o}_*.jpg"))
+    json.dump({n: layers(n) for n in ["spring", "summer", "autumn", "winter", "highland"] + weitere}, open(OUT + "himmel.json", "w"))
     icons()
     shutil.copy(RES + "drawable-nodpi/moon.jpg", OUT + "mond.jpg")
     for n in ("sternbilder.txt", "d3-celestial-LICENSE.txt"): shutil.copy(R + "app/src/main/assets/" + n, OUT + n)
