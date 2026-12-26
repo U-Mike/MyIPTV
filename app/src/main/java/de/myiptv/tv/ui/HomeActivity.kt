@@ -121,10 +121,14 @@ class HomeActivity : AppActivity() {
         /** Fernseher (Google TV und Fire TV) zuerst, dann die Handy-Fassung */
         private val PKG_NETFLIX = listOf("com.netflix.ninja", "com.netflix.mediaclient")
 
+        /** US-Fassung (Google TV und Fire TV), internationale Fassung, Handy; andere findet [paramountPkgs] am Namen */
+        private val PKG_PARAMOUNT = listOf("com.cbs.ott", "com.cbs.ca", "com.cbs.app")
+
         // kleine Kacheln, Kennung in Store.tileShown
         private const val TILE_YOUTUBE = "youtube"
         private const val TILE_PRIME = "prime"
         private const val TILE_NETFLIX = Store.TILE_NETFLIX
+        private const val TILE_PARAMOUNT = Store.TILE_PARAMOUNT
         private const val TILE_WEATHER = "weather"
         private const val TILE_MUSIC = "music"
 
@@ -172,6 +176,7 @@ class HomeActivity : AppActivity() {
         findViewById<View>(R.id.btnYoutube).setOnClickListener { openApp(PKG_YOUTUBE, "YouTube") }
         findViewById<View>(R.id.btnPrime).setOnClickListener { openApp(PKG_PRIME, "Prime Video") }
         findViewById<View>(R.id.btnNetflix).setOnClickListener { openApp(PKG_NETFLIX, "Netflix") }
+        findViewById<View>(R.id.btnParamount).setOnClickListener { openApp(paramountPkgs(), "Paramount+") }
         findViewById<View>(R.id.btnMusic).setOnClickListener { musicService().let { openApp(it.pkgs, it.name) } }
         applyTiles()
         findViewById<View>(R.id.btnSettings).setOnClickListener { showSettings() }
@@ -658,13 +663,26 @@ class HomeActivity : AppActivity() {
         return MUSIC.firstOrNull { it.id == id } ?: MUSIC.firstOrNull { appIntent(it.pkgs) != null } ?: MUSIC[0]
     }
 
-    /** Netflix-Kachel mit dem Symbol der installierten App (wie jeder Startbildschirm), sonst das eigene Popcorn-Symbol */
-    private fun showNetflixIcon() {
-        val own = PKG_NETFLIX.firstNotNullOfOrNull { runCatching { packageManager.getApplicationIcon(it) }.getOrNull() }
-        val icon = own ?: androidx.core.content.ContextCompat.getDrawable(this, R.drawable.ic_tile_netflix) ?: return
+    /** Paramount+: bekannte Paketnamen, sonst eine installierte TV-App dieses Namens (der Paketname ist je Land verschieden) */
+    private fun paramountPkgs(): List<String> {
+        if (appIntent(PKG_PARAMOUNT) != null) return PKG_PARAMOUNT
+        val tv = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+        return runCatching {
+            packageManager.queryIntentActivities(tv, 0)
+                // erst am Paketnamen aussortieren: die Namen aller Apps zu laden dauert auf den Sticks
+                .filter { r -> listOf("cbs", "paramount", "viacom").any { it in r.activityInfo.packageName } }
+                .filter { it.loadLabel(packageManager).startsWith("Paramount", ignoreCase = true) }
+                .map { it.activityInfo.packageName }
+        }.getOrDefault(emptyList())
+    }
+
+    /** Kachel mit dem Symbol der installierten App (wie jeder Startbildschirm), sonst das eigene Symbol [fallback] */
+    private fun showAppIcon(tile: Int, pkgs: List<String>, fallback: Int) {
+        val own = pkgs.firstNotNullOfOrNull { runCatching { packageManager.getApplicationIcon(it) }.getOrNull() }
+        val icon = own ?: androidx.core.content.ContextCompat.getDrawable(this, fallback) ?: return
         val size = (24 * resources.displayMetrics.density).toInt()
         icon.setBounds(0, 0, size, size)
-        findViewById<TextView>(R.id.btnNetflix).setCompoundDrawables(null, icon, null, null)
+        findViewById<TextView>(tile).setCompoundDrawables(null, icon, null, null)
     }
 
     /** gewählte Kacheln zeigen; eine leere Spalte verschwindet samt Abstand, die übrigen Kacheln verteilen sich */
@@ -681,20 +699,27 @@ class HomeActivity : AppActivity() {
             findViewById<View>(space).visibility = vis
             return first
         }
+        val right = listOf(
+            R.id.weather to TILE_WEATHER, R.id.btnNetflix to TILE_NETFLIX, R.id.btnParamount to TILE_PARAMOUNT, R.id.btnMusic to TILE_MUSIC,
+        )
         // ◄ von Live-TV und ► von Downloads: immer auf die obere der beiden kleinen Kacheln
         findViewById<View>(R.id.btnLive).nextFocusLeftId =
             column(R.id.tilesLeft, R.id.spaceLeft, listOf(R.id.btnYoutube to TILE_YOUTUBE, R.id.btnPrime to TILE_PRIME))
         findViewById<View>(R.id.btnDownloads).nextFocusRightId =
-            column(R.id.tilesRight, R.id.spaceRight, listOf(R.id.weather to TILE_WEATHER, R.id.btnNetflix to TILE_NETFLIX, R.id.btnMusic to TILE_MUSIC))
+            column(R.id.tilesRight, R.id.spaceRight, right)
         findViewById<TextView>(R.id.btnMusic).text = musicService().label
-        showNetflixIcon()
-        // drei Kacheln rechts: die Musik hängt unter der Reihe – ▼ von den großen führt trotzdem nach unten links,
-        // ◄ von der Musik zu Downloads
-        val three = listOf(TILE_WEATHER, TILE_NETFLIX, TILE_MUSIC).all { Store.tileShown(this, it) }
+        if (Store.tileShown(this, TILE_NETFLIX)) showAppIcon(R.id.btnNetflix, PKG_NETFLIX, R.drawable.ic_tile_netflix)
+        if (Store.tileShown(this, TILE_PARAMOUNT)) showAppIcon(R.id.btnParamount, paramountPkgs(), R.drawable.ic_tile_paramount)
+        // ab der dritten Kachel rechts hängen sie unter der Reihe – ▼ von den großen führt trotzdem nach unten links,
+        // ◄ von den hängenden zu Downloads
+        val shown = right.filter { Store.tileShown(this, it.second) }.map { it.first }
         for (id in listOf(R.id.btnLive, R.id.btnMovies, R.id.btnSeries, R.id.btnFav, R.id.btnDownloads)) {
-            findViewById<View>(id).nextFocusDownId = if (three) R.id.btnSync else View.NO_ID
+            findViewById<View>(id).nextFocusDownId = if (shown.size > 2) R.id.btnSync else View.NO_ID
         }
-        findViewById<View>(R.id.btnMusic).nextFocusLeftId = if (three) R.id.btnDownloads else View.NO_ID
+        shown.forEachIndexed { i, id -> findViewById<View>(id).nextFocusLeftId = if (i > 1) R.id.btnDownloads else View.NO_ID }
+        // ▲ von unten links: zur unteren Kachel darüber, nicht quer hinüber zu den hängenden rechts
+        val up = listOf(R.id.btnPrime to TILE_PRIME, R.id.btnYoutube to TILE_YOUTUBE).firstOrNull { Store.tileShown(this, it.second) }?.first ?: R.id.btnLive
+        for (id in listOf(R.id.btnSettings, R.id.btnSync)) findViewById<View>(id).nextFocusUpId = up
     }
 
     /** Menü-/Einstellungstaste der Fernbedienung (Fire TV): öffnet die Einstellungen von MyIPTV. */
@@ -980,7 +1005,7 @@ class HomeActivity : AppActivity() {
                     value = { chosen(Look.Kind.BACKGROUND) }, more = true) { colorMenu(Look.Kind.BACKGROUND) }
                 list += MenuRow(MENU_FRAME, R.drawable.ic_m_frame, "Rahmenfarbe", "Linien um Kacheln, Fenster und Felder",
                     value = { chosen(Look.Kind.FRAME) }, more = true) { colorMenu(Look.Kind.FRAME) }
-                list += MenuRow(MENU_TILES, R.drawable.ic_m_tiles, "Kacheln", "YouTube, Prime Video, Wetter, Netflix, Musik",
+                list += MenuRow(MENU_TILES, R.drawable.ic_m_tiles, "Kacheln", "YouTube, Prime Video, Wetter, Netflix, Paramount+, Musik",
                     more = true) { tilesMenu() }
                 list += MenuRow(MENU_PLACE, R.drawable.ic_m_weather, "Ort für das Wetter", "Kachel, Wetterseite, Radar und Himmel",
                     value = { Store.weatherPlace(this).name }, more = true) { placeMenu() }
@@ -1149,8 +1174,9 @@ class HomeActivity : AppActivity() {
             tile(1, R.drawable.ic_tile_prime, "Prime Video", TILE_PRIME),
             tile(2, R.drawable.ic_m_weather, "Wetter", TILE_WEATHER),
             tile(3, R.drawable.ic_tile_netflix, "Netflix", TILE_NETFLIX),
-            tile(4, R.drawable.ic_tile_music, "Musik", TILE_MUSIC),
-            MenuRow(5, R.drawable.ic_m_play, "Musikdienst", "Öffnet sich über die Kachel „Musik“",
+            tile(4, R.drawable.ic_tile_paramount, "Paramount+", TILE_PARAMOUNT),
+            tile(5, R.drawable.ic_tile_music, "Musik", TILE_MUSIC),
+            MenuRow(6, R.drawable.ic_m_play, "Musikdienst", "Öffnet sich über die Kachel „Musik“",
                 value = { musicService().name }, more = true) { musicMenu() },
         )
         openDialog = glassMenu("Kacheln", "Einstellungen › Darstellung", rows, selected) { showSettings(MENU_TILES) }
@@ -1162,10 +1188,10 @@ class HomeActivity : AppActivity() {
             MenuRow(i, 0, m.name, if (appIntent(m.pkgs) == null) "Auf diesem Gerät nicht installiert" else null) {
                 Store.setMusicService(this, m.id)
                 applyTiles()
-                tilesMenu(5)
+                tilesMenu(6)
             }
         }
-        openDialog = glassMenu("Musikdienst", "Einstellungen › Darstellung › Kacheln", rows, current, current) { tilesMenu(5) }
+        openDialog = glassMenu("Musikdienst", "Einstellungen › Darstellung › Kacheln", rows, current, current) { tilesMenu(6) }
     }
 
     /** Android: Systemeinstellungen oder zum Startbildschirm des Geräts (Google TV bzw. Original) wechseln */

@@ -40,6 +40,14 @@
         <package android:name="com.amazon.firebat" />
         <package android:name="com.netflix.ninja" />
         <package android:name="com.netflix.mediaclient" />
+        <package android:name="com.cbs.ott" />
+        <package android:name="com.cbs.ca" />
+        <package android:name="com.cbs.app" />
+        <!-- Paramount+ heißt je Land anders: unter den TV-Apps am Namen suchen -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+        </intent>
         <package android:name="com.amazon.music.tv" />
         <package android:name="com.amazon.bueller.music" />
         <package android:name="com.amazon.mp3" />
