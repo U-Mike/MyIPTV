@@ -7,9 +7,11 @@ st(){ adb shell am force-stop de.myiptv.tv; adb shell am start -W -n de.myiptv.t
 k(){ for x in "$@"; do adb shell input keyevent $x; sleep 0.5; done; }
 p(){ sleep 2; adb exec-out screencap -p > $O/$1.png; }
 OK=23; U=19; D=20; L=21; R=22; B=4
-st --ei sel -1; sleep 14; k 82; sleep 3; k $D $D $D; p 00_haupt; k $OK; sleep 3; k $D $D; p 01_menue; k $OK; sleep 2; p 02_skala; k $L $L $L $L $L $D $D; p 02b_farbe; k $OK; p 03_fokus_knopf; k $OK; sleep 7; p 04_nach_wahl
-k $B; sleep 1; k $B; sleep 1; k $L $R; p 05_start; k 82; sleep 3; k $U $D $D $D $D $D $OK; sleep 2; p 06_hilfe; k $B $B
-if [ $1 -ge 29 ]; then st --ei sel 45 --ei edge 78 --ez stereo true; sleep 9; k $R; p 10_3d; k 82; sleep 2; p 11_3d_menue; fi
+st --ei sel -1; sleep 14; p 00_start; k 82; sleep 3; k $D $D $D $OK; sleep 2; k $D $D $D $D; p 01_darstellung; k $OK; sleep 2; p 02_ort
+k $D $OK; sleep 3; p 03_formular; adb shell input text Xqzzyw; k 66; sleep 4; p 04_nichts; k $B; sleep 2; p 05_zurueck
+k $OK; sleep 2; adb shell input text Neustadt; k 66; sleep 5; p 06_treffer; k $B; sleep 2; p 07_formular_wieder; k $B; sleep 1
+k $OK; sleep 2; adb shell input text Rostock; k 66; sleep 5; p 08_rostock; k $OK; sleep 4; p 09_gewaehlt; k $OK; sleep 2; p 10_ort_haken; k $B $B $B; sleep 1; p 11_start
+k $R $R $R $R $R $R $R; p 12_kachel; k $OK; sleep 14; p 13_wetter; k $B; sleep 2; p 14_zurueck
 adb logcat -d | grep -E "AndroidRuntime|FATAL|Force finishing" | tail -200 > $O/log.txt
 adb logcat -d -b crash > $O/crash.txt
 true
