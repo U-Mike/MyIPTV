@@ -12,6 +12,14 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <!-- dunkler Schatten hinter Uhr und Playlist-Zeilen, nur vor hellem Schnee (Winterbild von Wehrsdorf) -->
+    <de.myiptv.tv.ui.TextShade
+        android:id="@+id/textShade"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+
     <!-- aktuelle Playliste und Gültigkeit, unauffällig unten links unter dem Zahnrad -->
     <TextView
         android:id="@+id/profileName"
