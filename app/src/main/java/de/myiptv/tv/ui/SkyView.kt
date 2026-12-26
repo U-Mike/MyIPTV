@@ -56,7 +56,7 @@ import kotlin.random.Random
  */
 class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
 
-    /** Aktuelles Wetter (Dresden) – Bewölkung, Regen, Schnee, Nebel, Gewitter. */
+    /** Aktuelles Wetter am eingestellten Ort – Bewölkung, Regen, Schnee, Nebel, Gewitter. */
     var weather: Weather? = null
         set(value) {
             field = value
@@ -167,7 +167,9 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         place = de.myiptv.tv.data.Store.weatherPlace(context)
         sunDay = Long.MIN_VALUE
         projTime = 0L
-        backDirty = true
+        // das Wetter des neuen Orts gilt gleich ganz, statt vom alten aus zu gleiten
+        coverSet = false
+        weather = null
         invalidate()
     }
 
