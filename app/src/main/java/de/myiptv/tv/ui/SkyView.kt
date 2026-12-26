@@ -380,7 +380,9 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             while (y < limit && sky[y * w + x]) y++
             firstLand[x] = y
         }
-        val horizonRow = firstLand.sortedArray()[w / 2]
+        // Bilder anderer Orte: Lücken in Baumkronen reichen etwas unter die Horizontlinie
+        val fine = '_' in season
+        val horizonRow = firstLand.sortedArray()[w / 2] + if (fine) 14 else 0
         val seen = BooleanArray(w * h)
         val region = IntArray(w * limit)
         for (start in 0 until horizonRow * w) {
@@ -425,7 +427,6 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         // Danach die Deckkraft am Rand um einen Pixel glätten (weiche statt treppiger Kante beim Vergrößern).
         // Bilder anderer Orte: schmale Kante (1 statt 3 Pixel) – dunkle, feine Teile wie die Turmspitze von
         // Wehrsdorf würden sonst durchsichtig. Dresden bleibt, wie vom Nutzer abgenommen.
-        val fine = '_' in season
         val edge = if (fine) 1 else 3
         val band = BooleanArray(w * h)
         for (y in 3 until limit) for (x in 3 until w - 3) {
@@ -481,6 +482,13 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             // nur die Kantenpixel direkt am Himmel bekommen die Landfarbe; weiter innen bleibt das Bild,
             // ist es aber heller als die Landschaft (Überschwinger), wird es auf diese begrenzt
             fixed[i] = if (a < 0.98f || lum(px[i]) > lum(land) + 12) land else px[i]
+        }
+        // die äußersten drei Spalten haben keine Kantenrechnung: dort wie die vierte (sonst dunkle Punkte am Bildrand)
+        if (fine) for (y in 0 until limit) for (k in 0..2) {
+            fixed[y * w + k] = fixed[y * w + 3]
+            alpha[y * w + k] = alpha[y * w + 3]
+            fixed[y * w + w - 1 - k] = fixed[y * w + w - 4]
+            alpha[y * w + w - 1 - k] = alpha[y * w + w - 4]
         }
         // kein zusätzliches Weichzeichnen der Kante – ohne sieht der Horizont gut aus (Nutzer, 29.11.2026)
         for (i in px.indices) {
@@ -866,7 +874,14 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
          * Eigene Bilder für Orte ([de.myiptv.tv.data.WeatherPlace.scene], Nutzerwunsch 26.12.2026): 1344×756, schwarzer
          * Himmel, Name „<ort>_<jahreszeit>“ (spring, summer, autumn, winter). Neue Jahreszeiten nur hier eintragen.
          */
-        val SCENES = mapOf("wehrsdorf" to mapOf("wehrsdorf_autumn" to R.drawable.wehrsdorf_autumn))
+        val SCENES = mapOf(
+            "wehrsdorf" to mapOf(
+                "wehrsdorf_autumn" to R.drawable.wehrsdorf_autumn,
+                "wehrsdorf_winter" to R.drawable.wehrsdorf_winter,
+                "wehrsdorf_spring" to R.drawable.wehrsdorf_spring,
+                "wehrsdorf_summer" to R.drawable.wehrsdorf_summer,
+            ),
+        )
 
         /**
          * Nachts warm beleuchtete Fenster (Nutzerwunsch 26.12.2026), einzeln aus dem Bild abgelesen: x0, y0, x1, y1 (ohne
