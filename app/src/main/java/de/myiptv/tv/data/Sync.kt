@@ -114,6 +114,8 @@ object Sync {
 
     fun syncNow() {
         if (!started) return
+        // Favoriten und Kategorien auch über GitHub – für Geräte, die gerade nicht im Heimnetz sind
+        de.myiptv.tv.ui.ListShare.sync(app)
         for ((name, addr) in peers) io.execute { exchange(name, addr) }
         // Geräte, die zwischendurch nicht erreichbar waren (aus, neu installiert, neuer Port), fallen aus der Liste
         // – deshalb jedes Mal neu im Netz suchen; Gefundene werden sofort abgeglichen
@@ -336,6 +338,11 @@ object Sync {
 
     /** Profile wurden durch den Abgleich bearbeitet/umgezogen (z. B. Startseite: Anzeige unten links auffrischen) */
     @Volatile var onActiveChanged: (() -> Unit)? = null
+
+    /** [de.myiptv.tv.ui.ListShare] hat Änderungen anderer Geräte übernommen */
+    fun listsChanged() {
+        handler.post { onChanged?.invoke() }
+    }
 
     /** Protokolle eines anderen Geräts übernehmen (nur für Profile, die es hier auch gibt) */
     private fun merge(remote: JSONObject) {

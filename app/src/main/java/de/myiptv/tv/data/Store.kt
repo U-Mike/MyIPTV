@@ -296,6 +296,7 @@ object Store {
         log.put(item.favKey, e)
         prefs(c).edit { putString(syncPref(p, list), prune(log, list).toString()) }
         // die Stelle wird während der Wiedergabe alle 10 s gemerkt – dafür nicht jedes Mal abgleichen
+        if (list == SYNC_FAV) de.myiptv.tv.ui.ListShare.touched(p)
         Sync.changed(soon = list != SYNC_CONT)
     }
 
@@ -374,6 +375,7 @@ object Store {
             putStringSet(hiddenPref(p, kind), HashSet(ids))
             putLong(hiddenStampPref(p, kind), System.currentTimeMillis())
         }
+        de.myiptv.tv.ui.ListShare.touched(p)
         Sync.changed()
     }
 

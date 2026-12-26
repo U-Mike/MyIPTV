@@ -7,11 +7,11 @@ st(){ adb shell am force-stop de.myiptv.tv; adb shell am start -W -n de.myiptv.t
 k(){ for x in "$@"; do adb shell input keyevent $x; sleep 0.7; done; }
 p(){ sleep 2; adb exec-out screencap -p > $O/$1.png; }
 OK=23; U=19; D=20; L=21; R=22; B=4
-st; sleep 16; p 01_start_mike
+st; sleep 55; p 01_start_mike
 st --es profil frank; sleep 9; p 02_start_frank
 st --es profil frank --es page DownloadsActivity; sleep 7; p 03_downloads_frank; k $D; p 04_filme_frank
 st --es profil mike --es page DownloadsActivity; sleep 7; p 05_downloads_mike; k $D; p 06_filme_mike; k $U $OK; sleep 1
 k $R $OK; sleep 1; k $D $D $D $D $D; p 07_menue; k $OK; p 08_profil_aendern
-adb logcat -d | grep -E "PROFILTEST|MyIPTV-Profil|AndroidRuntime|FATAL|Force finishing" | tail -200 > $O/log.txt
+adb logcat -d | grep -E "PROFILTEST|MyIPTV-Listen|MyIPTV-Profil|AndroidRuntime|FATAL|Force finishing" | tail -200 > $O/log.txt
 adb logcat -d -b crash > $O/crash.txt
 true

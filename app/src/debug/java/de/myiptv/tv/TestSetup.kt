@@ -26,6 +26,65 @@ class TestSetup : Activity() {
         finish()
     }
 
+    // nachgebildetes GitHub: eine Datei je Profil, ETag, sha, einmal Kollision
+    private val files = HashMap<String, String>(); private var puts = 0; private var not = 0; private var kollision = true
+    private fun sha(s: String) = "s" + s.hashCode()
+    private fun serve(s: java.net.Socket) = s.use {
+        val r = it.getInputStream().bufferedReader(); val first = r.readLine().split(" "); var len = 0; var tag = ""
+        while (true) { val l = r.readLine(); if (l.isNullOrEmpty()) break
+            if (l.startsWith("Content-Length:", true)) len = l.substringAfter(":").trim().toInt()
+            if (l.startsWith("If-None-Match:", true)) tag = l.substringAfter(":").trim() }
+        val path = first[1].substringAfter("/x/"); var code = 404; var out = "{}"; var etag = ""
+        synchronized(files) {
+            val cur = files[path]
+            if (first[0] == "PUT") {
+                val b = CharArray(len); var n = 0; while (n < len) { val x = r.read(b, n, len - n); if (x < 0) break; n += x }
+                val o = JSONObject(String(b))
+                if (path.startsWith("listen/")) {
+                    if (cur != null && kollision) { kollision = false; val j = JSONObject(cur); j.getJSONObject("fav").put("LIVE:E:71", fav("71", "Dazwischen", System.currentTimeMillis())); files[path] = j.toString(); code = 409 }
+                    else if (cur != null && o.optString("sha") != sha(cur)) code = 409
+                    else { files[path] = String(android.util.Base64.decode(o.getString("content"), 0)); puts++; code = 200; out = JSONObject().put("content", JSONObject().put("sha", sha(files[path]!!))).toString() }
+                }
+            } else if (cur != null) {
+                etag = "\"" + sha(cur) + "\""
+                if (tag == etag) { code = 304; not++; out = "" }
+                else { code = 200; out = JSONObject().put("sha", sha(cur)).put("size", cur.length).put("content", android.util.Base64.encodeToString(cur.toByteArray(), 0)).toString() }
+            }
+        }
+        val b = out.toByteArray()
+        it.getOutputStream().apply { write(("HTTP/1.1 $code X\r\n" + (if (etag.isEmpty()) "" else "ETag: $etag\r\n") + "Content-Length: ${b.size}\r\nConnection: close\r\n\r\n").toByteArray()); write(b); flush() }
+    }
+    private fun fav(id: String, n: String, t: Long, on: Boolean = true) = JSONObject().put("t", t).put("on", on).put("item", StreamItem(Kind.LIVE, id, n).toJson())
+    private fun names(p: Profile) = Store.favorites(this, p).map { it.name }.toSet()
+    private fun again() { ListShare::class.java.getDeclaredField("last").apply { isAccessible = true }.get(ListShare).let { (it as MutableMap<*, *>).clear() }; ListShare.sync(this); Thread.sleep(4500) }
+
+    private fun github() {
+        val c = this
+        val srv = java.net.ServerSocket(0); Thread { while (true) { val s = srv.accept(); Thread { runCatching { serve(s) } }.start() } }.start()
+        RecShare.API = "http://127.0.0.1:${srv.localPort}/x/"
+        Store.setActive(c, mike)
+        val f = "listen/" + Owners.of(mike) + ".json"; val ff = "listen/" + Owners.of(frank) + ".json"
+        val t = System.currentTimeMillis() + 1000
+        files[f] = JSONObject().put("fav", JSONObject().put("LIVE:E:70", fav("70", "Unterwegs", t))).put("hidden", JSONObject().put("MOVIE", JSONObject().put("t", t).put("ids", JSONArray(listOf("99"))))).toString()
+        RecShare.setToken(c, "probe"); again()
+        ok("GitHub: Favorit geholt " + names(mike), names(mike) == setOf("Mikes Sender", "Unterwegs", "Dazwischen"))
+        ok("GitHub: Kategorie geholt", Store.hiddenCategories(c, mike, Kind.MOVIE) == setOf("99") && Store.hiddenCategories(c, mike, Kind.LIVE) == setOf("11", "12"))
+        fun there() = JSONObject(files[f]!!)
+        ok("GitHub: eigener Favorit und Kategorien hochgeladen, trotz Kollision", !kollision && there().getJSONObject("fav").has("LIVE:E:7") && there().getJSONObject("fav").has("LIVE:E:71") && there().getJSONObject("hidden").getJSONObject("LIVE").getJSONArray("ids").length() == 2)
+        ok("GitHub: nur Mikes Favoriten in Mikes Datei", !files[f]!!.contains("Franks Sender"))
+        ok("GitHub: keine Zugangsdaten", !files[f]!!.contains("127.0.0.1") && !files[f]!!.contains("mike"))
+        val n = puts; again(); again()
+        ok("GitHub: ohne Änderung kein Schreiben ($puts), 304 ($not)", puts == n && not > 0)
+        Store.toggleFavorite(c, mike, StreamItem(Kind.LIVE, "70", "Unterwegs")); Thread.sleep(6000)
+        ok("GitHub: Entfernen kommt an", !there().getJSONObject("fav").getJSONObject("LIVE:E:70").getBoolean("on") || "Unterwegs" in names(mike))
+        ok("GitHub: hier entfernt", "Unterwegs" !in names(mike))
+        ok("GitHub: Frank unberührt", names(frank) == setOf("Franks Sender"))
+        Store.toggleFavorite(c, frank, StreamItem(Kind.LIVE, "8", "Frank zwei")); Thread.sleep(6000)
+        ok("GitHub: Änderung bei nicht gewähltem Profil", files[ff]?.contains("Frank zwei") == true && files[ff]?.contains("Mikes") == false)
+        RecShare.setToken(c, null)
+        Log.i("PROFILTEST", "GitHub fertig")
+    }
+
     private fun setup() {
         val c = this
         val dir = getExternalFilesDir("Movies")!!.also { it.mkdirs() }
@@ -77,6 +136,7 @@ class TestSetup : Activity() {
         ok("Favorit nach Serverwechsel", Store.favorites(c, neu).size == 1)
         Store.updateProfile(c, neu, mike)
         ok("zurück gewechselt", Owners.visible(c, Owners.ofFile(c, a)) && !Owners.visible(c, Owners.ofFile(c, f)))
+        Thread { try { github() } catch (e: Throwable) { Log.e("PROFILTEST", "FEHLER Absturz GitHub", e) } }.start()
         ok("umbenannt", mike.copy(name = "Michael").let { Owners.of(it) == Owners.of(mike) })
     }
 }
