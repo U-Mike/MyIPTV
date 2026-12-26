@@ -61,7 +61,7 @@ object RecShare {
     /** privates Repo des Nutzers (angelegt am 18.12.2026) – Schlüssel: Fine-grained Token nur für dieses Repo */
     const val REPO = "U-Mike/MyIPTV-Daten"
     private const val DIR = "geraete"
-    private const val API = "https://api.github.com/repos/$REPO/contents/"
+    internal const val API = "https://api.github.com/repos/$REPO/contents/"
     private const val TAG = "MyIPTV-Share"
 
     /** Antwort an ein anderes Gerät: geplante Aufnahme auslassen bzw. laufende beenden */
@@ -1411,9 +1411,9 @@ object RecShare {
 
     // ---------------------------------------------------------------- HTTP
 
-    private class Resp(val code: Int, val text: String, val etag: String?)
+    internal class Resp(val code: Int, val text: String, val etag: String?)
 
-    private fun request(
+    internal fun request(
         method: String, url: String, token: String, body: String? = null, raw: Boolean = false,
         etag: String? = null, timeoutMs: Int = 10_000,
     ): Resp {
