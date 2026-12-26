@@ -119,7 +119,7 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
      * dass diese Punkte auf den heutigen echten Sonnenaufgang, -höchststand und -untergang am eingestellten Ort fallen –
      * im Winter wird es also früh dunkel, im Sommer spät.
      */
-    private fun hourNow(): Float {
+    private fun hourNow(): Float { if (solarHour(0) >= 0f) return 23f
         fixedHour?.let { return it }
         val ms = System.currentTimeMillis()
         val real = solarHour(ms)
