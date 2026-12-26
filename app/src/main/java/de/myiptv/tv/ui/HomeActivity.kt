@@ -1201,6 +1201,8 @@ class HomeActivity : AppActivity() {
         val box = shareBox()
         val field = shareField(box, "Name des Orts", text, secret = false)
         field.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+        // zurück aus den Treffern: der alte Name ist markiert, Tippen ersetzt ihn
+        field.selectAll()
         val dialog = AlertDialog.Builder(this)
             .setTitle("Ort suchen")
             .setView(box)
