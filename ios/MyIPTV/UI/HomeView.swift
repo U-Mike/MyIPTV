@@ -85,11 +85,12 @@ struct HomeView: View {
 
     // MARK: Kacheln
 
-    private func hidden(_ t: String) -> Bool { tilesOff.split(separator: ",").contains { $0 == t } }
+    /// Netflix ist anfangs aus und wird unter „Kacheln“ hinzugefügt
+    private func hidden(_ t: String) -> Bool { t == "netflix" ? !tilesOff.split(separator: ",").contains("netflix_on") : tilesOff.split(separator: ",").contains { $0 == t } }
     private func go(_ id: String, _ p: Page) { selected = id; path.append(p) }
 
-    private var tv: some View { TVHome(left: { small(["youtube", "prime"]) }, big: { bigTiles }, right: { small(["weather", "music"]) }, footer: { footer.shade(snow) }, clock: { ClockBox().shade(snow) },
-                                       showLeft: !(hidden("youtube") && hidden("prime")), showRight: !(hidden("weather") && hidden("music")))
+    private var tv: some View { TVHome(left: { small(["youtube", "prime", "netflix"]) }, big: { bigTiles }, right: { small(["weather", "music"]) }, footer: { footer.shade(snow) }, clock: { ClockBox().shade(snow) },
+                                       showLeft: !(hidden("youtube") && hidden("prime") && hidden("netflix")), showRight: !(hidden("weather") && hidden("music")))
         .opacity(idle ? 0 : 1).animation(.easeInOut(duration: idle ? 1.8 : 1.2), value: idle).allowsHitTesting(!idle) }
 
     private var bigTiles: [AnyView] {
@@ -104,6 +105,7 @@ struct HomeView: View {
             switch id {
             case "youtube": SmallTile(on: selected == id, label: "YouTube", icon: "ic_tile_youtube") { selected = id; openApp(["youtube://", "https://www.youtube.com"]) }
             case "prime": SmallTile(on: selected == id, label: "Prime", icon: "ic_tile_prime") { selected = id; openApp(["https://app.primevideo.com"]) }
+            case "netflix": SmallTile(on: selected == id, label: "Netflix", icon: "ic_tile_netflix") { selected = id; openApp(["nflx://", "https://www.netflix.com"]) }
             case "music": SmallTile(on: selected == id, label: music == "spotify" ? "Spotify" : "Music", icon: "ic_tile_music") {
                 selected = id; openApp(music == "spotify" ? ["spotify:", "https://open.spotify.com"] : ["https://music.amazon.de"]) }
             default: WeatherTile(on: selected == id, weather: wx.now) { go(id, .weather) }
@@ -128,13 +130,13 @@ struct HomeView: View {
             let u = min(1.5, g.size.width / 400), side = (g.size.width - 32 * u - 20 * u) / 3
             VStack(alignment: .leading, spacing: 10 * u) {
                 ClockBox(align: .center).frame(maxWidth: .infinity).padding(.bottom, 8 * u)
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(side), spacing: 10 * u), count: 3), spacing: 10 * u) {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(side), spacing: 10 * u, alignment: .top), count: 3), spacing: 10 * u) {
                     ForEach(bigTiles.indices, id: \.self) { bigTiles[$0].environment(\.tileSide, side) }
-                    // die kleinen Kacheln teilen sich den sechsten Platz
-                    let ids = ["youtube", "prime", "weather", "music"].filter { !hidden($0) }, gap = 8 * u, half = (side - gap) / 2
+                    // die kleinen Kacheln teilen sich den sechsten Platz, eine fünfte steht darunter
+                    let ids = ["youtube", "prime", "weather", "music", "netflix"].filter { !hidden($0) }, gap = 8 * u, half = (side - gap) / 2
                     let w = ids.count > 2 ? half : side, h = ids.count > 1 ? half : side
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(w), spacing: gap), count: ids.count > 2 ? 2 : 1), alignment: .leading, spacing: gap) { small(ids) }
-                        .environment(\.tileSide, w).environment(\.tileHigh, h).frame(width: side, height: side, alignment: .top)
+                        .environment(\.tileSide, w).environment(\.tileHigh, h).frame(width: side, height: ids.count > 4 ? nil : side, alignment: .top)
                 }
                 Spacer()
                 footer.padding(.trailing, 14 * u).padding(.vertical, 6 * u).frame(maxWidth: .infinity, alignment: .leading)
