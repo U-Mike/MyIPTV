@@ -171,6 +171,7 @@ class HomeActivity : AppActivity() {
         applyTiles()
         findViewById<View>(R.id.btnSettings).setOnClickListener { showSettings() }
         syncLabel = findViewById(R.id.syncLabel)
+        styleFooter()
         btnSync = findViewById(R.id.btnSync)
         syncIcon = findViewById(R.id.syncIcon)
         btnSync.setOnClickListener { syncLibrary() }
@@ -227,6 +228,15 @@ class HomeActivity : AppActivity() {
                 findViewById<View>(R.id.btnLive).requestFocus()
             }
         })
+    }
+
+    /** Text unten links: vor den helleren Bildern anderer Orte (Wiese) weiß mit Schatten, sonst wie bei Dresden */
+    private fun styleFooter() {
+        val own = Store.weatherPlace(this).scene != null
+        for (id in intArrayOf(R.id.syncLabel, R.id.profileName)) findViewById<TextView>(id).apply {
+            setTextColor(if (own) 0xFFFFFFFF.toInt() else androidx.core.content.ContextCompat.getColor(context, R.color.dim))
+            if (own) setShadowLayer(4f, 0f, 1f, 0xE6000000.toInt()) else setShadowLayer(0f, 0f, 0f, 0)
+        }
     }
 
     /** zuletzt unten links angezeigtes Profil – weicht das aktive davon ab, wird die Anzeige erneuert */
@@ -941,7 +951,7 @@ class HomeActivity : AppActivity() {
                     more = true) { tilesMenu() }
                 list += MenuRow(MENU_PLACE, R.drawable.ic_m_weather, "Ort für das Wetter", "Kachel, Wetterseite, Radar und Himmel",
                     value = { Store.weatherPlace(this).name }, more = true) { placeMenu() }
-                list += MenuRow(MENU_SEASON, R.drawable.ic_m_season, "Jahreszeit", "Bild von Dresden auf der Startseite",
+                list += MenuRow(MENU_SEASON, R.drawable.ic_m_season, "Jahreszeit", "Bild auf der Startseite",
                     value = { SEASONS.firstOrNull { it.first == Store.seasonOverride(this) }?.second }, more = true) { seasonMenu() }
                 list += MenuRow(MENU_IDLE, R.drawable.ic_m_moon, "Ruheansicht", "Nur Himmel, Uhr und Temperatur",
                     value = { if (idleDelay <= 0) "aus" else "nach " + idleDelayLabel(idleDelay) }, more = true) { idleMenu() }
@@ -1251,6 +1261,7 @@ class HomeActivity : AppActivity() {
         if (p != Store.weatherPlace(this)) {
             Store.setWeatherPlace(this, p)
             findViewById<SkyView>(R.id.sky).reloadPlace()
+            styleFooter()
             findViewById<TextView>(R.id.weather).text = "…"
             lifecycleScope.launch { updateWeather() }
         }

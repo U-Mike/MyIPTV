@@ -167,6 +167,7 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         place = de.myiptv.tv.data.Store.weatherPlace(context)
         sunDay = Long.MIN_VALUE
         projTime = 0L
+        if (shownSeason != picture()) startLandscape()
         // das Wetter des neuen Orts gilt gleich ganz, statt vom alten aus zu gleiten
         coverSet = false
         weather = null
@@ -323,7 +324,7 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     /** Himmel ausschneiden dauert einen Moment – im Hintergrund, die Ansicht zeichnet solange das bisherige Bild */
     private fun startLandscape() {
         val gen = ++landGen
-        val s = season()
+        val s = picture()
         shownSeason = s
         Thread({ prepareLandscape(s, gen) }, "SkyView-Landschaft").start()
     }
@@ -422,14 +423,18 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         //  • Deckkraft = Helligkeit des Pixels / Helligkeit der Landschaft dahinter (höchstens 1)
         //  • Farbe = die der Landschaft dahinter (nicht die eigene – so verschwinden die Überschwinger)
         // Danach die Deckkraft am Rand um einen Pixel glätten (weiche statt treppiger Kante beim Vergrößern).
+        // Bilder anderer Orte: schmale Kante (1 statt 3 Pixel) – dunkle, feine Teile wie die Turmspitze von
+        // Wehrsdorf würden sonst durchsichtig. Dresden bleibt, wie vom Nutzer abgenommen.
+        val fine = '_' in season
+        val edge = if (fine) 1 else 3
         val band = BooleanArray(w * h)
         for (y in 3 until limit) for (x in 3 until w - 3) {
             val i = y * w + x
             if (sky[i]) continue
             // bis 3 Pixel neben dem Himmel
             var near = false
-            for (dy in -3..3) {
-                for (dx in -3..3) if (sky[(y + dy) * w + x + dx]) { near = true; break }
+            for (dy in -edge..edge) {
+                for (dx in -edge..edge) if (sky[(y + dy) * w + x + dx]) { near = true; break }
                 if (near) break
             }
             if (near) band[i] = true
@@ -445,13 +450,22 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             var gs = 0
             var bs = 0
             var n = 0
-            for (dy in 0..5) for (dx in -2..2) {
+            for (dy in (if (fine) -2..2 else 0..5)) for (dx in -2..2) {
                 val yy = y + dy
                 if (yy >= h) continue
                 val j = yy * w + x + dx
                 if (sky[j] || band[j]) continue
                 val c = px[j]
                 rs += Color.red(c); gs += Color.green(c); bs += Color.blue(c); n++
+            }
+            var least = 1
+            if (n == 0 && fine) {
+                // nur wenige Punkte breit: der hellste in der Nähe; haarfeine dunkle Teile (Stab der Wetterfahne)
+                // nur angedeutet statt als schwarze Punkte
+                var best = px[i]
+                for (dy in -2..2) for (dx in -2..2) px[(y + dy) * w + x + dx].let { if (lum(it) > lum(best)) best = it }
+                rs = Color.red(best); gs = Color.green(best); bs = Color.blue(best); n = 1
+                least = 80
             }
             if (n == 0) for (dy in -4..4) for (dx in -4..4) {
                 val yy = (y + dy).coerceIn(0, h - 1)
@@ -462,7 +476,7 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             }
             if (n == 0) continue
             val land = Color.rgb(rs / n, gs / n, bs / n)
-            val a = (lum(px[i]).toFloat() / max(1, lum(land))).coerceIn(0f, 1f)
+            val a = (lum(px[i]).toFloat() / max(least, lum(land))).coerceIn(0f, 1f)
             alpha[i] = (a * 255).toInt()
             // nur die Kantenpixel direkt am Himmel bekommen die Landfarbe; weiter innen bleibt das Bild,
             // ist es aber heller als die Landschaft (Überschwinger), wird es auf diese begrenzt
@@ -542,7 +556,8 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         val reflectTo = IntArray(w)
         // rechts der Mitte liegen unter dem schmalen Wasserstreifen am Ufer Schiff, Ufer und Weg
         val nearShore = (h * 625f / 756f).toInt()
-        for (lamp in LAMPS) {
+        // nur in den Dresden-Bildern; in Bildern anderer Orte sind keine Laternen eingetragen
+        for (lamp in if (fine) emptyArray<FloatArray>() else LAMPS) {
             val cx = (lamp[0] * w).toInt()
             val cy = (lamp[1] * h).toInt()
             val target = if (lamp[2] == LAMP_BRIDGE) bridgePx else lightPx
@@ -758,10 +773,22 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     fun checkSeason(wx: Weather) {
         if (wx.snowDepthCm > 0.0) de.myiptv.tv.data.Store.setSnowDay(context, today())
         if (wx.citySnowCm > 0.0) de.myiptv.tv.data.Store.setCitySnowDay(context, today())
-        if (shownSeason != null && shownSeason != season()) startLandscape()
+        if (shownSeason != null && shownSeason != picture()) startLandscape()
     }
 
-    private fun seasonImage(season: String): Int = when (season) {
+    /**
+     * Schlüssel des gezeigten Bildes: für Dresden die Jahreszeit („autumn“), für Orte mit eigenen Bildern
+     * „<Ort>_<Jahreszeit>“. Gibt es dort die Jahreszeit (noch) nicht, gilt das erste Bild des Orts.
+     */
+    private fun picture(): String {
+        val s = season()
+        val scene = place.scene ?: return s
+        val own = SCENES[scene] ?: return s
+        val key = "${scene}_$s"
+        return if (key in own) key else own.keys.first()
+    }
+
+    private fun seasonImage(season: String): Int = SCENES[season.substringBefore('_')]?.get(season) ?: when (season) {
         "spring" -> R.drawable.dresden_spring
         "summer" -> R.drawable.dresden_summer
         "autumn" -> R.drawable.dresden_autumn
@@ -819,6 +846,12 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private companion object {
         /** 3D-Modus: so weit (Bogenmaß) ist die Mondkugel je Auge gedreht – rund 5 Bildpunkte Tiefe in der Mitte */
         private const val MOON_TURN = 0.2f
+
+        /**
+         * Eigene Bilder für Orte ([de.myiptv.tv.data.WeatherPlace.scene], Nutzerwunsch 26.12.2026): 1344×756, schwarzer
+         * Himmel, Name „<ort>_<jahreszeit>“ (spring, summer, autumn, winter). Neue Jahreszeiten nur hier eintragen.
+         */
+        val SCENES = mapOf("wehrsdorf" to mapOf("wehrsdorf_autumn" to R.drawable.wehrsdorf_autumn))
 
         /** hellster Kanalwert, der noch als Schwarz (Himmel) zählt */
         const val BLACK = 22
