@@ -119,7 +119,7 @@ class HomeActivity : AppActivity() {
         )
 
         /** Fernseher (Google TV und Fire TV) zuerst, dann die Handy-Fassung */
-        private val PKG_NETFLIX = listOf("com.netflix.ninja", "com.netflix.mediaclient")
+        private val PKG_NETFLIX = listOf("com.android.settings", "com.netflix.mediaclient")
 
         // kleine Kacheln, Kennung in Store.tileShown
         private const val TILE_YOUTUBE = "youtube"
@@ -658,6 +658,15 @@ class HomeActivity : AppActivity() {
         return MUSIC.firstOrNull { it.id == id } ?: MUSIC.firstOrNull { appIntent(it.pkgs) != null } ?: MUSIC[0]
     }
 
+    /** Netflix-Kachel mit dem Symbol der installierten App (wie jeder Startbildschirm), sonst das eigene Popcorn-Symbol */
+    private fun showNetflixIcon() {
+        val own = PKG_NETFLIX.firstNotNullOfOrNull { runCatching { packageManager.getApplicationIcon(it) }.getOrNull() }
+        val icon = own ?: androidx.core.content.ContextCompat.getDrawable(this, R.drawable.ic_tile_netflix) ?: return
+        val size = (24 * resources.displayMetrics.density).toInt()
+        icon.setBounds(0, 0, size, size)
+        findViewById<TextView>(R.id.btnNetflix).setCompoundDrawables(null, icon, null, null)
+    }
+
     /** gewählte Kacheln zeigen; eine leere Spalte verschwindet samt Abstand, die übrigen Kacheln verteilen sich */
     private fun applyTiles() {
         fun column(box: Int, space: Int, tiles: List<Pair<Int, String>>): Int {
@@ -678,6 +687,7 @@ class HomeActivity : AppActivity() {
         findViewById<View>(R.id.btnDownloads).nextFocusRightId =
             column(R.id.tilesRight, R.id.spaceRight, listOf(R.id.weather to TILE_WEATHER, R.id.btnMusic to TILE_MUSIC))
         findViewById<TextView>(R.id.btnMusic).text = musicService().label
+        showNetflixIcon()
         // drei Kacheln links: die dritte hängt unter der Reihe – ▼ von den anderen führt trotzdem nach unten links
         val three = listOf(TILE_YOUTUBE, TILE_PRIME, TILE_NETFLIX).all { Store.tileShown(this, it) }
         for (id in listOf(R.id.btnLive, R.id.btnMovies, R.id.btnSeries, R.id.btnFav, R.id.btnDownloads, R.id.btnMusic)) {
