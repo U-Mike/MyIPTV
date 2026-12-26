@@ -22,7 +22,8 @@ def lum(a): return (a[..., 0].astype(int) * 299 + a[..., 1].astype(int) * 587 + 
 
 
 # weitere Orte (SkyView.SCENES): Bilder „<ort>_<jahreszeit>.jpg“, Laternen von Hand, Bildmitte im Hochformat
-SCENES = {"wehrsdorf": {"lamps": [], "focus": .36}}
+# „fenster“ = beleuchtete Fenster (x0, y0, x1, y1 ohne Endpunkt, Deckkraft), gleich wie SkyView.WINDOWS
+SCENES = {"wehrsdorf": {"lamps": [], "focus": .36, "fenster": [(321, 525, 327, 532, 235), (371, 525, 377, 532, 235), (371, 549, 377, 557, 235), (640, 523, 644, 530, 235), (655, 522, 660, 529, 235), (693, 520, 697, 526, 235), (714, 518, 719, 524, 235), (636, 550, 642, 558, 235), (654, 548, 660, 556, 235), (609, 546, 613, 556, 200), (761, 482, 765, 490, 235), (788, 481, 792, 488, 235), (810, 510, 814, 517, 235), (839, 510, 842, 516, 235), (861, 509, 864, 515, 235), (820, 530, 824, 537, 235), (962, 483, 965, 488, 220), (271, 454, 275, 461, 220), (277, 469, 282, 477, 220), (1235, 494, 1240, 499, 200), (468, 450, 474, 477, 150), (492, 450, 498, 478, 150), (514, 451, 520, 473, 150), (536, 451, 542, 476, 150)]}}
 
 
 def layers(name):
@@ -104,11 +105,19 @@ def layers(name):
             if not kept and e - y + 1 >= 4: kept = True
             else: water[y:e + 1, x] = 0
             y = e + 1
+    # Fenster: Scheiben hell, Sprossen (im Bild heller als das Glas) dunkler; hohe Kirchenfenster oben rund
+    for x0, y0, x1, y1, a in scene["fenster"] if scene else []:
+        f = l[y0:y1, x0:x1]; lo, hi = int(f.min()), int(f.max())
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                if y1 - y0 > 20 and y == y0 and x in (x0, x1 - 1): continue
+                k = 1 - .5 * (l[y, x] - lo) / max(1, hi - lo)
+                lamps[y, x] = (int(255 * k), int(188 * k), int(96 * k), a)
     # weicher Schein der Laternen: 1/4 klein, dreimal Kastenfilter, verstärkt
     p = lamps.astype(float); p[..., :3] *= p[..., 3:] / 255
     s = p[:h // 4 * 4, :w // 4 * 4].reshape(h // 4, 4, w // 4, 4, 4).mean((1, 3))
     for _ in range(3): s = nd.uniform_filter(s, (7, 7, 1), mode="nearest")
-    a = np.minimum(255, s[..., 3] * 6); k = 255 / np.maximum(1, s[..., 3:])
+    a = np.minimum(255, s[..., 3] * (2 if scene else 6)); k = 255 / np.maximum(1, s[..., 3:])
     glow = np.dstack([np.clip(s[..., :3] * k, 0, 255), a]).astype(np.uint8); glow[a < 1] = 0
     for n, i in (("land", land), ("lamps", lamps), ("water", water), ("bridge", bridge), ("glow", glow)):
         Image.fromarray(i).save(f"{OUT}{name}_{n}.png")
