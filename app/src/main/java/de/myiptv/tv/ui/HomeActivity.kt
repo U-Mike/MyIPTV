@@ -171,6 +171,7 @@ class HomeActivity : AppActivity() {
         applyTiles()
         findViewById<View>(R.id.btnSettings).setOnClickListener { showSettings() }
         syncLabel = findViewById(R.id.syncLabel)
+        styleFooter()
         btnSync = findViewById(R.id.btnSync)
         syncIcon = findViewById(R.id.syncIcon)
         btnSync.setOnClickListener { syncLibrary() }
@@ -227,6 +228,15 @@ class HomeActivity : AppActivity() {
                 findViewById<View>(R.id.btnLive).requestFocus()
             }
         })
+    }
+
+    /** Text unten links: vor den helleren Bildern anderer Orte (Wiese) weiß mit Schatten, sonst wie bei Dresden */
+    private fun styleFooter() {
+        val own = Store.weatherPlace(this).scene != null
+        for (id in intArrayOf(R.id.syncLabel, R.id.profileName)) findViewById<TextView>(id).apply {
+            setTextColor(if (own) 0xFFFFFFFF.toInt() else androidx.core.content.ContextCompat.getColor(context, R.color.dim))
+            if (own) setShadowLayer(4f, 0f, 1f, 0xE6000000.toInt()) else setShadowLayer(0f, 0f, 0f, 0)
+        }
     }
 
     /** zuletzt unten links angezeigtes Profil – weicht das aktive davon ab, wird die Anzeige erneuert */
@@ -1251,6 +1261,7 @@ class HomeActivity : AppActivity() {
         if (p != Store.weatherPlace(this)) {
             Store.setWeatherPlace(this, p)
             findViewById<SkyView>(R.id.sky).reloadPlace()
+            styleFooter()
             findViewById<TextView>(R.id.weather).text = "…"
             lifecycleScope.launch { updateWeather() }
         }
