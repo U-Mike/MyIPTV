@@ -414,9 +414,11 @@ class DownloadsActivity : AppActivity() {
         }
     }
 
+    /** nur, was zum gewählten Profil gehört (Nutzerwunsch 26.12.2026, [Owners]) */
     private fun buildRows(): List<Row> {
         val list = ArrayList<Row>()
         for (t in Downloads.tasks) {
+            if (!Owners.visible(this, t.owner)) continue
             val badge = when (t.state) {
                 Downloads.State.QUEUED -> "Wartet"
                 Downloads.State.RUNNING ->
@@ -437,11 +439,13 @@ class DownloadsActivity : AppActivity() {
         // geplante Aufnahmen
         val day = java.text.SimpleDateFormat("dd.MM.", java.util.Locale.GERMANY)
         for (p in RecordingPlans.plans(this)) {
+            if (!Owners.visible(this, Owners.ofUrl(this, p.url))) continue
             val badge = "🕒 " + day.format(java.util.Date(p.showStart)) + " " + LiveRecorder.timeText(p.showStart)
             list.add(Row(p.title, badge, p.icon, null, null, p, CAT_REC, p.showStart))
         }
         // geplante und laufende Aufnahmen der anderen Geräte (und eigene Aufträge dorthin), mit Gerätename
         for (f in RecShare.foreign()) {
+            if (!Owners.visible(this, f.owner)) continue
             val badge = when {
                 f.running -> "⏺ bis " + LiveRecorder.timeText(f.end)
                 else -> (if (f.pending) "⏳ " else "🕒 ") + day.format(java.util.Date(f.showStart)) + " " +
@@ -451,10 +455,12 @@ class DownloadsActivity : AppActivity() {
         }
         // verpasste und gescheiterte Aufnahmen aller Geräte – bleiben mit Grund stehen, bis sie entfernt werden
         for (m in MissedRecordings.all(this)) {
+            if (!Owners.visible(this, m.entry.owner)) continue
             val badge = "⚠ " + MissedRecordings.label(m.entry.kind) + if (m.device.isEmpty()) "" else " · " + m.device
             list.add(Row(m.entry.title, badge, m.entry.icon, null, null, null, CAT_REC, m.entry.start, missed = m))
         }
         for (file in Downloads.files(this)) {
+            if (!Owners.visible(this, Owners.ofFile(this, file))) continue
             // gemerkter Originaltitel (mit ? : usw.); ältere Downloads haben nur den Dateinamen
             val title = RecTitles.titleOf(this, file)
             // wird gerade repariert (Zeitstempel): Fortschritt statt Größe
@@ -618,9 +624,27 @@ class DownloadsActivity : AppActivity() {
         actions += "🗑 Löschen" to { confirmDelete(row, file, pos) { recordingMenu(row, file) } }
         actions += "ℹ Details" to { recordingDetails(row, file) }
         actions += "🛠 Länge/Spulen reparieren" to { confirmRepair(row, file) }
+        if (Store.profiles(this).size > 1) actions += "👤 Profil ändern" to { ownerMenu(row, file, pos) }
         AlertDialog.Builder(this)
             .setTitle(RecTitles.display(row.title))
             .glassItems(actions.map { it.first }.toTypedArray()) { _, which -> actions[which].second() }
+            .show3d()
+    }
+
+    /** Aufnahme einem anderen Profil geben – sie steht dann nur noch dort (auf allen Geräten) */
+    private fun ownerMenu(row: Row, file: File, pos: Int) {
+        val profiles = Store.profiles(this)
+        val now = Owners.nameOf(this, Owners.ofFile(this, file))
+        AlertDialog.Builder(this)
+            .setTitle("Aufnahme gehört zu Profil")
+            .glassChoice(profiles.map { it.name }.toTypedArray(), profiles.indexOfFirst { it.name == now }) { d, which ->
+                d.dismiss()
+                val p = profiles[which]
+                Owners.setFile(this, file, Owners.of(p))
+                Toast.makeText(this, "Aufnahme gehört jetzt zu „${p.name}“", Toast.LENGTH_SHORT).show()
+                refreshKeepFocus(pos)
+            }
+            .setOnCancelListener { recordingMenu(row, file) }
             .show3d()
     }
 
@@ -645,6 +669,7 @@ class DownloadsActivity : AppActivity() {
         }
         lines += "Größe: " + Formatter.formatFileSize(this, file.length())
         lines += "Gespeichert: " + if (Nas.isNas(file)) "NAS" else Downloads.describe(this, file.parentFile ?: file)
+        lines += "Profil: " + (Owners.nameOf(this, Owners.ofFile(this, file)) ?: "keinem zugeordnet (in allen sichtbar)")
         row.progress?.let { lines += "Gesehen: ${(it * 100).toInt()} %" }
         if (row.watched) lines += "Gesehen: ganz"
         val desc = info?.description?.trim().orEmpty()

@@ -230,7 +230,7 @@ private val SIGNS = mapOf(
     "📺" to R.drawable.ic_m_tv, "⏱" to R.drawable.ic_m_clock, "⏸" to R.drawable.ic_m_pause,
     "✖" to R.drawable.ic_m_close, "ℹ" to R.drawable.ic_m_info, "🛠" to R.drawable.ic_m_repair,
     "✓" to R.drawable.ic_m_check, "＋" to R.drawable.ic_m_add, "⬆" to R.drawable.ic_m_up,
-    "▸" to R.drawable.ic_m_folder,
+    "▸" to R.drawable.ic_m_folder, "👤" to R.drawable.ic_m_person,
 )
 
 /** Beschriftung → Zeile: Zeichen vorn wird Symbol; [values]: „Name: Wert“ → Wert nach rechts */

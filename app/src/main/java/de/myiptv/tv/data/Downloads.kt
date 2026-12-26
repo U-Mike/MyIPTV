@@ -44,6 +44,9 @@ object Downloads {
         /** Live-Aufnahme: Ausweichsender, von dem gerade aufgenommen wird; leer = vom gewählten */
         @Volatile var source: String = ""
         val isRecording: Boolean get() = recordUntil > 0L
+
+        /** Profil, zu dem der Download bzw. die Aufnahme gehört ([de.myiptv.tv.ui.Owners]) */
+        @Volatile var owner: String = ""
     }
 
     class Volume(val label: String, val dir: File)
@@ -244,7 +247,9 @@ object Downloads {
             file = File(dir, "$safe ($n).$ext")
             n++
         }
-        tasks.add(Task(name, url, file))
+        val owner = de.myiptv.tv.ui.Owners.active(c) ?: ""
+        tasks.add(Task(name, url, file).also { it.owner = owner })
+        de.myiptv.tv.ui.Owners.setFile(c, file, owner)
         start(c)
         return true
     }
