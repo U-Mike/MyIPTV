@@ -19,6 +19,9 @@ actor RecShare {
         var pid: Int64 = 0, rk = ""
         /// eigener Auftrag, noch nicht angenommen
         var oid = ""
+        /// Profil, zu dem die Aufnahme gehört; ältere Versionen schreiben nur den Zugang
+        var own = ""
+        var owner: String { own.isEmpty ? acct : own }
         var pending: Bool { !oid.isEmpty }
         var key: String { dev + "|" + (!rk.isEmpty ? "r:" + rk : pending ? "o:" + oid : "p:\(pid)|\(ms(start))") }
     }
@@ -27,6 +30,8 @@ actor RecShare {
     /// Aufnahme, aus der nichts wurde, mit Grund
     struct Missed: Sendable, Identifiable {
         let id: String, kind: String, title: String, icon: String, start: Date, end: Date, why: String, device: String
+        /// Profil; leer = unbekannt
+        var owner = ""
         var label: String { kind == "missed" ? "Verpasst" : kind == "skipped" ? "Ausgelassen" : kind == "rejected" ? "Abgelehnt" : "Fehler" }
         var headline: String { "Aufnahme " + (kind == "failed" ? "fehlgeschlagen" : label.lowercased()) }
     }
@@ -42,7 +47,7 @@ actor RecShare {
         var dev: String, pid: Int64, rk: String, action: String, t: Int64
         var json: [String: Any] { ["dev": dev, "pid": pid, "rk": rk, "do": action, "t": t] }
     }
-    private struct Rejected: Codable { var id, kind, title, icon: String; var start, end: Int64; var why, device: String }
+    private struct Rejected: Codable { var id, kind, title, icon: String; var start, end: Int64; var why, device: String; var owner: String? }
     private struct Device {
         let id: String, name: String, t: Int64, list: [Entry], accepts: Bool, role: String, accts: Set<String>
         let results: [(oid: String, ok: Bool, why: String, t: Int64)]
@@ -90,6 +95,9 @@ actor RecShare {
         let port = u.port ?? (u.scheme?.lowercased() == "https" ? 443 : 80)
         return String(sha256("\(h):\(port)|\(p.user)").prefix(12))
     }
+
+    /// Kennung des Profils, zu dem Aufnahmen gehören – wie `ui/Owners.kt` in Android
+    static func owner(_ p: Profile) -> String { account(p) ?? "m" + String(sha256(p.key).prefix(12)) }
 
     // MARK: Lesen
 
@@ -150,12 +158,12 @@ actor RecShare {
         func entry(_ e: [String: Any], _ run: Bool) -> Entry {
             Entry(dev: id, device: name, title: Titles.clean(e.str("title")), channel: e.str("ch"), acct: e.str("acct"), sid: e.str("sid"), icon: e.str("icon"),
                   show: date(e.int("show") > 0 ? e.int("show") : e.int("start")), showEnd: date(e.int("showEnd") > 0 ? e.int("showEnd") : e.int("end")),
-                  start: date(e.int("start")), end: date(e.int("end")), running: run, seen: at, pid: e.int("pid"), rk: run ? e.str("rk") : "")
+                  start: date(e.int("start")), end: date(e.int("end")), running: run, seen: at, pid: e.int("pid"), rk: run ? e.str("rk") : "", own: e.str("own"))
         }
         return Device(id: id, name: name, t: o.int("t"), list: o.list("plans").map { entry($0, false) } + (o.dict("rec").map { [entry($0, true)] } ?? []),
                       accepts: o.bool("accepts"), role: o.str("role"), accts: Set((o["accts"] as? [String]) ?? []),
                       results: o.list("results").map { ($0.str("oid"), $0.bool("ok"), $0.str("why"), $0.int("t")) },
-                      missed: o.list("missed").map { Missed(id: $0.str("id"), kind: $0.str("kind"), title: Titles.clean($0.str("title")), icon: $0.str("icon"), start: date($0.int("start")), end: date($0.int("end")), why: $0.str("why"), device: name) },
+                      missed: o.list("missed").map { Missed(id: $0.str("id"), kind: $0.str("kind"), title: Titles.clean($0.str("title")), icon: $0.str("icon"), start: date($0.int("start")), end: date($0.int("end")), why: $0.str("why"), device: name, owner: $0.str("own")) },
                       dismissed: Set((o["dismissed"] as? [String]) ?? []))
     }
 
@@ -171,7 +179,7 @@ actor RecShare {
             if let r, !r.ok {
                 let why = r.why.hasSuffix(".") ? String(r.why.dropLast()) : r.why
                 if o.action == "add" {
-                    rejected.append(Rejected(id: "o:" + o.oid, kind: r.t >= end ? "missed" : "rejected", title: o.title, icon: o.icon, start: o.show, end: o.showEnd, why: "„\(name)“: \(why).", device: name))
+                    rejected.append(Rejected(id: "o:" + o.oid, kind: r.t >= end ? "missed" : "rejected", title: o.title, icon: o.icon, start: o.show, end: o.showEnd, why: "„\(name)“: \(why).", device: name, owner: o.acct))
                     notes.append("„\(name)“ hat die Aufnahme „\(title)“ nicht angenommen: \(why)")
                 } else { notes.append("„\(name)“ hat „\(title)“ nicht gelöscht: \(why)") }
             } else if r != nil || planned {
@@ -235,19 +243,19 @@ actor RecShare {
 
     private func missed() -> [Missed] {
         let now = Date(), old = now.addingTimeInterval(-Double(Self.keep) / 1000)
-        var l = rejected.map { Missed(id: $0.id, kind: $0.kind, title: Titles.clean($0.title), icon: $0.icon, start: date($0.start), end: date($0.end), why: $0.why, device: $0.device) }
+        var l = rejected.map { Missed(id: $0.id, kind: $0.kind, title: Titles.clean($0.title), icon: $0.icon, start: date($0.start), end: date($0.end), why: $0.why, device: $0.device, owner: $0.owner ?? "") }
         l += others.values.flatMap(\.missed).filter { $0.end > old }
         for o in orders where o.action == "add" {
             let end = date(o.showEnd + 300_000), t = others[o.dev]
             guard end <= now, end > old, fetched >= end || (t.map { date($0.t) >= end } ?? false) else { continue }
             let n = t?.name ?? o.name
-            l.append(Missed(id: "o:" + o.oid, kind: "missed", title: Titles.clean(o.title), icon: o.icon, start: date(o.show), end: date(o.showEnd), why: "„\(n)“ hat den Auftrag nicht bestätigt. Vermutlich war das Gerät aus, ohne Internet oder ist im Standby nicht aufgewacht.", device: n))
+            l.append(Missed(id: "o:" + o.oid, kind: "missed", title: Titles.clean(o.title), icon: o.icon, start: date(o.show), end: date(o.showEnd), why: "„\(n)“ hat den Auftrag nicht bestätigt. Vermutlich war das Gerät aus, ohne Internet oder ist im Standby nicht aufgewacht.", device: n, owner: o.acct))
         }
         for d in others.values { for e in d.list {
             guard e.end > old, fetched >= e.end.addingTimeInterval(1200), date(d.t) < (e.running ? e.end : e.start) else { continue }
             l.append(Missed(id: e.pid != 0 ? "p:\(d.id)-\(e.pid)" : "r:\(d.id)-\(ms(e.show))", kind: e.running ? "failed" : "missed", title: e.title, icon: e.icon, start: e.show, end: e.showEnd,
                             why: e.running ? "„\(d.name)“ hat die Aufnahme begonnen, ihr Ende aber nicht gemeldet. Vielleicht ist das Gerät zwischendurch ausgegangen oder war ohne Internet."
-                                : "„\(d.name)“ hatte die Aufnahme geplant, sich seitdem aber nicht gemeldet. Vermutlich war das Gerät aus, ohne Internet oder ist im Standby nicht aufgewacht.", device: d.name))
+                                : "„\(d.name)“ hatte die Aufnahme geplant, sich seitdem aber nicht gemeldet. Vermutlich war das Gerät aus, ohne Internet oder ist im Standby nicht aufgewacht.", device: d.name, owner: e.owner))
         } }
         let dead = others.values.reduce(into: Set(gone.keys)) { $0.formUnion($1.dismissed) }
         var seen = Set<String>()
@@ -438,6 +446,10 @@ final class RecBoard: ObservableObject {
 
     private var acct: String? { Store.shared.active.flatMap(RecShare.account) }
     private var mine: [RecShare.Entry] { guard let a = acct else { return [] }; return list.filter { $0.acct == a } }
+    /// In „Downloads“ steht nur, was zum gewählten Profil gehört (Nutzerwunsch 26.12.2026); Unbekanntes steht überall
+    private func visible(_ owner: String) -> Bool { owner.isEmpty || Store.shared.active.map { RecShare.owner($0) == owner } ?? true }
+    var shown: [RecShare.Entry] { list.filter { visible($0.owner) } }
+    var shownMissed: [RecShare.Missed] { missed.filter { visible($0.owner) } }
     /// Aufnahmegeräte für die aktive Playliste
     var recorders: [RecShare.Target] { acct.flatMap { targets[$0] } ?? [] }
     var canRecord: Bool { acct != nil && !Store.shared.shareToken.isEmpty }

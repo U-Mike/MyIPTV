@@ -78,14 +78,14 @@ private struct DownloadsBody: View {
         (try? Downloads.folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage.map { "Gerät: " + $0.formatted(.byteCount(style: .file)) + " frei" } ?? ""
     }
     var body: some View {
-        let l = Array(d.list.filter { $0.kind == (kind == "movie" ? .movie : .series) }.reversed())
+        let l = Array(d.shown.filter { $0.kind == (kind == "movie" ? .movie : .series) }.reversed())
         SplitPage(title: "Downloads", entries: kinds, selected: kind, choose: { kind = $0 }) {
             Text(free).sp(13).foregroundStyle(Look.dim).lineLimit(1)
         } tools: { EmptyView() } main: {
             if kind == "tv" {
-                if rec.list.isEmpty, rec.missed.isEmpty { EmptyHint(text: Store.shared.shareToken.isEmpty ? "Aufnahmen teilen ist noch nicht eingerichtet.\nDer Schlüssel kommt beim Abgleich im Heimnetz von den anderen Geräten." : "Zurzeit ist nichts geplant und es läuft keine Aufnahme.") }
+                if rec.shown.isEmpty, rec.shownMissed.isEmpty { EmptyHint(text: Store.shared.shareToken.isEmpty ? "Aufnahmen teilen ist noch nicht eingerichtet.\nDer Schlüssel kommt beim Abgleich im Heimnetz von den anderen Geräten." : "Zurzeit ist nichts geplant und es läuft keine Aufnahme.") }
                 else {
-                    let l = rec.list, x = rec.missed
+                    let l = rec.shown, x = rec.shownMissed
                     PosterGrid(count: l.count + x.count, id: { $0 < l.count ? l[$0].key : x[$0 - l.count].id }) { n in
                         if n < l.count { Button { info = l[n] } label: { recording(l[n]) }.buttonStyle(PressScale()) }
                         else if n - l.count < x.count { let f = x[n - l.count]; Button { failed = f } label: { lost(f) }.buttonStyle(PressScale()) }
@@ -94,7 +94,7 @@ private struct DownloadsBody: View {
             } else if l.isEmpty { EmptyHint(text: "Keine Downloads\nFilme und Folgen lassen sich auf ihrer Infoseite herunterladen.") }
             else { PosterGrid(count: l.count, id: { l[$0].id }) { n in Button { picked = l[n] } label: { tile(l[n]) }.buttonStyle(PressScale()) }.id(kind) }
         }
-        .onAppear { if rec.list.isEmpty, rec.missed.isEmpty, let f = d.list.last { kind = f.kind == .movie ? "movie" : "series" } }
+        .onAppear { if rec.shown.isEmpty, rec.shownMissed.isEmpty, let f = d.shown.last { kind = f.kind == .movie ? "movie" : "series" } }
         .task { await rec.refresh() }
         .confirmationDialog(picked?.title ?? "", isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } }), titleVisibility: .visible, presenting: picked) { e in
             if e.state == .done { Button("Abspielen") { Launcher.shared.play([d.item(e)], 0) } }

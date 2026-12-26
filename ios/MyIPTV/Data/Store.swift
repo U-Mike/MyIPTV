@@ -72,7 +72,9 @@ final class Store: ObservableObject {
         // Probelauf im Simulator mit nachgebildetem Anbieter
         if let demo = ProcessInfo.processInfo.environment["MYIPTV_DEMO"] {
             profiles = [Profile(name: "Probe", type: .xtream, url: demo, user: "test", pass: "test")]
-            activeHash = profiles[0].hash
+            // zweites Profil „Frank“, gleich gewählt
+            if ProcessInfo.processInfo.environment["MYIPTV_ZWEI"] != nil { profiles.append(Profile(name: "Frank", type: .xtream, url: demo, user: "zwei", pass: "test")) }
+            activeHash = profiles.last!.hash
             openSource()
             return
         }

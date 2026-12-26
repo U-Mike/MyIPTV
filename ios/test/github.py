@@ -1,13 +1,14 @@
 """Nachgebildetes GitHub mit einem Fire TV Stick 4K, der Aufträge annimmt (Antworten wie ui/RecShare.kt, nur Testdaten)."""
 import base64, hashlib, json, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-acct = hashlib.sha256(b"127.0.0.1:8099|test").hexdigest()[:12]
+acct = hashlib.sha256(b"127.0.0.1:8099|test").hexdigest()[:12]; acct2 = hashlib.sha256(b"127.0.0.1:8099|zwei").hexdigest()[:12]
 now = lambda: int(time.time() * 1000)
 def plan(pid, sid, ch, title, show, end): return {"pid": pid, "acct": acct, "sid": sid, "ch": ch, "title": title, "icon": "", "start": show - 60000, "end": end + 300000, "show": show, "showEnd": end}
 D = 86400000
 stick = {"app": "MyIPTV", "v": 2, "id": "stick4k", "name": "Fire TV Stick 4K", "accepts": True, "role": "all", "accts": [acct], "answers": [], "orders": [], "results": [], "dismissed": [], "t": now(),
-         "plans": [plan(7, "3", "Probesender 3 HD", "Probesender 3 HD – Spielfilm (morgen)", now() + D, now() + D + 7200000)],
-         "missed": [{"id": "p:stick4k-1", "kind": "missed", "title": "Probesender 4 HD – Verpasst", "icon": "", "start": now() - D, "end": now() - D + 3600000, "why": "Das Gerät war zur Sendezeit aus.", "part": ""}]}
+         "plans": [plan(7, "3", "Probesender 3 HD", "Probesender 3 HD – Spielfilm (morgen)", now() + D, now() + D + 7200000),
+                   plan(8, "4", "Probesender 4 HD", "Probesender 4 HD – Nur Frank (morgen)", now() + 2 * D, now() + 2 * D + 3600000) | {"acct": acct2, "own": acct2}],
+         "missed": [{"id": "p:stick4k-1", "kind": "missed", "title": "Probesender 4 HD – Verpasst", "icon": "", "start": now() - D, "end": now() - D + 3600000, "why": "Das Gerät war zur Sendezeit aus.", "part": "", "own": acct}]}
 if len(sys.argv) > 2:  # gerade läuft eine Aufnahme
     t = now() - 600000
     stick["rec"] = plan(55, "5", "Probesender 5 HD", "Probesender 5 HD – Krimi", t, t + 7200000) | {"rk": f"5@{t}"}

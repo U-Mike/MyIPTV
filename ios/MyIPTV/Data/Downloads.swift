@@ -60,6 +60,20 @@ final class Downloads: NSObject, ObservableObject {
     func entry(_ i: StreamItem) -> DownloadEntry? { list.first { $0.id == key(i) } }
     private func key(_ i: StreamItem) -> String { Store.shared.activeHash + "|" + i.favKey }
 
+    /// Profil des Downloads – auch wenn Server oder Benutzer inzwischen geändert wurden
+    private func owner(_ e: DownloadEntry) -> String {
+        let s = Store.shared
+        var h = e.profile
+        for _ in 0..<10 {
+            if s.profiles.contains(where: { $0.hash == h }) { return h }
+            guard let to = s.moved[h]?.str("to"), !to.isEmpty else { break }
+            h = to
+        }
+        return h
+    }
+    /// nur die Downloads des gewählten Profils (Nutzerwunsch 26.12.2026)
+    var shown: [DownloadEntry] { list.filter { owner($0) == Store.shared.activeHash } }
+
     /// Eintrag zum Abspielen der fertigen Datei
     func item(_ e: DownloadEntry) -> StreamItem {
         StreamItem(kind: e.kind, id: String(e.id.split(separator: ":").last ?? "0"), name: e.title, icon: e.icon, url: file(e).absoluteString, ext: e.ext)
@@ -90,7 +104,7 @@ final class Downloads: NSObject, ObservableObject {
             try? FileManager.default.removeItem(at: resumeFile(e.id))
             t = session.downloadTask(withResumeData: d)
         } else {
-            guard let p = Store.shared.profiles.first(where: { $0.hash == e.profile }),
+            guard let p = Store.shared.profiles.first(where: { $0.hash == owner(e) }),
                   let id = e.id.split(separator: ":").last,
                   let u = makeSource(p).streamURL(StreamItem(kind: e.kind, id: String(id), name: e.title, ext: e.ext)) else {
                 update(e.id) { $0.state = .failed; $0.error = "Playlist nicht mehr vorhanden" }
