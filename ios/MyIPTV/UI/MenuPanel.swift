@@ -189,17 +189,17 @@ struct MenuPanel: View {
             l.append(Row(id: "a", icon: "ic_m_color", title: "Farbe der Auswahl", desc: "Ausgewählte Kacheln, Zeilen und Knöpfe", value: colorName(.selection), more: true) { push(.color(.selection)) })
             l.append(Row(id: "h", icon: "ic_m_color", title: "Hintergrundfarbe", desc: "Seiten, Menüs und Infofelder", value: colorName(.background), more: true) { push(.color(.background)) })
             l.append(Row(id: "r", icon: "ic_m_frame", title: "Rahmenfarbe", desc: "Linien um Kacheln, Fenster und Felder", value: colorName(.frame), more: true) { push(.color(.frame)) })
-            l.append(Row(id: "k", icon: "ic_m_tiles", title: "Kacheln", desc: "YouTube, Prime Video, Wetter, Netflix, Musik", more: true) { push(.tiles) })
+            l.append(Row(id: "k", icon: "ic_m_tiles", title: "Kacheln", desc: "YouTube, Prime Video, Wetter, Netflix, Paramount+, Musik", more: true) { push(.tiles) })
             l.append(Row(id: "o", icon: "ic_m_weather", title: "Ort für das Wetter", desc: "Kachel, Wetterseite, Radar und Himmel", value: Place.current.name, more: true) { push(.place) })
             l.append(Row(id: "j", icon: "ic_m_season", title: "Jahreszeit", desc: "Bild auf der Startseite", value: SkyView.seasons.first { $0.0 == season }?.1 ?? "", more: true) { push(.season) })
             l.append(Row(id: "i", icon: "ic_m_moon", title: "Ruheansicht", desc: "Nur Himmel, Uhr und Temperatur", value: delay <= 0 ? "aus" : "nach " + idleText(delay), more: true) { push(.idle) })
             return l
         case .tiles:
             let off = Set((d.string(forKey: "tiles_off") ?? "").split(separator: ",").map(String.init))
-            let names = [("youtube", "ic_tile_youtube", "YouTube"), ("prime", "ic_tile_prime", "Prime Video"), ("weather", "ic_m_weather", "Wetter"), ("netflix_on", "ic_tile_netflix", "Netflix"), ("music", "ic_tile_music", "Musik")]
+            let names = [("youtube", "ic_tile_youtube", "YouTube"), ("prime", "ic_tile_prime", "Prime Video"), ("weather", "ic_m_weather", "Wetter"), ("netflix_on", "ic_tile_netflix", "Netflix"), ("paramount_on", "ic_tile_paramount", "Paramount+"), ("music", "ic_tile_music", "Musik")]
             var l: [Row] = []
             for t in names {
-                l.append(Row(id: t.0, icon: t.1, title: t.2, toggle: off.contains(t.0) == (t.0 == "netflix_on")) { d.set(off.symmetricDifference([t.0]).sorted().joined(separator: ","), forKey: "tiles_off") })
+                l.append(Row(id: t.0, icon: t.1, title: t.2, toggle: off.contains(t.0) == t.0.hasSuffix("_on")) { d.set(off.symmetricDifference([t.0]).sorted().joined(separator: ","), forKey: "tiles_off") })
             }
             let music = d.string(forKey: "music") == "spotify" ? "Spotify" : "Amazon Music"
             l.append(Row(id: "m", icon: "ic_m_play", title: "Musikdienst", desc: "Öffnet sich über die Kachel „Musik“", value: music, more: true) { push(.music) })
