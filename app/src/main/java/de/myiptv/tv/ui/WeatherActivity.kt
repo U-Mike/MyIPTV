@@ -23,6 +23,7 @@ import androidx.lifecycle.lifecycleScope
 import de.myiptv.tv.R
 import de.myiptv.tv.data.Http
 import de.myiptv.tv.data.HttpStatusException
+import de.myiptv.tv.data.Store
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -47,26 +48,23 @@ import kotlin.math.roundToInt
 import kotlin.math.tan
 
 /**
- * Wetterseite für Dresden: jetzt (mit gefühlter Temperatur, Wind, Luftfeuchte, Luftdruck), die nächsten 24 Stunden
+ * Wetterseite für den eingestellten Ort ([de.myiptv.tv.data.WeatherPlace], Vorgabe Dresden): jetzt (mit gefühlter Temperatur, Wind, Luftfeuchte, Luftdruck), die nächsten 24 Stunden
  * als Verlauf mit Regenwahrscheinlichkeit, Niederschlagsradar der letzten Stunde (animiert) und 7 Tage mit Höchst-
  * und Tiefstwerten. Quellen: Open-Meteo (Vorhersage), RainViewer (Radar), CARTO/OpenStreetMap (Karte) – alle frei
- * und ohne Konto; abgefragt wird nur der feste Ort Dresden. Zurück schließt die Seite.
+ * und ohne Konto; abgefragt wird nur der eingestellte Ort. Zurück schließt die Seite.
  */
 class WeatherActivity : AppActivity() {
     companion object {
-        private const val LAT = 51.05
-        private const val LON = 13.74
-        private const val FORECAST = "https://api.open-meteo.com/v1/forecast?latitude=$LAT&longitude=$LON" +
-            "&timezone=Europe%2FBerlin" +
-            "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m," +
+        private const val FORECAST = "https://api.open-meteo.com/v1/forecast?" +
+            "current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m," +
             "wind_direction_10m,wind_gusts_10m,pressure_msl,cloud_cover,precipitation" +
             "&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,is_day&forecast_hours=24" +
             "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum," +
-            "precipitation_probability_max,sunrise,sunset,uv_index_max,wind_speed_10m_max&forecast_days=7"
+            "precipitation_probability_max,sunrise,sunset,uv_index_max,wind_speed_10m_max&forecast_days=7&"
         private const val RADAR_INDEX = "https://api.rainviewer.com/public/weather-maps.json"
         private const val ESRI = "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas"
 
-        /** Kartenausschnitt: Zoomstufe 8 ≈ 290 × 195 km um Dresden (Sachsen, Nordböhmen) */
+        /** Kartenausschnitt: Zoomstufe 8 ≈ 290 × 195 km um den Ort (Dresden: Sachsen, Nordböhmen) */
         private const val ZOOM = 8
 
         /** RainViewer liefert Radar nur bis Zoomstufe 7 (darüber „Zoom Level Not Supported“) */
@@ -125,6 +123,8 @@ class WeatherActivity : AppActivity() {
 
     private lateinit var content: LinearLayout
     private lateinit var status: TextView
+    /** ändert sich nicht, solange die Seite offen ist (Einstellungen nur auf der Startseite) */
+    private val place by lazy { Store.weatherPlace(this) }
     private val handler = Handler(Looper.getMainLooper())
     private var radarFrames: List<Pair<Long, Bitmap>> = emptyList()
     private var radarIndex = 0
@@ -184,7 +184,7 @@ class WeatherActivity : AppActivity() {
     private var standTime = 0L
 
     /** letzte erfolgreich geladene Vorhersage (Rohtext), Ersatz bei kurzen Aussetzern von Netz oder Server */
-    private val forecastCache get() = File(cacheDir, "weather_forecast.json")
+    private val forecastCache get() = File(cacheDir, "weather_${place.key}.json")
 
     private fun load() {
         handler.removeCallbacks(refresh)
@@ -232,7 +232,7 @@ class WeatherActivity : AppActivity() {
         for (wait in RETRY_DELAYS_MS) {
             if (wait > 0) delay(wait)
             try {
-                val text = Http.getString(FORECAST)
+                val text = Http.getString(FORECAST + place.query)
                 val json = JSONObject(text)
                 runCatching { forecastCache.writeText(text) }
                 return@withContext json to null
@@ -279,7 +279,7 @@ class WeatherActivity : AppActivity() {
     private fun build(json: JSONObject, time: Long, fresh: Boolean) {
         val cur = json.getJSONObject("current")
         // gleicher Stand auf der Startseite (Kachel, Ruheansicht, Himmel) – nicht mit einer alten Vorhersage
-        if (fresh) de.myiptv.tv.data.WeatherService.takeFrom(cur)
+        if (fresh) de.myiptv.tv.data.WeatherService.takeFrom(cur, place)
         standTime = time
         val daily = json.getJSONObject("daily")
         val temp = cur.optDouble("temperature_2m").toFloat()
@@ -288,7 +288,7 @@ class WeatherActivity : AppActivity() {
 
         // Kopfzeile
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        head.addView(text("Wetter in Dresden", 16f, 0xFF9AA4AF.toInt()), LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(text("Wetter in ${place.name}", 16f, 0xFF9AA4AF.toInt()), LinearLayout.LayoutParams(0, -2, 1f))
         val stand = text("Stand " + clockFmt.format(Date(time)), 16f, 0xFF9AA4AF.toInt())
         standLabel = stand
         head.addView(stand)
@@ -530,13 +530,13 @@ class WeatherActivity : AppActivity() {
     }.getOrNull()
 
     /**
-     * Linke obere Ecke des Ausschnitts in Pixeln der Kartenzoomstufe [ZOOM] (Dresden in der Mitte) und die
+     * Linke obere Ecke des Ausschnitts in Pixeln der Kartenzoomstufe [ZOOM] (der Ort in der Mitte) und die
      * Kacheln, die ihn abdecken – bei [size] Pixeln je Kachel (512 für die doppelt vergrößerten Radarkacheln)
      */
     private fun origin(): Pair<Double, Double> {
         val n = 1 shl ZOOM
-        val gx = (LON + 180.0) / 360.0 * n * 256
-        val latR = Math.toRadians(LAT)
+        val gx = (place.lon + 180.0) / 360.0 * n * 256
+        val latR = Math.toRadians(place.lat)
         val gy = (1 - ln(tan(latR) + 1 / cos(latR)) / PI) / 2 * n * 256
         return (gx - MAP_W / 2) to (gy - MAP_H / 2)
     }
@@ -548,6 +548,9 @@ class WeatherActivity : AppActivity() {
         }
         return list
     }
+
+    /** Kachelspalte, auch über die Datumsgrenze hinweg */
+    private fun column(x: Int, zoom: Int) = x.mod(1 shl zoom)
 
     /** Karte einmal laden, dann für jedes Radarbild die Niederschlagskacheln darüberlegen */
     private suspend fun loadRadar(): List<Pair<Long, Bitmap>> = coroutineScope {
@@ -565,12 +568,12 @@ class WeatherActivity : AppActivity() {
         val bc = Canvas(base)
         bc.drawColor(0xFF1B2230.toInt())
         // Esri „Dark Gray Canvas“: frei ohne Schlüssel (CARTO verlangt inzwischen einen); Reihenfolge z/y/x
-        list.map { (x, y) -> async(Dispatchers.IO) { Triple(x, y, tile("$ESRI/World_Dark_Gray_Base/MapServer/tile/$ZOOM/$y/$x")) } }
+        list.map { (x, y) -> async(Dispatchers.IO) { Triple(x, y, tile("$ESRI/World_Dark_Gray_Base/MapServer/tile/$ZOOM/$y/${column(x, ZOOM)}")) } }
             .awaitAll()
             .forEach { (x, y, b) -> b?.let { bc.drawBitmap(it, (x * 256 - ox).toFloat(), (y * 256 - oy).toFloat(), null) } }
         // Ortsnamen und Grenzen – kommen über das Radar, damit sie lesbar bleiben
         val labels = list.map { (x, y) ->
-            async(Dispatchers.IO) { Triple(x, y, tile("$ESRI/World_Dark_Gray_Reference/MapServer/tile/$ZOOM/$y/$x")) }
+            async(Dispatchers.IO) { Triple(x, y, tile("$ESRI/World_Dark_Gray_Reference/MapServer/tile/$ZOOM/$y/${column(x, ZOOM)}")) }
         }.awaitAll()
         val overlay = Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = 215 }
         val dst = android.graphics.RectF()
@@ -578,7 +581,7 @@ class WeatherActivity : AppActivity() {
             val path = f.getString("path")
             val bmp = base.copy(Bitmap.Config.ARGB_8888, true)
             val c = Canvas(bmp)
-            radarTiles.map { (x, y) -> async(Dispatchers.IO) { Triple(x, y, tile("$host$path/256/$RADAR_ZOOM/$x/$y/2/1_1.png")) } }
+            radarTiles.map { (x, y) -> async(Dispatchers.IO) { Triple(x, y, tile("$host$path/256/$RADAR_ZOOM/${column(x, RADAR_ZOOM)}/$y/2/1_1.png")) } }
                 .awaitAll()
                 .forEach { (x, y, b) ->
                     b?.let {
@@ -589,7 +592,7 @@ class WeatherActivity : AppActivity() {
                     }
                 }
             labels.forEach { (x, y, b) -> b?.let { c.drawBitmap(it, (x * 256 - ox).toFloat(), (y * 256 - oy).toFloat(), null) } }
-            // kleiner roter Punkt direkt unter dem Schriftzug „Dresden“ der Karte
+            // kleiner roter Punkt direkt unter dem Ortsnamen der Karte
             marker(c)
             f.getLong("time") * 1000 to bmp
         }
@@ -597,7 +600,7 @@ class WeatherActivity : AppActivity() {
     }
 
     /**
-     * Kleiner roter Punkt unter dem Ortsnamen: Die Karte schreibt „Dresden“ mittig auf die Stadt (Bildmitte),
+     * Kleiner roter Punkt unter dem Ortsnamen: Die Karte schreibt den Namen (z. B. „Dresden“) mittig auf die Stadt (Bildmitte),
      * die Schrift reicht etwa 7 Bildpunkte nach unten – der Punkt sitzt knapp darunter.
      */
     private fun marker(c: Canvas) {

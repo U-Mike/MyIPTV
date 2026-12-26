@@ -8,7 +8,7 @@
 
 # Erste Schritte | home
 Die Kacheln der Startseite führen zu Live-TV, Filmen, Serien, Favoriten und Downloads. Das Zahnrad unten öffnet die Einstellungen, die Pfeile daneben laden die Playliste neu. Das geschieht auch von selbst, wenn sie älter als 6 Stunden ist.
-Die kleine Kachel mit der Temperatur öffnet das Wetter für Dresden mit Regenradar. Die Kachel darunter öffnet den Musikdienst (Amazon Music oder Spotify).
+Die kleine Kachel mit der Temperatur öffnet das Wetter mit Regenradar. Der Ort lässt sich unter Einstellungen → Darstellung wählen. Die Kachel darunter öffnet den Musikdienst (Amazon Music oder Spotify).
 ## Überall gleich
 OK = Auswählen
 Zurück = Genau ein Schritt zurück
@@ -67,7 +67,7 @@ Stimmt die Länge nicht oder hängt das Spulen, hilft im Menü der Aufnahme „L
 Während eine Aufnahme läuft, kann nur derselbe Sender angesehen werden. Vorher fragt die App nach.
 
 # Startseite und Himmel | moon
-Der Himmel zeigt den echten Stand von Sonne, Mond, Sternen und Planeten über Dresden, dazu das aktuelle Wetter. Blickrichtung ist Norden.
+Der Himmel zeigt den echten Stand von Sonne, Mond, Sternen und Planeten über Dresden, dazu das aktuelle Wetter am eingestellten Ort. Blickrichtung ist Norden.
 Am linken Bildrand ist Westen, am rechten Osten. Zu sehen sind alle Sternbilder, die gerade in diesem Teil des Himmels stehen, am Rand und über der Stadt auch angeschnitten. Sie wandern im Lauf der Nacht und des Jahres weiter.
 ## Ruheansicht
 ▲ auf der Startseite = Ruheansicht sofort starten
@@ -78,7 +78,7 @@ Andere Taste = Zurück zur Startseite
 
 # Einstellungen | settings
 ## Profil und Sicherheit
-[Profil] Playliste bearbeiten, wechseln oder hinzufügen. Änderungen gehen von selbst an die anderen Geräte im Heimnetz.
+[Profil] Playliste bearbeiten, wechseln oder hinzufügen. Neue und bearbeitete Playlisten gehen von selbst an die anderen Geräte im Heimnetz. Löschen: in der Liste OK gedrückt halten. Es gilt nur auf diesem Gerät, und die Playlist kommt hier nicht von selbst zurück.
 [Code] Zahlencode für den Erwachsenen-Ordner.
 [Sicherung] Speichert Favoriten, Verläufe und Einstellungen in eine Datei und spielt sie wieder ein. Zugangsdaten sind nicht enthalten.
 ## Wiedergabe
@@ -95,6 +95,7 @@ Andere Taste = Zurück zur Startseite
 [Hintergrundfarbe] Farbe der Seiten, Menüs, Infofelder und Meldungen, gleiche Bedienung. In der 3D-Ansicht bleiben die Flächen durchscheinend und werden nur eingefärbt.
 [Rahmenfarbe] Farbe der Linien um Kacheln, Knöpfe, Fenster und Felder, gleiche Bedienung. „Standard“ ist weiß.
 [Kacheln] Blendet die kleinen Kacheln YouTube, Prime Video, Wetter und Musik ein und aus. Hier wird auch der Musikdienst gewählt.
+[Ort für das Wetter] Gilt für die Wetterkachel, die Wetterseite mit Radar und das Wetter am Himmel der Startseite. „Anderer Ort“ sucht nach dem Namen. Vorgabe ist Dresden, die Wahl gilt nur auf diesem Gerät. Bild, Sonne, Mond und Sterne bleiben die von Dresden.
 [Jahreszeit] Das Bild von Dresden nach Datum und Schnee oder fest gewählt.
 [Ruheansicht] Nach welcher Zeit ohne Tastendruck sie beginnt.
 {nofire} [3D-Ansicht] Für die Videobrille. An der Brille den 3D-Modus einschalten (Side-by-Side, Mode-Taste lange drücken). Himmel, Mond, Wolken und Menüs liegen dann in verschiedenen Tiefen, der Mond erscheint als Kugel.

@@ -94,6 +94,7 @@ object Store {
     // ---- Abgleich der Playlisten selbst (siehe [Sync]): wann angelegt bzw. gelöscht, je Profil-Hash ----
 
     const val ACCT_ADDED = "acct_added"
+    /** hier gelöscht – Sperrliste nur für dieses Gerät, wird nicht weitergegeben */
     const val ACCT_REMOVED = "acct_removed"
     /** zuletzt bearbeitet (Name/Passwort/Server), je Hash – die jüngere Bearbeitung gewinnt beim Abgleich */
     const val ACCT_EDITED = "acct_edited"
@@ -133,11 +134,10 @@ object Store {
         markAccount(c, ACCT_ADDED, p.hash, addedAt)
     }
 
-    /** Löscht das Profil samt Favoriten, ausgeblendeten Kategorien und gemerkten Positionen. */
-    fun deleteProfile(c: Context, p: Profile, removedAt: Long = System.currentTimeMillis()) {
-        // für den Abgleich merken, damit die anderen Geräte es auch löschen und es nicht zurückkommt
-        markAccount(c, ACCT_REMOVED, p.hash, removedAt)
-        Sync.changed()
+    /** Löscht das Profil samt Favoriten, ausgeblendeten Kategorien und gemerkten Positionen – nur auf diesem Gerät. */
+    fun deleteProfile(c: Context, p: Profile) {
+        // merken, damit der Abgleich mit den anderen Geräten es nicht zurückbringt
+        markAccount(c, ACCT_REMOVED, p.hash, System.currentTimeMillis())
         val wasActive = activeProfile(c)?.key == p.key
         writeProfiles(c, profiles(c).filter { it.key != p.key })
         val posPrefix = "pos_" + p.hash + "_"
@@ -540,6 +540,16 @@ object Store {
     fun citySnowDay(c: Context): String? = prefs(c).getString("city_snow_day", null)
 
     fun setCitySnowDay(c: Context, day: String) = prefs(c).edit { putString("city_snow_day", day) }
+
+    /** Ort für das Wetter, nur dieses Gerät; Vorgabe Dresden */
+    fun weatherPlace(c: Context): WeatherPlace = WeatherPlace.fromJson(prefs(c).getString("weather_place", null)) ?: WeatherPlace.DRESDEN
+
+    fun setWeatherPlace(c: Context, p: WeatherPlace) = prefs(c).edit {
+        if (p.isDresden) remove("weather_place") else putString("weather_place", p.toJson())
+        // der heutige Schnee gehörte zum alten Ort
+        remove("snow_day")
+        remove("city_snow_day")
+    }
 
     fun pinHash(c: Context): String? = prefs(c).getString("adult_pin", null)
 
