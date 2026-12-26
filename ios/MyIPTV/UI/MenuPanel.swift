@@ -155,7 +155,7 @@ struct MenuPanel: View {
             l.append(Row(id: "c", icon: "ic_m_lock", title: "Code", desc: "Schützt den Erwachsenen-Ordner", value: store.pinHash.isEmpty ? "aus" : "an", more: true) { push(.code) })
             var state = "kein Gerät gefunden"
             if sync.devices > 0 { state = "\(sync.devices) Geräte"; if let t = sync.lastSync { state += " · " + t.clock } }
-            l.append(Row(id: "s", icon: "ic_m_sync", title: "Jetzt abgleichen", desc: "Playliste, Favoriten und Weiterschauen im Heimnetz", value: state) { sync.syncNow() })
+            l.append(Row(id: "s", icon: "ic_m_sync", title: "Jetzt abgleichen", desc: "Favoriten und Kategorien auch unterwegs, das Übrige im Heimnetz", value: state) { sync.syncNow() })
             return l
         case .code:
             return store.pinHash.isEmpty ? [Row(id: "s", icon: "ic_m_lock", title: "Code festlegen", more: true) { pin = true }]

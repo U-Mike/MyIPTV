@@ -193,6 +193,91 @@ actor RecShare {
         await RecBoard.shared.show(state(), notes)
     }
 
+    // MARK: Favoriten und Kategorien (wie `ui/ListShare.kt` in Android)
+
+    private var lists: [String: (etag: String, sha: String?, body: Data)] = [:]
+    private var listsAt: [String: Date] = [:]
+    private var dirty = Set<String>()
+    private var listing: Task<Void, Never>?
+
+    /// Favoriten und ausgeblendete Kategorien über GitHub abgleichen – auch unterwegs. Je Profil eine gemeinsame Datei,
+    /// je Eintrag gilt die jüngere Änderung. `changed`: Profil, an dem hier gerade etwas geändert wurde.
+    func syncLists(changed: String? = nil) async {
+        if let changed { dirty.insert(changed) }
+        // nacheinander, sonst überholen sich zwei Abgleiche
+        let before = listing
+        let t = Task { await before?.value; await self.runLists() }
+        listing = t
+        await t.value
+    }
+
+    private func runLists() async {
+        let (token, all, active) = await MainActor.run { (Store.shared.shareToken, Store.shared.profiles, Store.shared.activeHash) }
+        guard !token.isEmpty else { return }
+        for p in all where p.type == .xtream {
+            let due = p.hash == active && Date().timeIntervalSince(listsAt[p.hash] ?? .distantPast) > 60
+            if dirty.contains(p.hash) || due { await syncList(p, token) }
+        }
+    }
+
+    private func syncList(_ p: Profile, _ token: String) async {
+        let id = Self.owner(p), url = base.replacingOccurrences(of: "/geraete", with: "/listen") + "/\(id).json"
+        for _ in 0..<4 {
+            let r = await request("GET", url, token, tag: lists[id]?.etag ?? "")
+            switch r.code {
+            case 304: break
+            case 200:
+                guard let o = try? JSONSerialization.jsonObject(with: r.data) as? [String: Any] else { return }
+                let text = o.str("content")
+                // über 1 MB liefert GitHub hier keinen Inhalt – dann nichts überschreiben
+                if text.isEmpty, o.int("size") > 0 { return }
+                lists[id] = (r.etag, o.str("sha"), Data(base64Encoded: text, options: .ignoreUnknownCharacters) ?? Data())
+            case 404: lists[id] = ("", nil, Data())
+            default: return
+            }
+            guard let now = lists[id] else { return }
+            // erst abhaken, dann den eigenen Stand lesen: eine Änderung währenddessen kommt beim nächsten Mal mit
+            dirty.remove(p.hash)
+            guard let body = await Self.mergeList(p.hash, now.body) else { listsAt[p.hash] = Date(); return }
+            let name = await UIDevice.current.name
+            var b: [String: Any] = ["message": "\(name): Favoriten und Kategorien", "content": body.base64EncodedString()]
+            if let sha = now.sha { b["sha"] = sha }
+            guard let json = try? JSONSerialization.data(withJSONObject: b) else { return }
+            let w = await request("PUT", url, token, body: json)
+            switch w.code {
+            case 200, 201:
+                lists[id] = ("", (try? JSONSerialization.jsonObject(with: w.data) as? [String: Any])?.dict("content")?.str("sha"), body)
+                listsAt[p.hash] = Date()
+                return
+            case 409, 422:
+                // gleichzeitig hat ein anderes Gerät geschrieben: dessen Stand holen und noch einmal
+                dirty.insert(p.hash); lists[id] = nil
+                try? await Task.sleep(for: .seconds(Double.random(in: 0.5...2)))
+            default: dirty.insert(p.hash); return
+            }
+        }
+    }
+
+    /// fremden Stand übernehmen; liefert den eigenen, wenn darin etwas Jüngeres steht (dann hochladen), sonst nil
+    @MainActor private static func mergeList(_ hash: String, _ remote: Data) -> Data? {
+        let s = Store.shared, o = (try? JSONSerialization.jsonObject(with: remote) as? [String: Any]) ?? [:]
+        let fav = o.dict("fav") ?? [:], hidden = o.dict("hidden") ?? [:]
+        s.apply(hash, .fav, fav)
+        for k in Kind.allCases {
+            if let h = hidden.dict(k.rawValue), let ids = h["ids"] as? [Any] { s.applyHidden(k, Set(ids.map { "\($0)" }), h.int("t"), hash) }
+        }
+        let mine = s.logJSON(hash, .fav)
+        var h: [String: Any] = [:], newer = mine.contains { ($0.value as? [String: Any])?.int("t") ?? 0 > fav.dict($0.key)?.int("t") ?? 0 }
+        for k in Kind.allCases {
+            let v = s.hidden(k, hash)
+            h[k.rawValue] = ["t": v.t, "ids": v.ids.sorted()] as [String: Any]
+            if v.t > hidden.dict(k.rawValue)?.int("t") ?? 0 { newer = true }
+        }
+        guard newer else { return nil }
+        // Einträge, die diese Version nicht lesen kann, stehen lassen
+        return try? JSONSerialization.data(withJSONObject: ["app": "MyIPTV", "v": 1, "fav": fav.merging(mine) { $1 }, "hidden": h] as [String: Any], options: .sortedKeys)
+    }
+
     // MARK: Abfragen
 
     private func state() -> State {

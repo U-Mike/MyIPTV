@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import Security
 import SwiftUI
+import UIKit
 
 /// Zugangsdaten liegen nur im Schlüsselbund.
 enum Keychain {
@@ -187,6 +188,7 @@ final class Store: ObservableObject {
         prune(p.hash, l)
         writeLogs()
         version += 1
+        if l == .fav, p.type == .xtream { shareLists(p.hash) }
         onChange?(soon)
     }
     func toggleFavorite(_ i: StreamItem) { put(.fav, i, on: !isFavorite(i)) }
@@ -249,7 +251,21 @@ final class Store: ObservableObject {
     }
     func setHidden(_ k: Kind, _ ids: Set<String>) {
         applyHidden(k, ids, nowMs(), activeHash)
+        if active?.type == .xtream { shareLists(activeHash) }
         onChange?(true)
+    }
+
+    private var sharing: [String: Task<Void, Never>] = [:]
+    /// kurz warten (mehrere Änderungen sammeln), dann hochladen – auch wenn die App gleich in den Hintergrund geht
+    private func shareLists(_ hash: String) {
+        sharing[hash]?.cancel()
+        sharing[hash] = Task {
+            let id = UIApplication.shared.beginBackgroundTask(withName: "Favoriten")
+            defer { UIApplication.shared.endBackgroundTask(id) }
+            guard (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+            // eigene Aufgabe: eine weitere Änderung bricht nur das Warten ab, nicht das Hochladen
+            await Task { await RecShare.shared.syncLists(changed: hash) }.value
+        }
     }
     func applyHidden(_ k: Kind, _ ids: Set<String>, _ t: Int64, _ hash: String) {
         guard t > hidden(k, hash).t else { return }

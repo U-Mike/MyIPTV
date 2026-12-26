@@ -34,6 +34,7 @@ final class Sync: ObservableObject {
         }
         b.start(queue: .main)
         browser = b
+        Task { await RecShare.shared.syncLists() }
         periodic = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(300))
@@ -48,7 +49,11 @@ final class Sync: ObservableObject {
         peers = []
     }
 
-    func syncNow() { peers.forEach(exchange) }
+    func syncNow() {
+        peers.forEach(exchange)
+        // Favoriten und Kategorien auch über GitHub – für unterwegs
+        Task { await RecShare.shared.syncLists() }
+    }
 
     private func changed(_ soon: Bool) {
         if !soon, pending != nil { return }

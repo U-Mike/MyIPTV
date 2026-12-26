@@ -64,9 +64,9 @@ Tippen = Zurück zur Startseite
 
 # Einstellungen | settings
 ## Profil und Sicherheit
-Profile = Playliste wechseln, bearbeiten, hinzufügen oder löschen. Neue und bearbeitete Playlisten gehen an die anderen Geräte im Heimnetz. Löschen gilt nur auf diesem Gerät, die Playlist kommt hier auch nicht von selbst zurück; dafür neu eintippen. Favoriten, Weiterschauen, ausgeblendete Kategorien, Aufnahmen und Downloads gehören zum gewählten Profil. Geräte mit demselben Profil zeigen dieselben Favoriten, Kategorien und Aufnahmen
+Profile = Playliste wechseln, bearbeiten, hinzufügen oder löschen. Neue und bearbeitete Playlisten gehen an die anderen Geräte im Heimnetz. Löschen gilt nur auf diesem Gerät, die Playlist kommt hier auch nicht von selbst zurück; dafür neu eintippen. Favoriten, Weiterschauen, ausgeblendete Kategorien, Aufnahmen und Downloads gehören zum gewählten Profil. Geräte mit demselben Profil zeigen dieselben Favoriten, Kategorien und Aufnahmen. Favoriten und Kategorien gleichen sich auch unterwegs ab
 Code = Zahlencode für den Erwachsenen-Ordner
-Jetzt abgleichen = Sofort mit den Geräten im WLAN abgleichen, sonst geschieht es von selbst
+Jetzt abgleichen = Sofort abgleichen: Favoriten und Kategorien überall, alles Übrige mit den Geräten im WLAN, sonst geschieht es von selbst
 ## Wiedergabe
 Bevorzugte Tonspur = Sprache, die zuerst gewählt wird
 Uhrzeit bei Wiedergabe = Kleine Uhr oben rechts im Bild

@@ -12,24 +12,34 @@ stick = {"app": "MyIPTV", "v": 2, "id": "stick4k", "name": "Fire TV Stick 4K", "
 if len(sys.argv) > 2:  # gerade läuft eine Aufnahme
     t = now() - 600000
     stick["rec"] = plan(55, "5", "Probesender 5 HD", "Probesender 5 HD – Krimi", t, t + 7200000) | {"rk": f"5@{t}"}
-files = {"stick4k": json.dumps(stick).encode()}
+# gemeinsame Datei „listen“: ein Favorit und eine ausgeblendete Kategorie vom Stick; der erste Schreibversuch kollidiert
+T = now()
+def fav(i, n, on=True, t=T): return {"t": t, "on": on, "item": {"kind": "LIVE", "id": i, "name": n, "icon": "", "url": "", "folder": False, "group": "1", "ext": "", "rating": "", "added": 0, "year": 0, "genre": ""}}
+lists = {"app": "MyIPTV", "v": 1, "fav": {"LIVE:E:2": fav("2", "Vom Stick")}, "hidden": {"LIVE": {"t": T, "ids": ["2"]}}}
+kollision = [True]
+files = {"listen/" + acct: json.dumps(lists).encode(), "stick4k": json.dumps(stick).encode()}
 sha = lambda b: hashlib.sha1(b).hexdigest()
+def name(p): return ("listen/" if "/listen/" in p else "") + p.split("geraete")[-1].split("listen")[-1].strip("/").removesuffix(".json")
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def out(self, code, o):
         b = o if isinstance(o, bytes) else json.dumps(o).encode()
         self.send_response(code); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_GET(self):
-        n = self.path.split("geraete")[-1].strip("/").removesuffix(".json")
-        if not n: return self.out(200, [{"name": k + ".json", "type": "file", "sha": sha(v)} for k, v in files.items()])
+        n = name(self.path)
+        if not n: return self.out(200, [{"name": k + ".json", "type": "file", "sha": sha(v)} for k, v in files.items() if "/" not in k])
         if n not in files: return self.out(404, {})
-        self.out(200, files[n] if "raw" in self.headers.get("Accept", "") else {"sha": sha(files[n])})
+        self.out(200, files[n] if "raw" in self.headers.get("Accept", "") else {"sha": sha(files[n]), "size": len(files[n]), "content": base64.encodebytes(files[n]).decode()})
     def do_PUT(self):
-        o = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); n = self.path.split("/")[-1].removesuffix(".json")
+        o = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); n = name(self.path)
+        if n.startswith("listen/") and n in files and kollision[0]:
+            kollision[0] = False; d = json.loads(files[n]); d["fav"]["LIVE:E:3"] = fav("3", "Dazwischen", t=now()); files[n] = json.dumps(d).encode()
+            print("LISTEN Kollision", flush=True); return self.out(409, {})
         if n in files and o.get("sha") != sha(files[n]): return self.out(409, {})
         files[n] = base64.b64decode(o["content"]); dev = json.loads(files[n])
         print("PUT", n, json.dumps(dev, ensure_ascii=False), flush=True)
         self.out(200, {"content": {"sha": sha(files[n])}})
+        if n.startswith("listen/"): return
         for a in dev["orders"]:
             if a["dev"] != "stick4k" or any(r["oid"] == a["oid"] for r in stick["results"]): continue
             if a["do"] == "add": stick["plans"].append(plan(100 + len(stick["plans"]), a["sid"], a["ch"], a["title"], a["show"], a["showEnd"]))

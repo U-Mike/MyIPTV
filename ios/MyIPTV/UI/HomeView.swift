@@ -252,7 +252,7 @@ enum Demo {
         case "guide", "guide2", "guidealle", "guideliste", "order", "sendung": [.guide]
         case "weather", "wetterort": [.weather]
         case "help": [.help]
-        case "favorites": [.favorites]
+        case "favorites", "listen": [.favorites]
         case "downloads", "aufnahmen": [.downloads]
         case "detail": [.detail(film)]
         case "wechsel": [.browse(.movie), .detail(film)]
@@ -277,6 +277,14 @@ enum Demo {
             if let c = Launcher.shared.conflict, let e = c.entry { Launcher.shared.conflict = nil; Launcher.shared.takeOver(e, c.request) }
         }
         #if DEBUG
+        // Favoriten und Kategorien über das nachgebildete GitHub: holen, eigene dazu, fremder Stand ändert sich dazwischen
+        if page == "listen" {
+            let s = Store.shared
+            func log(_ t: String) { NSLog("MyIPTV Listen: %@ – %@ – %@", t, s.favorites.map(\.name).sorted().joined(separator: ", "), s.hidden(.live).ids.sorted().joined(separator: ",")) }
+            await RecShare.shared.syncLists(); log("geholt")
+            s.toggleFavorite(StreamItem(kind: .live, id: "5", name: "Hier gewählt")); s.setHidden(.movie, ["3"])
+            try? await Task.sleep(for: .seconds(8)); log("eigene hochgeladen")
+        }
         if page == "wechsel" { await Hang.run() }
         // Playlisten kommen vom nachgebildeten Gerät; dessen „gelöscht“ zählt nicht, eigenes Löschen bleibt
         if page == "loeschen" {

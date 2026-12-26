@@ -62,6 +62,7 @@ for T in "iphone:iPhone 1[67] Pro \(" "ipad:iPad Pro 1[13]"; do
   sleep 14; xcrun simctl io "$ID" screenshot --type=jpeg "${N}_order_geloescht.jpg"
   shot aufnahmen 8 SIMCTL_CHILD_MYIPTV_LAND=1 _quer; shot live 7 SIMCTL_CHILD_MYIPTV_LAND=1 _aufnahmen
   shot aufnahmen 8 SIMCTL_CHILD_MYIPTV_ZWEI=1 _frank; shot aufnahmen 8 A=1 _probe
+  shot listen 14 A=1
   kill $GH
   python3 "$HERE/github.py" 8097 laeuft >> github.log 2>&1 & GH=$!; sleep 5
   shot stop 8 A=1 _frage; sleep 25; xcrun simctl io "$ID" screenshot --type=jpeg "${N}_stop_frei.jpg"
