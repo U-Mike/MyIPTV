@@ -365,7 +365,7 @@ final class SkyScene: SKScene {
         }
         // Südhimmel: über Dresden nie zu sehen, nur nahe dem Äquator und südlich davon
         for _ in 0..<480 {
-            let m = r(), from = sin(40 * .pi / 180)
+            let m = r(), from: Double = sin(40 * Double.pi / 180)
             let s = Star(SkyStar(ra: r() * 2 * .pi, dec: -asin(from + r() * (1 - from))), sprite(Self.tints[Int(r() * 5)]))
             s.base = 0.35 + m * m * m * 1.6; s.bright = (s.base - 0.35) / 1.6; s.phase = r() * 6.28; s.speed = 1.2 + r() * 3.2
             field.append(s); night.addChild(s.n)
@@ -751,7 +751,7 @@ final class SkyScene: SKScene {
         guard w > 1, !season.isEmpty else { return }
         let dt = last == 0 ? 0 : min(0.1, t - last), now = Date()
         last = t
-        if place != SkyMath.place { place = SkyMath.place; dayKey = .min; projTime = 0; dirty = true }
+        if place != SkyMath.place { place = SkyMath.place; dayKey = .min; projTime = 0; coverSet = false; weather = nil; dirty = true }
         if dirty || t - lastBuild > 60 { lastBuild = t; rebuild(now) }
         moon.isHidden = moonR <= 0 || moonAlpha <= 0.02
         if !moon.isHidden {
