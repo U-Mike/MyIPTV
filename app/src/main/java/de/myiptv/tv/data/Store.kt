@@ -505,8 +505,10 @@ object Store {
 
     fun setLookColor(c: Context, kind: String, index: Int) = prefs(c).edit { putInt("look_$kind", index) }
 
-    /** kleine Kachel [tile] der Startseite zeigen; nur dieses Gerät, Vorgabe an */
-    fun tileShown(c: Context, tile: String): Boolean = prefs(c).getBoolean("tile_$tile", true)
+    /** kleine Kachel [tile] der Startseite zeigen; nur dieses Gerät; Vorgabe an, Netflix aus (zum Hinzufügen) */
+    fun tileShown(c: Context, tile: String): Boolean = prefs(c).getBoolean("tile_$tile", tile != TILE_NETFLIX)
+
+    const val TILE_NETFLIX = "netflix"
 
     fun setTileShown(c: Context, tile: String, on: Boolean) = prefs(c).edit { putBoolean("tile_$tile", on) }
 
