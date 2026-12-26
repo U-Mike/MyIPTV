@@ -25,6 +25,10 @@ for T in "iphone:iPhone 1[67] Pro \(" "ipad:iPad Pro 1[13]"; do
   if git -C "$HERE" log -1 --format=%b | grep -q oberfläche; then
     SEITEN="home live movies guide look ort wetterort"; [ "$N" = iphone ] && SEITEN="home live kategorien senderinfo movies filmkat series show detail guide guideliste guidealle guide2 sendung settings downloads favorites weather help look ort wetterort"
     shot home 14 A=1; for P in $SEITEN; do shot $P 8 A=1; done
+    # Himmel an anderen Orten, klares Wetter: Honolulu, Kapstadt, Tokio, Dresden
+    export SIMCTL_CHILD_MYIPTV_WX=0,0,20
+    for O in 21.31,-157.86 -33.92,18.42 -36.85,174.76 35.69,139.69 51.05,13.74; do shot ruhe 9 "SIMCTL_CHILD_MYIPTV_ORT=$O" "_$O"; done
+    unset SIMCTL_CHILD_MYIPTV_WX
     if [ "$N" = iphone ]; then
       export SIMCTL_CHILD_MYIPTV_HOLD=1
       shot folgen 9 SIMCTL_CHILD_MYIPTV_UPRIGHT=1 _hoch; shot play 9 SIMCTL_CHILD_MYIPTV_UPRIGHT=1 _hoch; shot folgen 9 A=1; shot play 9 A=1

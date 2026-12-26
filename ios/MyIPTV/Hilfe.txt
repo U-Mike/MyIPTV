@@ -53,7 +53,7 @@ Unter Downloads → TV-Sendungen auf die Aufnahme tippen. Wurde aus einer Aufnah
 Fertige Aufnahmen liegen auf dem NAS und laufen zurzeit nur auf den Fernsehgeräten.
 
 # Startseite und Himmel | moon
-Der Himmel zeigt den echten Stand von Sonne, Mond, Sternen und Planeten über Dresden, dazu das aktuelle Wetter am eingestellten Ort. Blickrichtung ist Norden.
+Der Himmel zeigt den echten Stand von Sonne, Mond, Sternen und Planeten am eingestellten Ort (Vorgabe Dresden), dazu das aktuelle Wetter dort. Blickrichtung ist Norden.
 Am linken Bildrand ist Westen, am rechten Osten. Zu sehen sind alle Sternbilder, die gerade in diesem Teil des Himmels stehen.
 ## Ruheansicht
 Nach oben wischen = Auf der Startseite: Ruheansicht sofort starten
@@ -74,7 +74,7 @@ Vorrat bei Live-TV = So viele Sekunden hält der Player bereit, um kurze Aussetz
 ## Darstellung
 Farben = Farbe der Auswahl, Hintergrund und Rahmen. In die Skala tippen, dann „Übernehmen“. „Standard“ stellt die Vorgabe wieder her
 Kacheln = YouTube, Prime Video, Wetter und Musik ein- und ausblenden, Musikdienst wählen
-Ort für das Wetter = Gilt für die Wetterkachel, die Wetterseite mit Radar und das Wetter am Himmel der Startseite, nur auf diesem Gerät. Namen eintippen und den Treffer wählen, Vorgabe ist Dresden. Bild, Sonne, Mond und Sterne bleiben die von Dresden
+Ort für das Wetter = Gilt für die Wetterkachel, die Wetterseite mit Radar und den Himmel der Startseite (Wetter, Sonne, Mond und Sterne stehen wie dort), nur auf diesem Gerät. Namen eintippen und den Treffer wählen, Vorgabe ist Dresden. Das Bild der Stadt bleibt Dresden, die Uhr zeigt weiter die Zeit des Geräts
 Jahreszeit = Das Bild von Dresden nach Datum und Schnee oder fest gewählt
 Ruheansicht = Nach welcher Zeit ohne Berührung sie beginnt
 

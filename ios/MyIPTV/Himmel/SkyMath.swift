@@ -4,9 +4,12 @@ private func rad(_ d: Double) -> Double { d * .pi / 180 }
 private func deg(_ r: Double) -> Double { r * 180 / .pi }
 private func wrap(_ x: Double, _ m: Double) -> Double { let r = x.truncatingRemainder(dividingBy: m); return r < 0 ? r + m : r }
 
-/// Sonne, Mond, Planeten und Sternzeit für Dresden – dieselben Formeln wie `ui/SkyView.kt`
+/// Sonne, Mond, Planeten und Sternzeit am eingestellten Ort – dieselben Formeln wie `ui/SkyView.kt`
 enum SkyMath {
-    static let lat = 51.05, lon = 13.74
+    /// Ort des Himmels = Ort für das Wetter; nur das Bild der Stadt bleibt Dresden. `Place.set` setzt ihn neu.
+    static var place = Place.current
+    static var lat: Double { place.lat }
+    static var lon: Double { place.lon }
     static let sunHorizon = -0.833, nightElev = -12.0
 
     static func days(_ t: Date) -> Double { t.timeIntervalSince1970 / 86400 + 2440587.5 - 2451545 }
@@ -18,9 +21,15 @@ enum SkyMath {
                 wrap(deg(atan2(-sin(ha), tan(dec) * cos(p) - sin(p) * cos(ha))), 360))
     }
     static func sun(_ t: Date) -> (elev: Double, az: Double) {
-        let d = days(t), g = rad(357.529 + 0.98560028 * d), q = 280.459 + 0.98564736 * d
+        let d = days(t), p = sunPlace(d)
+        return horizontal(p.ra, p.dec, d)
+    }
+    /// Zieht die Sonne dort über den Norden (Südhalbkugel, zeitweise die Tropen)?
+    static func sunNorth(_ t: Date) -> Bool { deg(sunPlace(days(t)).dec) > lat }
+    private static func sunPlace(_ d: Double) -> (ra: Double, dec: Double) {
+        let g = rad(357.529 + 0.98560028 * d), q = 280.459 + 0.98564736 * d
         let l = rad(q + 1.915 * sin(g) + 0.02 * sin(2 * g)), e = rad(23.439 - 0.00000036 * d)
-        return horizontal(atan2(cos(e) * sin(l), cos(l)), asin(sin(e) * sin(l)), d)
+        return (atan2(cos(e) * sin(l), cos(l)), asin(sin(e) * sin(l)))
     }
     static func moon(_ t: Date) -> (elev: Double, az: Double) {
         let d = days(t)
@@ -50,7 +59,7 @@ enum SkyMath {
 
     struct Day: Sendable { var rise, noon, set, darkStart, darkEnd: Double }
     static func day(_ t: Date) -> Day? {
-        let start = Calendar.current.startOfDay(for: t)
+        let start = Date(timeIntervalSince1970: (Double(solarDay(t)) - lon / 360) * 86400)
         var rise = -1.0, set = -1.0, noon = 12.0, de = -1.0, ds = -1.0, best = -90.0, prev = sun(start).elev
         for m in stride(from: 2, through: 1440, by: 2) {
             let e = sun(start + Double(m) * 60).elev, h = Double(m) / 60
@@ -65,11 +74,20 @@ enum SkyMath {
         if ds < set || de > rise { ds = -1; de = -1 }
         return Day(rise: rise, noon: noon, set: set, darkStart: ds, darkEnd: de)
     }
-    static func clock(_ t: Date) -> Double { t.timeIntervalSince(Calendar.current.startOfDay(for: t)) / 3600 }
+    /// Sonnentag am Ort, unabhängig von der Zeitzone des Geräts
+    static func solarDay(_ t: Date) -> Int { Int((t.timeIntervalSince1970 / 86400 + lon / 360).rounded(.down)) }
+    /// Uhrzeit nach dem Sonnenstand am Ort in Stunden, 12 = Mittag (auf eine Viertelstunde)
+    static func clock(_ t: Date) -> Double { wrap(t.timeIntervalSince1970 / 86400 + lon / 360, 1) * 24 }
 
     static func skyHour(_ now: Date, _ day: Day?) -> Double {
         let real = clock(now)
-        guard let t = day else { return real }
+        guard let t = day else {
+            // Polartag bzw. -nacht: allein nach dem Sonnenstand
+            let e = sun(now).elev
+            if e >= sunHorizon { let f = min(1, (e - sunHorizon) / 12); return real < 12 ? 7 + f * 6 : 18.6 - f * 5.6 }
+            let f = min(1, (sunHorizon - e) / (sunHorizon - nightElev))
+            return real < 12 ? 7 - f * 2.5 : 18.6 + f * 2.4
+        }
         if real >= t.rise, real <= t.set {
             return real <= t.noon ? 7 + (real - t.rise) / (t.noon - t.rise) * 6 : 13 + (real - t.noon) / (t.set - t.noon) * 5.6
         }

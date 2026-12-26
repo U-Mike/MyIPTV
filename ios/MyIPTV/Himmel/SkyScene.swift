@@ -1,7 +1,7 @@
 import CoreImage
 import SpriteKit
 
-/// Der Himmel über Dresden – Nachbau von `ui/SkyView.kt` mit SpriteKit (die Grafikeinheit zeichnet, das spart Akku).
+/// Der Himmel am eingestellten Ort – Nachbau von `ui/SkyView.kt` mit SpriteKit (die Grafikeinheit zeichnet, das spart Akku).
 /// Alle Größen beziehen sich wie dort auf Breite `w` und Höhe `h` des Bildes; `y` zählt von oben.
 @MainActor
 final class SkyScene: SKScene {
@@ -36,7 +36,7 @@ final class SkyScene: SKScene {
     private var nightF = 0.0, cover = 0.25, coverSet = false, lightAlpha = 0.0
     private var lastBuild = 0.0, building = false, dirty = true
     private var last = 0.0
-    private var day: SkyMath.Day?, dayStamp = Date.distantPast
+    private var day: SkyMath.Day?, dayStamp = Date.distantPast, dayKey = Int.min, place = SkyMath.place
     private var moonR = 0.0, moonAlpha = 0.0
     private var fixedHour: Double? = ProcessInfo.processInfo.environment["MYIPTV_HOUR"].flatMap(Double.init)
 
@@ -145,7 +145,8 @@ final class SkyScene: SKScene {
     private func rebuild(_ now: Date) {
         guard w > 1, !building else { return }
         building = true; dirty = false
-        if !Calendar.current.isDate(dayStamp, inSameDayAs: now) || day == nil { day = SkyMath.day(now); dayStamp = now; checkSeason() }
+        if dayKey != SkyMath.solarDay(now) { day = SkyMath.day(now); dayKey = SkyMath.solarDay(now) }
+        if !Calendar.current.isDate(dayStamp, inSameDayAs: now) { dayStamp = now; checkSeason() }
         let hour = fixedHour ?? SkyMath.skyHour(now, day)
         nightF = SkyMath.nightness(hour)
         let wx = weather
@@ -169,7 +170,10 @@ final class SkyScene: SKScene {
         let q = 0.7, r = h * 0.055 * q // Himmelsbild etwas gröber als der Bildschirm
         var g: Glow
         if up {
-            let p = min(0.98, max(0.02, (sun.az - 90) / 180)), arc = min(1, max(0, sun.elev / 30))
+            // zieht die Sonne dort über den Norden, geht der Blick nach Norden: Osten rechts, Westen links
+            let north = fixedHour == nil && SkyMath.sunNorth(now)
+            let side = north ? 0.5 + (sun.az > 180 ? sun.az - 360 : sun.az) / 180 : (sun.az - 90) / 180
+            let p = min(0.98, max(0.02, side)), arc = min(1, max(0, sun.elev / 30))
             let x = w * (0.08 + 0.84 * p), y = horizonY - (horizonY - h * 0.1) * min(1, sun.elev / 60)
             let low = min(1, max(0, sun.elev / 8))
             g = Glow(x: x * q, y: y * q, r: r * (5 + 5 * (1 - arc)), c: RGB(0xFF6A28).mix(RGB(0xFFF4DC), low), a: 110 * hidden, sharp: 4.2)
@@ -294,7 +298,9 @@ final class SkyScene: SKScene {
 
     private func moonProgress(_ now: Date) -> Double {
         if let f = fixedHour { return min(1, max(0, (f - 19 + 24).truncatingRemainder(dividingBy: 24) / 11)) }
-        return SkyMath.nightProgress(now, day)
+        // auf der Südhalbkugel zieht der Mond von rechts nach links
+        let p = SkyMath.nightProgress(now, day)
+        return SkyMath.lat < 0 ? 1 - p : p
     }
 
     /// Aufnahme des Vollmonds (NASA LRO) als beleuchtete Kugel, die Nachtseite bleibt durchsichtig
@@ -357,6 +363,13 @@ final class SkyScene: SKScene {
             s.base = 0.35 + m * m * m * 1.6; s.bright = (s.base - 0.35) / 1.6; s.phase = r() * 6.28; s.speed = 1.2 + r() * 3.2
             field.append(s); night.addChild(s.n)
         }
+        // Südhimmel: über Dresden nie zu sehen, nur nahe dem Äquator und südlich davon
+        for _ in 0..<480 {
+            let m = r(), from = sin(40 * .pi / 180)
+            let s = Star(SkyStar(ra: r() * 2 * .pi, dec: -asin(from + r() * (1 - from))), sprite(Self.tints[Int(r() * 5)]))
+            s.base = 0.35 + m * m * m * 1.6; s.bright = (s.base - 0.35) / 1.6; s.phase = r() * 6.28; s.speed = 1.2 + r() * 3.2
+            field.append(s); night.addChild(s.n)
+        }
         for c in Constellation.load() {
             let st = c.stars.indices.map { i -> Star in
                 let s = Star(c.stars[i], sprite(Self.tints[min(4, max(0, c.tint[i]))])); s.bright = c.bright[i]; s.n.isHidden = c.hidden[i]; night.addChild(s.n); return s
@@ -381,7 +394,8 @@ final class SkyScene: SKScene {
         if moved {
             projTime = t
             let lst = SkyMath.siderealRad(now), sl = sin(lst), cl = cos(lst), la = SkyMath.lat * .pi / 180, sp = sin(la), cp = cos(la)
-            let scale = (horizonY - h * 0.07) / tan(la / 2)
+            // ab der Breite von Dresden steht der Pol immer oben im Bild, an südlicheren Orten im selben Maßstab tiefer
+            let scale = (horizonY - h * 0.07) / tan(max(la, Place.dresden.lat * .pi / 180) / 2)
             // stereografisch um den Nordpunkt: Polarstern oben mittig, Horizont gerade von Westen bis Osten
             func project(_ s: SkyStar) -> (x: Double, y: Double, vis: Double) {
                 let sh = sl * s.cr - cl * s.sr, ch = cl * s.cr + sl * s.sr, alt = sp * s.sd + cp * s.cd * ch, d = 1 + cp * s.sd - sp * s.cd * ch
@@ -451,7 +465,7 @@ final class SkyScene: SKScene {
             let x = p.x, y = p.y + dy
             if a > 0.01, x >= 0, x <= w, y >= 0, y <= skyline(x) + h * 0.03 { list.append(L(text: t, x: x, y: y, a: a, stars: [])) }
         }
-        fixed("Polarstern", top(figures[0].stars[0].n.position), h * 0.03, base)
+        if figures[0].stars[0].vis > 0 { fixed("Polarstern", top(figures[0].stars[0].n.position), h * 0.03, base) }
         if let p = figures.last, p.stars[0].vis > 0 { fixed("Plejaden", top(p.stars[0].n.position), h * 0.025, base) }
         for p in planets where p.vis > 0 { fixed(p.p.name, top(p.n.position), h * 0.028, base * p.vis) }
         for f in figures {
@@ -737,6 +751,7 @@ final class SkyScene: SKScene {
         guard w > 1, !season.isEmpty else { return }
         let dt = last == 0 ? 0 : min(0.1, t - last), now = Date()
         last = t
+        if place != SkyMath.place { place = SkyMath.place; dayKey = .min; projTime = 0; dirty = true }
         if dirty || t - lastBuild > 60 { lastBuild = t; rebuild(now) }
         moon.isHidden = moonR <= 0 || moonAlpha <= 0.02
         if !moon.isHidden {
