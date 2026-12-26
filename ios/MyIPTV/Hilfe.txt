@@ -73,7 +73,7 @@ Uhrzeit bei Wiedergabe = Kleine Uhr oben rechts im Bild
 Vorrat bei Live-TV = So viele Sekunden hält der Player bereit, um kurze Aussetzer zu überbrücken. Das Einschalten dauert entsprechend länger
 ## Darstellung
 Farben = Farbe der Auswahl, Hintergrund und Rahmen. In die Skala tippen, dann „Übernehmen“. „Standard“ stellt die Vorgabe wieder her
-Kacheln = YouTube, Prime Video, Netflix, Wetter und Musik ein- und ausblenden (Netflix ist anfangs aus), Musikdienst wählen
+Kacheln = YouTube, Prime Video, Wetter, Netflix und Musik ein- und ausblenden (Netflix ist anfangs aus und steht unter dem Wetter), Musikdienst wählen
 Ort für das Wetter = Gilt für die Wetterkachel, die Wetterseite mit Radar und den Himmel der Startseite (Wetter, Sonne, Mond und Sterne stehen wie dort), nur auf diesem Gerät. Namen eintippen und den Treffer wählen, Vorgabe ist Dresden. Das Bild bleibt Dresden, nur Wehrsdorf in Sachsen hat eigene Bilder für alle Jahreszeiten (das Winterbild, wenn dort Schnee liegt), nachts leuchten dort die Fenster. Die Uhr zeigt weiter die Zeit des Geräts
 Jahreszeit = Das Bild von Dresden nach Datum und Schnee oder fest gewählt
 Ruheansicht = Nach welcher Zeit ohne Berührung sie beginnt
