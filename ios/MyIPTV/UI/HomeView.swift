@@ -27,6 +27,7 @@ struct HomeView: View {
     @AppStorage("idle_level") private var level = 10
     @AppStorage("idle_lines") private var lines = true
     @AppStorage("season") private var season = "auto"
+    @AppStorage("snow_text") private var snow = false
     @AppStorage("tiles_off") private var tilesOff = ""
     @AppStorage("music") private var music = "amazon"
     @Environment(\.scenePhase) private var phase
@@ -87,7 +88,7 @@ struct HomeView: View {
     private func hidden(_ t: String) -> Bool { tilesOff.split(separator: ",").contains { $0 == t } }
     private func go(_ id: String, _ p: Page) { selected = id; path.append(p) }
 
-    private var tv: some View { TVHome(left: { small(["youtube", "prime"]) }, big: { bigTiles }, right: { small(["weather", "music"]) }, footer: { footer }, clock: { ClockBox() },
+    private var tv: some View { TVHome(left: { small(["youtube", "prime"]) }, big: { bigTiles }, right: { small(["weather", "music"]) }, footer: { footer.shade(snow) }, clock: { ClockBox().shade(snow) },
                                        showLeft: !(hidden("youtube") && hidden("prime")), showRight: !(hidden("weather") && hidden("music")))
         .opacity(idle ? 0 : 1).animation(.easeInOut(duration: idle ? 1.8 : 1.2), value: idle).allowsHitTesting(!idle) }
 
@@ -394,6 +395,16 @@ private struct PressTile: ButtonStyle {
         c.label.scaleEffect(c.isPressed ? 1.03 : on ? 1.08 : 1).animation(.easeOut(duration: 0.14), value: c.isPressed).animation(.easeOut(duration: 0.14), value: on).zIndex(on ? 1 : 0)
     }
 }
+
+/// Weicher, dunkler Schatten hinter Text vor hellem Schnee (Winterbild von Wehrsdorf)
+private struct Shade: ViewModifier {
+    let on: Bool
+    @Environment(\.u) private var u
+    func body(content: Content) -> some View {
+        content.background { if on { RoundedRectangle(cornerRadius: 14 * u).fill(.black.opacity(0.6)).padding(-6 * u).blur(radius: 9 * u).allowsHitTesting(false) } }
+    }
+}
+private extension View { func shade(_ on: Bool) -> some View { modifier(Shade(on: on)) } }
 
 private struct Footer: View {
     let sync: Bool

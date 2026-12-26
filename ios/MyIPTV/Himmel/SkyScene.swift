@@ -83,6 +83,9 @@ final class SkyScene: SKScene {
         }
         // eigenes Bild des Orts; fehlt die Jahreszeit dort (noch), gilt das Herbstbild
         if let o = SkyMath.place.scene { s = Self.seasons["\(o)_\(s)"] != nil ? "\(o)_\(s)" : "\(o)_autumn" }
+        // heller Schnee unter Uhr und Playlist-Zeile: die Startseite legt einen Schatten dahinter (nicht mitten im Zeichnen melden)
+        let snow = s == "wehrsdorf_winter"
+        if d.bool(forKey: "snow_text") != snow { DispatchQueue.main.async { UserDefaults.standard.set(snow, forKey: "snow_text") } }
         guard s != season, Self.seasons[s] != nil else { return }
         season = s
         func image(_ n: String) -> UIImage? { Bundle.main.path(forResource: "\(s)_\(n)", ofType: "png").flatMap(UIImage.init(contentsOfFile:)) }
