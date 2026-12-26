@@ -8,7 +8,7 @@ import kotlin.math.abs
 /**
  * Ort für das Wetter (Einstellungen → Darstellung, Nutzerwunsch 26.12.2026), nur dieses Gerät; Vorgabe Dresden.
  * Er gilt für Wetterkachel, Wetterseite, Radar und den Himmel der Startseite: Wetter, Sonne, Mond, Planeten, Sterne.
- * Nur das Bild der Stadt bleibt Dresden.
+ * Das Bild bleibt Dresden, außer der Ort hat ein eigenes ([scene]).
  */
 data class WeatherPlace(
     val name: String,
@@ -18,6 +18,9 @@ data class WeatherPlace(
     val lon: Double,
 ) {
     val isDresden: Boolean get() = this == DRESDEN
+
+    /** Ort mit eigenem Bild auf der Startseite (`SkyView.SCENES`), sonst null = Dresden */
+    val scene: String? get() = if (abs(lat - 51.0548) < 0.03 && abs(lon - 14.3875) < 0.04) "wehrsdorf" else null
 
     /** Ort und Zeitzone für die Abfragen bei Open-Meteo (Zeiten kommen in der Ortszeit) */
     val query: String get() = String.format(Locale.US, "latitude=%.4f&longitude=%.4f&timezone=auto", lat, lon)

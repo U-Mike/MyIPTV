@@ -941,7 +941,7 @@ class HomeActivity : AppActivity() {
                     more = true) { tilesMenu() }
                 list += MenuRow(MENU_PLACE, R.drawable.ic_m_weather, "Ort für das Wetter", "Kachel, Wetterseite, Radar und Himmel",
                     value = { Store.weatherPlace(this).name }, more = true) { placeMenu() }
-                list += MenuRow(MENU_SEASON, R.drawable.ic_m_season, "Jahreszeit", "Bild von Dresden auf der Startseite",
+                list += MenuRow(MENU_SEASON, R.drawable.ic_m_season, "Jahreszeit", "Bild auf der Startseite",
                     value = { SEASONS.firstOrNull { it.first == Store.seasonOverride(this) }?.second }, more = true) { seasonMenu() }
                 list += MenuRow(MENU_IDLE, R.drawable.ic_m_moon, "Ruheansicht", "Nur Himmel, Uhr und Temperatur",
                     value = { if (idleDelay <= 0) "aus" else "nach " + idleDelayLabel(idleDelay) }, more = true) { idleMenu() }

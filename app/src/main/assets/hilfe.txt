@@ -95,7 +95,7 @@ Andere Taste = Zurück zur Startseite
 [Hintergrundfarbe] Farbe der Seiten, Menüs, Infofelder und Meldungen, gleiche Bedienung. In der 3D-Ansicht bleiben die Flächen durchscheinend und werden nur eingefärbt.
 [Rahmenfarbe] Farbe der Linien um Kacheln, Knöpfe, Fenster und Felder, gleiche Bedienung. „Standard“ ist weiß.
 [Kacheln] Blendet die kleinen Kacheln YouTube, Prime Video, Wetter und Musik ein und aus. Hier wird auch der Musikdienst gewählt.
-[Ort für das Wetter] Gilt für die Wetterkachel, die Wetterseite mit Radar und den Himmel der Startseite: Wetter, Sonne, Mond und Sterne stehen wie dort. „Anderer Ort“ sucht nach dem Namen. Vorgabe ist Dresden, die Wahl gilt nur auf diesem Gerät. Das Bild der Stadt bleibt Dresden, die Uhr zeigt weiter die Zeit des Geräts.
+[Ort für das Wetter] Gilt für die Wetterkachel, die Wetterseite mit Radar und den Himmel der Startseite: Wetter, Sonne, Mond und Sterne stehen wie dort. „Anderer Ort“ sucht nach dem Namen. Vorgabe ist Dresden, die Wahl gilt nur auf diesem Gerät. Das Bild bleibt Dresden, nur Wehrsdorf in Sachsen hat ein eigenes (vorerst für alle Jahreszeiten das Herbstbild). Die Uhr zeigt weiter die Zeit des Geräts.
 [Jahreszeit] Das Bild von Dresden nach Datum und Schnee oder fest gewählt.
 [Ruheansicht] Nach welcher Zeit ohne Tastendruck sie beginnt.
 {nofire} [3D-Ansicht] Für die Videobrille. An der Brille den 3D-Modus einschalten (Side-by-Side, Mode-Taste lange drücken). Himmel, Mond, Wolken und Menüs liegen dann in verschiedenen Tiefen, der Mond erscheint als Kugel.
