@@ -2,32 +2,8 @@
 # [Bild] oder [Ort] = gilt für alle Bilder des Orts ohne eigenen Abschnitt. Je Zeile ein Raum: Deckkraft, dann die
 # Scheiben als x0,y0,x1,y1 in Bildpunkten (ohne Endpunkt). Ein Raum schaltet als Ganzes; * davor = leuchtet dauernd.
 
-# frühere Fassung (Frühling, Sommer, Winter)
+# alle vier Jahreszeiten seit 27.12.2026, gleicher Ausschnitt
 [wehrsdorf]
-235 321,525,327,532
-235 371,525,377,532
-235 371,549,377,557
-235 640,523,644,530
-235 655,522,660,529
-235 693,520,697,526
-235 714,518,719,524
-235 636,550,642,558
-235 654,548,660,556
-200 609,546,613,556
-235 761,482,765,490
-235 788,481,792,488
-235 810,510,814,517
-235 839,510,842,516
-235 861,509,864,515
-235 820,530,824,537
-220 962,483,965,488
-220 271,454,275,461
-220 277,469,282,477
-200 1235,494,1240,499
-150 482,462,489,483 512,462,519,473 541,461,548,482
-
-# seit 27.12.2026: mit neuem weißem Haus (905–990)
-[wehrsdorf_autumn]
 235 287,526,292,532 294,526,300,532
 235 320,525,327,533
 235 349,525,355,533
