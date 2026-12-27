@@ -677,15 +677,6 @@ class HomeActivity : AppActivity() {
         }.getOrDefault(emptyList())
     }
 
-    /** Kachel mit dem Symbol der installierten App (wie jeder Startbildschirm), sonst das eigene Symbol [fallback] */
-    private fun showAppIcon(tile: Int, pkgs: List<String>, fallback: Int) {
-        val own = pkgs.firstNotNullOfOrNull { runCatching { packageManager.getApplicationIcon(it) }.getOrNull() }
-        val icon = own ?: androidx.core.content.ContextCompat.getDrawable(this, fallback) ?: return
-        val size = (24 * resources.displayMetrics.density).toInt()
-        icon.setBounds(0, 0, size, size)
-        findViewById<TextView>(tile).setCompoundDrawables(null, icon, null, null)
-    }
-
     /**
      * Gewählte Kacheln zeigen. YouTube und Prime stehen links, alle anderen rechts – höchstens zwei übereinander, damit
      * keine tiefer reicht als die großen. Sind es rechts mehr, kommt innen eine zweite Spalte dazu, und die großen
@@ -730,8 +721,6 @@ class HomeActivity : AppActivity() {
         }
 
         findViewById<TextView>(R.id.btnMusic).text = musicService().label
-        if (R.id.btnNetflix in right) showAppIcon(R.id.btnNetflix, PKG_NETFLIX, R.drawable.ic_tile_netflix)
-        if (R.id.btnParamount in right) showAppIcon(R.id.btnParamount, paramountPkgs(), R.drawable.ic_tile_paramount)
 
         // ◄ von Live-TV und ► von Downloads: immer auf die obere kleine Kachel daneben
         findViewById<View>(R.id.btnLive).nextFocusLeftId = left.firstOrNull() ?: View.NO_ID
@@ -834,11 +823,11 @@ class HomeActivity : AppActivity() {
     private suspend fun updateWeather() {
         val wx = WeatherService.current(this) ?: return
         findViewById<TextView>(R.id.weather).apply {
-            // kleine Kachel: Wettersymbol, darunter die Temperatur – je kälter, desto blauer, je wärmer, desto röter
-            val t = wx.temperature.roundToInt()
-            text = WeatherActivity.emoji(wx.code, wx.isDay) + "\n" + "$t°"
-            setTextColor(WeatherActivity.temperatureColor(wx.temperature.toFloat()))
-            setShadowLayer(3f, 0f, 1f, 0x99000000.toInt())
+            // kleine Kachel: Wettersymbol, darunter die Temperatur – weiß wie alle Kacheln (Nutzerwunsch)
+            text = "${wx.temperature.roundToInt()}°"
+            setShadowLayer(3f, 0f, 1f, 0x99000000.toInt()) // sonst vor weißen Wolken kaum lesbar
+            setCompoundDrawablesWithIntrinsicBounds(0, WeatherActivity.icon(wx.code, wx.isDay), 0, 0)
+            setPadding(paddingLeft, (8 * resources.displayMetrics.density).toInt(), paddingRight, paddingBottom)
         }
         // Ruheansicht offen: Temperatur und Symbol oben rechts mit auffrischen
         if (idle && showIdleWeather() && !idleWeatherShown) {
@@ -854,7 +843,6 @@ class HomeActivity : AppActivity() {
      * (Tag, Wolken) dunkelblau mit hellem Schein, vor dunklem Himmel weiß mit dunklem Schatten.
      */
     private fun styleClock(lightSky: Boolean) {
-        // die Temperatur hat ihre eigene Farbe (siehe temperatureColor)
         for (id in intArrayOf(R.id.clock, R.id.date)) {
             val v = findViewById<TextView>(id)
             // immer hell; vor hellem Himmel weniger durchscheinend und mit weichem dunklem Schein, damit lesbar
@@ -1354,7 +1342,11 @@ class HomeActivity : AppActivity() {
             Store.setWeatherPlace(this, p)
             findViewById<SkyView>(R.id.sky).reloadPlace()
             styleFooter()
-            findViewById<TextView>(R.id.weather).text = "…"
+            findViewById<TextView>(R.id.weather).apply {
+                text = "…"
+                setCompoundDrawables(null, null, null, null)
+                setPadding(paddingLeft, paddingBottom, paddingRight, paddingBottom)
+            }
             lifecycleScope.launch { updateWeather() }
         }
         showSettings(MENU_PLACE)
