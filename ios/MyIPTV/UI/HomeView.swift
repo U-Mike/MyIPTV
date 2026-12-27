@@ -89,8 +89,14 @@ struct HomeView: View {
     private func hidden(_ t: String) -> Bool { ["netflix", "paramount"].contains(t) ? !tilesOff.split(separator: ",").contains { $0 == t + "_on" } : tilesOff.split(separator: ",").contains { $0 == t } }
     private func go(_ id: String, _ p: Page) { selected = id; path.append(p) }
 
-    private var tv: some View { TVHome(left: { small(["youtube", "prime"]) }, big: { bigTiles }, right: { small(["weather", "netflix", "paramount", "music"]) }, footer: { footer.shade(snow) }, clock: { ClockBox().shade(snow) },
-                                       showLeft: !(hidden("youtube") && hidden("prime")), showRight: !(hidden("weather") && hidden("netflix") && hidden("paramount") && hidden("music")))
+    /// Rechts höchstens zwei übereinander, damit keine tiefer reicht als die großen; weitere in einer zweiten Spalte daneben.
+    /// Auf dem iPhone bleibt es bei einer Spalte. Das Wetter steht immer oben rechts, YouTube und Prime immer links.
+    private var rightTiles: (inner: [String], outer: [String]) {
+        let all = ["weather", "netflix", "paramount", "music"].filter { !hidden($0) }
+        return Touch.phone ? ([], all) : (Array(all.dropFirst(2)), Array(all.prefix(2)))
+    }
+    private var tv: some View { TVHome(left: { small(["youtube", "prime"]) }, big: { bigTiles }, inner: { small(rightTiles.inner) }, right: { small(rightTiles.outer) }, footer: { footer.shade(snow) }, clock: { ClockBox().shade(snow) },
+                                       showLeft: !(hidden("youtube") && hidden("prime")), showInner: !rightTiles.inner.isEmpty, showRight: !rightTiles.outer.isEmpty)
         .opacity(idle ? 0 : 1).animation(.easeInOut(duration: idle ? 1.8 : 1.2), value: idle).allowsHitTesting(!idle) }
 
     private var bigTiles: [AnyView] {
@@ -315,17 +321,25 @@ private struct TileSide: EnvironmentKey { static let defaultValue: CGFloat? = ni
 extension EnvironmentValues { var tileSide: CGFloat? { get { self[TileSide.self] } set { self[TileSide.self] = newValue } } }
 
 private struct TileHigh: EnvironmentKey { static let defaultValue: CGFloat? = nil }
+private struct TileWide: EnvironmentKey { static let defaultValue: CGFloat? = nil }
+extension EnvironmentValues { var tileWide: CGFloat? { get { self[TileWide.self] } set { self[TileWide.self] = newValue } } }
 extension EnvironmentValues { var tileHigh: CGFloat? { get { self[TileHigh.self] } set { self[TileHigh.self] = newValue } } }
 
 /// Anordnung im Querformat, Maße in dp aus activity_home.xml
-private struct TVHome<L: View, R: View, F: View, C: View>: View {
+private struct TVHome<L: View, I: View, R: View, F: View, C: View>: View {
     @ViewBuilder let left: () -> L
     let big: () -> [AnyView]
+    @ViewBuilder let inner: () -> I
     @ViewBuilder let right: () -> R
     @ViewBuilder let footer: () -> F
     @ViewBuilder let clock: () -> C
-    let showLeft, showRight: Bool
+    let showLeft, showInner, showRight: Bool
     @Environment(\.u) private var u
+    /// Breite der großen Kacheln: schmaler nur, wenn die Spalten kleiner Kacheln (je 71) den Platz brauchen
+    private var bigWide: CGFloat {
+        let n = CGFloat([showLeft, showInner, showRight].filter { $0 }.count)
+        return min(138, (960 - 31 - n * 71 - (n + 4) * 6) / 5 - 10) * u
+    }
     var body: some View {
         ZStack {
             VStack(spacing: 0) {
@@ -334,8 +348,9 @@ private struct TVHome<L: View, R: View, F: View, C: View>: View {
                     let b = big()
                     ForEach(b.indices, id: \.self) { i in
                         if i > 0 { Spacer(minLength: 0) }
-                        b[i].padding(.horizontal, 5 * u)
+                        b[i].environment(\.tileWide, bigWide).padding(.horizontal, 5 * u)
                     }
+                    if showInner { Spacer(minLength: 0); VStack(spacing: 16 * u) { inner() }.padding(.horizontal, 5 * u) }
                     if showRight { Spacer(minLength: 0); VStack(spacing: 16 * u) { right() }.padding(.horizontal, 5 * u) }
                 }
                 .padding(.top, 28 * u).padding(.leading, 17 * u).padding(.trailing, 14 * u)
@@ -355,6 +370,7 @@ private struct BigTile: View {
     let action: () -> Void
     @Environment(\.u) private var u
     @Environment(\.tileSide) private var side
+    @Environment(\.tileWide) private var wide
     var body: some View {
         let s = side ?? 138 * u, k = s / 138
         Button(action: action) {
@@ -362,7 +378,7 @@ private struct BigTile: View {
                 Image(icon).resizable().scaledToFit().frame(width: 40 * k, height: 40 * k)
                 Text(title).font(.system(size: 18 * k, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
             }
-            .padding(.top, 8 * k).frame(width: s, height: s)
+            .padding(.top, 8 * k).frame(width: wide ?? s, height: s)
             .overlay(alignment: .bottomTrailing) { RecDots(state: dots).opacity(0.75).padding(10 * k) }
             .environment(\.u, k).tile(on: on).environment(\.u, k)
         }
