@@ -1,0 +1,1239 @@
++ APP=/Users/runner/work/_temp/dd/Build/Products/Debug-iphonesimulator/MyIPTV.app
++ OUT=/Users/runner/work/_temp/log
++++ dirname ios/test/probelauf.sh
+++ cd ios/test
+++ pwd
++ HERE=/Users/runner/work/MyIPTV/MyIPTV/ios/test
++ mkdir -p /Users/runner/work/_temp/log
++ cd /Users/runner/work/_temp/log
++ which ffmpeg
++ brew install ffmpeg
++ ffmpeg -v error -y -f lavfi -i testsrc2=s=1280x720:r=25 -f lavfi -i sine=f=440:r=48000 -t 60 -c:v libx264 -preset ultrafast -b:v 1500k -pix_fmt yuv420p -g 25 -c:a aac -f mpegts probe.ts
++ ffmpeg -v error -y -i probe.ts -c copy -movflags +faststart film.mp4
++ SRV=10043
++ python3 /Users/runner/work/MyIPTV/MyIPTV/ios/test/anbieter.py 8099
++ SRV2=10044
++ xcrun simctl list devices available
++ FILME=60000
++ python3 /Users/runner/work/MyIPTV/MyIPTV/ios/test/anbieter.py 8100
++ for T in '"iphone:iPhone 1[67] Pro \("' '"ipad:iPad Pro 1[13]"'
++ N=iphone
+++ pick 'iPhone 1[67] Pro \('
+++ grep -E 'iPhone 1[67] Pro \(' geraete.txt
+++ grep -oE '[0-9A-F-]{36}'
+++ tail -1
++ ID=8D480244-9FA9-4171-AC1D-AF5BB496C7F2
++ '[' -z 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 ']'
++ '[' -z 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 ']'
++ xcrun simctl boot 8D480244-9FA9-4171-AC1D-AF5BB496C7F2
++ xcrun simctl bootstatus 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 -b
++ xcrun simctl install 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 /Users/runner/work/_temp/dd/Build/Products/Debug-iphonesimulator/MyIPTV.app
++ L=12870
++ xcrun simctl spawn 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 log stream --level error --predicate 'process == "MyIPTV"'
++ export SIMCTL_CHILD_MYIPTV_DEMO=http://127.0.0.1:8099
++ SIMCTL_CHILD_MYIPTV_DEMO=http://127.0.0.1:8099
++ git -C /Users/runner/work/MyIPTV/MyIPTV/ios/test log -1 --format=%b
++ grep -q oberfläche
++ SEITEN='home live movies guide look ort wetterort'
++ '[' iphone = iphone ']'
++ SEITEN='home live kategorien senderinfo movies filmkat series show detail guide guideliste guidealle guide2 sendung settings downloads favorites weather help look ort wetterort'
++ shot home 14 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=home xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+getpwuid_r did not find a match for uid 501
+de.myiptv.ios: 13291
++ sleep 14
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_home.jpg
+Wrote screenshot to: iphone_home.jpg
++ for P in '$SEITEN'
++ shot home 8 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=home xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 14139
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_home.jpg
+Wrote screenshot to: iphone_home.jpg
++ for P in '$SEITEN'
++ shot live 8 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=live xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 14954
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_live.jpg
+Wrote screenshot to: iphone_live.jpg
++ for P in '$SEITEN'
++ shot kategorien 8 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=kategorien xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 16450
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_kategorien.jpg
+Wrote screenshot to: iphone_kategorien.jpg
++ for P in '$SEITEN'
++ shot senderinfo 8 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=senderinfo xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 17047
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_senderinfo.jpg
+Wrote screenshot to: iphone_senderinfo.jpg
++ for P in '$SEITEN'
++ shot movies 8 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=movies xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 17654
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_movies.jpg
+Wrote screenshot to: iphone_movies.jpg
++ for P in '$SEITEN'
++ shot filmkat 8 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=filmkat xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 18503
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_filmkat.jpg
+Wrote screenshot to: iphone_filmkat.jpg
++ for P in '$SEITEN'
++ shot series 8 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=series xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 19420
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_series.jpg
+Wrote screenshot to: iphone_series.jpg
++ for P in '$SEITEN'
++ shot show 8 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=show xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 20360
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_show.jpg
+Wrote screenshot to: iphone_show.jpg
++ for P in '$SEITEN'
++ shot detail 8 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=detail xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 20809
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_detail.jpg
+Wrote screenshot to: iphone_detail.jpg
++ for P in '$SEITEN'
++ shot guide 8 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=guide xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 21397
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_guide.jpg
+Wrote screenshot to: iphone_guide.jpg
++ for P in '$SEITEN'
++ shot guideliste 8 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=guideliste xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 22057
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_guideliste.jpg
+Wrote screenshot to: iphone_guideliste.jpg
++ for P in '$SEITEN'
++ shot guidealle 8 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=guidealle xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 23004
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_guidealle.jpg
+Wrote screenshot to: iphone_guidealle.jpg
++ for P in '$SEITEN'
++ shot guide2 8 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=guide2 xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 23961
++ sleep 8
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 53000)
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 53005)
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 53006)
+Traceback (most recent call last):
+Traceback (most recent call last):
+Traceback (most recent call last):
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 694, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 359, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 763, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 474, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 462, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "/Users/runner/work/MyIPTV/MyIPTV/ios/test/anbieter.py", line 29, in do_GET
+    return self.js({"epg_listings": out})
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/runner/work/MyIPTV/MyIPTV/ios/test/anbieter.py", line 14, in js
+    self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(d))); self.end_headers(); self.wfile.write(d)
+                                                                                                                                                        ~~~~~~~~~~~~~~~~^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 842, in write
+    self._sock.sendall(b)
+    ~~~~~~~~~~~~~~~~~~^^^
+BrokenPipeError: [Errno 32] Broken pipe
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 694, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 359, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 763, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 476, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 462, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "/Users/runner/work/MyIPTV/MyIPTV/ios/test/anbieter.py", line 29, in do_GET
+    return self.js({"epg_listings": out})
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/runner/work/MyIPTV/MyIPTV/ios/test/anbieter.py", line 14, in js
+    self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(d))); self.end_headers(); self.wfile.write(d)
+                                                                                                                                                        ~~~~~~~~~~~~~~~~^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 842, in write
+    self._sock.sendall(b)
+    ~~~~~~~~~~~~~~~~~~^^^
+BrokenPipeError: [Errno 32] Broken pipe
+----------------------------------------
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 694, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 359, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 763, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 474, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 462, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "/Users/runner/work/MyIPTV/MyIPTV/ios/test/anbieter.py", line 29, in do_GET
+    return self.js({"epg_listings": out})
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/runner/work/MyIPTV/MyIPTV/ios/test/anbieter.py", line 14, in js
+    self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(d))); self.end_headers(); self.wfile.write(d)
+                                                                                                                                                        ~~~~~~~~~~~~~~~~^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 842, in write
+    self._sock.sendall(b)
+    ~~~~~~~~~~~~~~~~~~^^^
+BrokenPipeError: [Errno 32] Broken pipe
+----------------------------------------
+----------------------------------------
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_guide2.jpg
+Wrote screenshot to: iphone_guide2.jpg
++ for P in '$SEITEN'
++ shot sendung 8 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=sendung xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 24600
++ sleep 8
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 53351)
+Traceback (most recent call last):
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 694, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 359, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 763, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 474, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 462, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "/Users/runner/work/MyIPTV/MyIPTV/ios/test/anbieter.py", line 29, in do_GET
+    return self.js({"epg_listings": out})
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/runner/work/MyIPTV/MyIPTV/ios/test/anbieter.py", line 14, in js
+    self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(d))); self.end_headers(); self.wfile.write(d)
+                                                                                                                                                        ~~~~~~~~~~~~~~~~^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 842, in write
+    self._sock.sendall(b)
+    ~~~~~~~~~~~~~~~~~~^^^
+BrokenPipeError: [Errno 32] Broken pipe
+----------------------------------------
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_sendung.jpg
+Wrote screenshot to: iphone_sendung.jpg
++ for P in '$SEITEN'
++ shot settings 8 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=settings xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 25232
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_settings.jpg
+Wrote screenshot to: iphone_settings.jpg
++ for P in '$SEITEN'
++ shot downloads 8 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=downloads xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 26254
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_downloads.jpg
+Wrote screenshot to: iphone_downloads.jpg
++ for P in '$SEITEN'
++ shot favorites 8 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=favorites xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 27306
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_favorites.jpg
+Wrote screenshot to: iphone_favorites.jpg
++ for P in '$SEITEN'
++ shot weather 8 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=weather xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 27876
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_weather.jpg
+Wrote screenshot to: iphone_weather.jpg
++ for P in '$SEITEN'
++ shot help 8 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=help xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 28509
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_help.jpg
+Wrote screenshot to: iphone_help.jpg
++ for P in '$SEITEN'
++ shot look 8 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=look xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 29150
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_look.jpg
+Wrote screenshot to: iphone_look.jpg
++ for P in '$SEITEN'
++ shot ort 8 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=ort xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 30112
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_ort.jpg
+Wrote screenshot to: iphone_ort.jpg
++ for P in '$SEITEN'
++ shot wetterort 8 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=wetterort xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 31141
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_wetterort.jpg
+Wrote screenshot to: iphone_wetterort.jpg
++ export SIMCTL_CHILD_MYIPTV_WX=0,0,20
++ SIMCTL_CHILD_MYIPTV_WX=0,0,20
++ for O in -36.85,174.76 51.05,13.74
++ shot ruhe 9 SIMCTL_CHILD_MYIPTV_ORT=-36.85,174.76 _-36.85,174.76
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_ORT=-36.85,174.76 SIMCTL_CHILD_MYIPTV_PAGE=ruhe xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 31843
++ sleep 9
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_ruhe_-36.85,174.76.jpg
+Wrote screenshot to: iphone_ruhe_-36.85,174.76.jpg
++ for O in -36.85,174.76 51.05,13.74
++ shot ruhe 9 SIMCTL_CHILD_MYIPTV_ORT=51.05,13.74 _51.05,13.74
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_ORT=51.05,13.74 SIMCTL_CHILD_MYIPTV_PAGE=ruhe xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 32404
++ sleep 9
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_ruhe_51.05,13.74.jpg
+Wrote screenshot to: iphone_ruhe_51.05,13.74.jpg
++ export SIMCTL_CHILD_MYIPTV_ORT=51.05483,14.38745
++ SIMCTL_CHILD_MYIPTV_ORT=51.05483,14.38745
++ for H in 12 18.6 23
++ shot home 9 SIMCTL_CHILD_MYIPTV_HOUR=12 _wehrsdorf_12
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_HOUR=12 SIMCTL_CHILD_MYIPTV_PAGE=home xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 33113
++ sleep 9
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_home_wehrsdorf_12.jpg
+Wrote screenshot to: iphone_home_wehrsdorf_12.jpg
++ for H in 12 18.6 23
++ shot home 9 SIMCTL_CHILD_MYIPTV_HOUR=18.6 _wehrsdorf_18.6
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_HOUR=18.6 SIMCTL_CHILD_MYIPTV_PAGE=home xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 34034
++ sleep 9
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_home_wehrsdorf_18.6.jpg
+Wrote screenshot to: iphone_home_wehrsdorf_18.6.jpg
++ for H in 12 18.6 23
++ shot home 9 SIMCTL_CHILD_MYIPTV_HOUR=23 _wehrsdorf_23
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_HOUR=23 SIMCTL_CHILD_MYIPTV_PAGE=home xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 34973
++ sleep 9
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_home_wehrsdorf_23.jpg
+Wrote screenshot to: iphone_home_wehrsdorf_23.jpg
++ for J in spring summer winter
++ xcrun simctl spawn 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 defaults write de.myiptv.ios season spring
++ shot home 9 SIMCTL_CHILD_MYIPTV_HOUR=12 _wehrsdorf_spring
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_HOUR=12 SIMCTL_CHILD_MYIPTV_PAGE=home xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 35661
++ sleep 9
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_home_wehrsdorf_spring.jpg
+Wrote screenshot to: iphone_home_wehrsdorf_spring.jpg
++ for J in spring summer winter
++ xcrun simctl spawn 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 defaults write de.myiptv.ios season summer
++ shot home 9 SIMCTL_CHILD_MYIPTV_HOUR=12 _wehrsdorf_summer
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_HOUR=12 SIMCTL_CHILD_MYIPTV_PAGE=home xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 36402
++ sleep 9
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_home_wehrsdorf_summer.jpg
+Wrote screenshot to: iphone_home_wehrsdorf_summer.jpg
++ for J in spring summer winter
++ xcrun simctl spawn 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 defaults write de.myiptv.ios season winter
++ shot home 9 SIMCTL_CHILD_MYIPTV_HOUR=12 _wehrsdorf_winter
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_HOUR=12 SIMCTL_CHILD_MYIPTV_PAGE=home xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 37259
++ sleep 9
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_home_wehrsdorf_winter.jpg
+Wrote screenshot to: iphone_home_wehrsdorf_winter.jpg
++ shot home 9 SIMCTL_CHILD_MYIPTV_HOUR=23 _wehrsdorf_winternacht
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_HOUR=23 SIMCTL_CHILD_MYIPTV_PAGE=home xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 38454
++ sleep 9
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_home_wehrsdorf_winternacht.jpg
+Wrote screenshot to: iphone_home_wehrsdorf_winternacht.jpg
++ xcrun simctl spawn 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 defaults delete de.myiptv.ios season
++ shot ruhe 9 'SIMCTL_CHILD_MYIPTV_LAND=1 SIMCTL_CHILD_MYIPTV_HOUR=12' _wehrsdorf_quer
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_LAND=1 SIMCTL_CHILD_MYIPTV_HOUR=12 SIMCTL_CHILD_MYIPTV_PAGE=ruhe xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 39213
++ sleep 9
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_ruhe_wehrsdorf_quer.jpg
+Wrote screenshot to: iphone_ruhe_wehrsdorf_quer.jpg
++ unset SIMCTL_CHILD_MYIPTV_ORT
++ unset SIMCTL_CHILD_MYIPTV_WX
++ '[' iphone = iphone ']'
++ export SIMCTL_CHILD_MYIPTV_HOLD=1
++ SIMCTL_CHILD_MYIPTV_HOLD=1
++ shot folgen 9 SIMCTL_CHILD_MYIPTV_UPRIGHT=1 _hoch
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_UPRIGHT=1 SIMCTL_CHILD_MYIPTV_PAGE=folgen xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 39578
++ sleep 9
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_folgen_hoch.jpg
+Wrote screenshot to: iphone_folgen_hoch.jpg
++ shot play 9 SIMCTL_CHILD_MYIPTV_UPRIGHT=1 _hoch
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_UPRIGHT=1 SIMCTL_CHILD_MYIPTV_PAGE=play xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 40224
++ sleep 9
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_play_hoch.jpg
+Wrote screenshot to: iphone_play_hoch.jpg
++ shot folgen 9 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=folgen xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 41282
++ sleep 9
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_folgen.jpg
+Wrote screenshot to: iphone_folgen.jpg
++ shot play 9 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=play xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 42011
++ sleep 9
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_play.jpg
+Wrote screenshot to: iphone_play.jpg
++ export SIMCTL_CHILD_MYIPTV_LAND=1
++ SIMCTL_CHILD_MYIPTV_LAND=1
++ for P in home live movies
++ shot home 8 A=1 _quer
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=home xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 42660
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_home_quer.jpg
+Wrote screenshot to: iphone_home_quer.jpg
++ for P in home live movies
++ shot live 8 A=1 _quer
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=live xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 43158
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_live_quer.jpg
+Wrote screenshot to: iphone_live_quer.jpg
++ for P in home live movies
++ shot movies 8 A=1 _quer
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=movies xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 43585
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_movies_quer.jpg
+Wrote screenshot to: iphone_movies_quer.jpg
++ unset SIMCTL_CHILD_MYIPTV_LAND SIMCTL_CHILD_MYIPTV_HOLD
++ shot home 8 SIMCTL_CHILD_MYIPTV_TURN=1 _gedreht
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_TURN=1 SIMCTL_CHILD_MYIPTV_PAGE=home xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 44674
++ sleep 8
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_home_gedreht.jpg
+Wrote screenshot to: iphone_home_gedreht.jpg
++ shot film 9 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=film xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 45346
++ sleep 9
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_film.jpg
+Wrote screenshot to: iphone_film.jpg
++ sleep 70
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 60756)
+Traceback (most recent call last):
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 694, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 359, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 763, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 476, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 442, in handle_one_request
+    self.raw_requestline = self.rfile.readline(65537)
+                           ~~~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socket.py", line 742, in readinto
+    return self._sock.recv_into(b)
+           ~~~~~~~~~~~~~~~~~~~~^^^
+ConnectionResetError: [Errno 54] Connection reset by peer
+----------------------------------------
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 60804)
+Traceback (most recent call last):
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 694, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 359, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 763, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 476, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 442, in handle_one_request
+    self.raw_requestline = self.rfile.readline(65537)
+                           ~~~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socket.py", line 742, in readinto
+    return self._sock.recv_into(b)
+           ~~~~~~~~~~~~~~~~~~~~^^^
+ConnectionResetError: [Errno 54] Connection reset by peer
+----------------------------------------
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_film_ende.jpg
+Wrote screenshot to: iphone_film_ende.jpg
++ export SIMCTL_CHILD_MYIPTV_DEMO=http://127.0.0.1:8100
++ SIMCTL_CHILD_MYIPTV_DEMO=http://127.0.0.1:8100
++ shot wechsel 150 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=wechsel xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 49305
++ sleep 150
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 61391)
+Traceback (most recent call last):
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 694, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 359, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 763, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 476, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 442, in handle_one_request
+    self.raw_requestline = self.rfile.readline(65537)
+                           ~~~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socket.py", line 742, in readinto
+    return self._sock.recv_into(b)
+           ~~~~~~~~~~~~~~~~~~~~^^^
+ConnectionResetError: [Errno 54] Connection reset by peer
+----------------------------------------
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 61624)
+Traceback (most recent call last):
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 694, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 359, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 763, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 476, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 442, in handle_one_request
+    self.raw_requestline = self.rfile.readline(65537)
+                           ~~~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socket.py", line 742, in readinto
+    return self._sock.recv_into(b)
+           ~~~~~~~~~~~~~~~~~~~~^^^
+ConnectionResetError: [Errno 54] Connection reset by peer
+----------------------------------------
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 62113)
+Traceback (most recent call last):
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 694, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 359, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 763, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 476, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 442, in handle_one_request
+    self.raw_requestline = self.rfile.readline(65537)
+                           ~~~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socket.py", line 742, in readinto
+    return self._sock.recv_into(b)
+           ~~~~~~~~~~~~~~~~~~~~^^^
+ConnectionResetError: [Errno 54] Connection reset by peer
+----------------------------------------
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_wechsel.jpg
+Wrote screenshot to: iphone_wechsel.jpg
++ unset SIMCTL_CHILD_MYIPTV_DEMO
++ DEV=56280
++ python3 /Users/runner/work/MyIPTV/MyIPTV/ios/test/geraet.py
++ REG=56281
++ shot loeschen 40 A=1
++ xcrun simctl terminate 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
++ dns-sd -R MyIPTV-probe _myiptv._tcp local 8098
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=loeschen xcrun simctl launch 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 de.myiptv.ios
+de.myiptv.ios: 56403
++ sleep 40
++ xcrun simctl io 8D480244-9FA9-4171-AC1D-AF5BB496C7F2 screenshot --type=jpeg iphone_loeschen.jpg
+Wrote screenshot to: iphone_loeschen.jpg
++ kill 56280 56281
++ cp '/Users/runner/Library/Logs/DiagnosticReports/MyIPTV*.ips' .
+ios/test/probelauf.sh: line 13: 56280 Terminated: 15          python3 "$HERE/geraet.py"
+ios/test/probelauf.sh: line 13: 56281 Terminated: 15          dns-sd -R MyIPTV-probe _myiptv._tcp local 8098 > /dev/null
++ xcrun simctl shutdown 8D480244-9FA9-4171-AC1D-AF5BB496C7F2
+Child process terminated with signal 9: Killed
++ continue
++ for T in '"iphone:iPhone 1[67] Pro \("' '"ipad:iPad Pro 1[13]"'
++ N=ipad
+++ pick 'iPad Pro 1[13]'
+++ grep -E 'iPad Pro 1[13]' geraete.txt
+++ tail -1
+++ grep -oE '[0-9A-F-]{36}'
++ ID=ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A
++ '[' -z ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A ']'
++ '[' -z ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A ']'
++ xcrun simctl boot ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A
++ xcrun simctl bootstatus ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A -b
++ xcrun simctl install ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A /Users/runner/work/_temp/dd/Build/Products/Debug-iphonesimulator/MyIPTV.app
++ L=60679
++ export SIMCTL_CHILD_MYIPTV_DEMO=http://127.0.0.1:8099
++ SIMCTL_CHILD_MYIPTV_DEMO=http://127.0.0.1:8099
++ xcrun simctl spawn ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A log stream --level error --predicate 'process == "MyIPTV"'
++ git -C /Users/runner/work/MyIPTV/MyIPTV/ios/test log -1 --format=%b
++ grep -q oberfläche
++ SEITEN='home live movies guide look ort wetterort'
++ '[' ipad = iphone ']'
++ shot home 14 A=1
++ xcrun simctl terminate ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
+getpwuid_r did not find a match for uid 501
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=home xcrun simctl launch ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
+de.myiptv.ios: 62060
++ sleep 14
++ xcrun simctl io ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A screenshot --type=jpeg ipad_home.jpg
+Wrote screenshot to: ipad_home.jpg
++ for P in '$SEITEN'
++ shot home 8 A=1
++ xcrun simctl terminate ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=home xcrun simctl launch ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
+de.myiptv.ios: 62724
++ sleep 8
++ xcrun simctl io ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A screenshot --type=jpeg ipad_home.jpg
+Wrote screenshot to: ipad_home.jpg
++ for P in '$SEITEN'
++ shot live 8 A=1
++ xcrun simctl terminate ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=live xcrun simctl launch ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
+de.myiptv.ios: 63966
++ sleep 8
++ xcrun simctl io ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A screenshot --type=jpeg ipad_live.jpg
+Wrote screenshot to: ipad_live.jpg
++ for P in '$SEITEN'
++ shot movies 8 A=1
++ xcrun simctl terminate ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=movies xcrun simctl launch ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
+de.myiptv.ios: 64849
++ sleep 8
++ xcrun simctl io ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A screenshot --type=jpeg ipad_movies.jpg
+Wrote screenshot to: ipad_movies.jpg
++ for P in '$SEITEN'
++ shot guide 8 A=1
++ xcrun simctl terminate ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=guide xcrun simctl launch ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
+de.myiptv.ios: 65829
++ sleep 8
++ xcrun simctl io ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A screenshot --type=jpeg ipad_guide.jpg
+Wrote screenshot to: ipad_guide.jpg
++ for P in '$SEITEN'
++ shot look 8 A=1
++ xcrun simctl terminate ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=look xcrun simctl launch ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
+de.myiptv.ios: 66566
++ sleep 8
++ xcrun simctl io ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A screenshot --type=jpeg ipad_look.jpg
+Wrote screenshot to: ipad_look.jpg
++ for P in '$SEITEN'
++ shot ort 8 A=1
++ xcrun simctl terminate ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=ort xcrun simctl launch ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
+de.myiptv.ios: 67306
++ sleep 8
++ xcrun simctl io ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A screenshot --type=jpeg ipad_ort.jpg
+Wrote screenshot to: ipad_ort.jpg
++ for P in '$SEITEN'
++ shot wetterort 8 A=1
++ xcrun simctl terminate ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=wetterort xcrun simctl launch ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
+de.myiptv.ios: 68352
++ sleep 8
++ xcrun simctl io ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A screenshot --type=jpeg ipad_wetterort.jpg
+Wrote screenshot to: ipad_wetterort.jpg
++ export SIMCTL_CHILD_MYIPTV_WX=0,0,20
++ SIMCTL_CHILD_MYIPTV_WX=0,0,20
++ for O in -36.85,174.76 51.05,13.74
++ shot ruhe 9 SIMCTL_CHILD_MYIPTV_ORT=-36.85,174.76 _-36.85,174.76
++ xcrun simctl terminate ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_ORT=-36.85,174.76 SIMCTL_CHILD_MYIPTV_PAGE=ruhe xcrun simctl launch ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
+de.myiptv.ios: 69226
++ sleep 9
++ xcrun simctl io ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A screenshot --type=jpeg ipad_ruhe_-36.85,174.76.jpg
+Wrote screenshot to: ipad_ruhe_-36.85,174.76.jpg
++ for O in -36.85,174.76 51.05,13.74
++ shot ruhe 9 SIMCTL_CHILD_MYIPTV_ORT=51.05,13.74 _51.05,13.74
++ xcrun simctl terminate ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_ORT=51.05,13.74 SIMCTL_CHILD_MYIPTV_PAGE=ruhe xcrun simctl launch ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
+de.myiptv.ios: 69859
++ sleep 9
++ xcrun simctl io ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A screenshot --type=jpeg ipad_ruhe_51.05,13.74.jpg
+Wrote screenshot to: ipad_ruhe_51.05,13.74.jpg
++ export SIMCTL_CHILD_MYIPTV_ORT=51.05483,14.38745
++ SIMCTL_CHILD_MYIPTV_ORT=51.05483,14.38745
++ for H in 12 18.6 23
++ shot home 9 SIMCTL_CHILD_MYIPTV_HOUR=12 _wehrsdorf_12
++ xcrun simctl terminate ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_HOUR=12 SIMCTL_CHILD_MYIPTV_PAGE=home xcrun simctl launch ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
+de.myiptv.ios: 70494
++ sleep 9
++ xcrun simctl io ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A screenshot --type=jpeg ipad_home_wehrsdorf_12.jpg
+Wrote screenshot to: ipad_home_wehrsdorf_12.jpg
++ for H in 12 18.6 23
++ shot home 9 SIMCTL_CHILD_MYIPTV_HOUR=18.6 _wehrsdorf_18.6
++ xcrun simctl terminate ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_HOUR=18.6 SIMCTL_CHILD_MYIPTV_PAGE=home xcrun simctl launch ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
+de.myiptv.ios: 71479
++ sleep 9
++ xcrun simctl io ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A screenshot --type=jpeg ipad_home_wehrsdorf_18.6.jpg
+Wrote screenshot to: ipad_home_wehrsdorf_18.6.jpg
++ for H in 12 18.6 23
++ shot home 9 SIMCTL_CHILD_MYIPTV_HOUR=23 _wehrsdorf_23
++ xcrun simctl terminate ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_HOUR=23 SIMCTL_CHILD_MYIPTV_PAGE=home xcrun simctl launch ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
+de.myiptv.ios: 72532
++ sleep 9
++ xcrun simctl io ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A screenshot --type=jpeg ipad_home_wehrsdorf_23.jpg
+Wrote screenshot to: ipad_home_wehrsdorf_23.jpg
++ for J in spring summer winter
++ xcrun simctl spawn ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A defaults write de.myiptv.ios season spring
++ shot home 9 SIMCTL_CHILD_MYIPTV_HOUR=12 _wehrsdorf_spring
++ xcrun simctl terminate ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_HOUR=12 SIMCTL_CHILD_MYIPTV_PAGE=home xcrun simctl launch ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
+de.myiptv.ios: 73209
++ sleep 9
++ xcrun simctl io ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A screenshot --type=jpeg ipad_home_wehrsdorf_spring.jpg
+Wrote screenshot to: ipad_home_wehrsdorf_spring.jpg
++ for J in spring summer winter
++ xcrun simctl spawn ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A defaults write de.myiptv.ios season summer
++ shot home 9 SIMCTL_CHILD_MYIPTV_HOUR=12 _wehrsdorf_summer
++ xcrun simctl terminate ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_HOUR=12 SIMCTL_CHILD_MYIPTV_PAGE=home xcrun simctl launch ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
+de.myiptv.ios: 73869
++ sleep 9
++ xcrun simctl io ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A screenshot --type=jpeg ipad_home_wehrsdorf_summer.jpg
+Wrote screenshot to: ipad_home_wehrsdorf_summer.jpg
++ for J in spring summer winter
++ xcrun simctl spawn ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A defaults write de.myiptv.ios season winter
++ shot home 9 SIMCTL_CHILD_MYIPTV_HOUR=12 _wehrsdorf_winter
++ xcrun simctl terminate ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_HOUR=12 SIMCTL_CHILD_MYIPTV_PAGE=home xcrun simctl launch ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
+de.myiptv.ios: 74790
++ sleep 9
++ xcrun simctl io ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A screenshot --type=jpeg ipad_home_wehrsdorf_winter.jpg
+Wrote screenshot to: ipad_home_wehrsdorf_winter.jpg
++ shot home 9 SIMCTL_CHILD_MYIPTV_HOUR=23 _wehrsdorf_winternacht
++ xcrun simctl terminate ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_HOUR=23 SIMCTL_CHILD_MYIPTV_PAGE=home xcrun simctl launch ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
+de.myiptv.ios: 76234
++ sleep 9
++ xcrun simctl io ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A screenshot --type=jpeg ipad_home_wehrsdorf_winternacht.jpg
+Wrote screenshot to: ipad_home_wehrsdorf_winternacht.jpg
++ xcrun simctl spawn ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A defaults delete de.myiptv.ios season
++ shot ruhe 9 'SIMCTL_CHILD_MYIPTV_LAND=1 SIMCTL_CHILD_MYIPTV_HOUR=12' _wehrsdorf_quer
++ xcrun simctl terminate ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_LAND=1 SIMCTL_CHILD_MYIPTV_HOUR=12 SIMCTL_CHILD_MYIPTV_PAGE=ruhe xcrun simctl launch ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
+de.myiptv.ios: 76914
++ sleep 9
++ xcrun simctl io ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A screenshot --type=jpeg ipad_ruhe_wehrsdorf_quer.jpg
+Wrote screenshot to: ipad_ruhe_wehrsdorf_quer.jpg
++ unset SIMCTL_CHILD_MYIPTV_ORT
++ unset SIMCTL_CHILD_MYIPTV_WX
++ '[' ipad = iphone ']'
++ shot play 9 SIMCTL_CHILD_MYIPTV_HOLD=1
++ xcrun simctl terminate ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
++ env SIMCTL_CHILD_MYIPTV_HOLD=1 SIMCTL_CHILD_MYIPTV_PAGE=play xcrun simctl launch ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
+de.myiptv.ios: 77355
++ sleep 9
++ xcrun simctl io ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A screenshot --type=jpeg ipad_play.jpg
+Wrote screenshot to: ipad_play.jpg
++ export SIMCTL_CHILD_MYIPTV_DEMO=http://127.0.0.1:8100
++ SIMCTL_CHILD_MYIPTV_DEMO=http://127.0.0.1:8100
++ shot wechsel 150 A=1
++ xcrun simctl terminate ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=wechsel xcrun simctl launch ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
+de.myiptv.ios: 77865
++ sleep 150
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 51454)
+Traceback (most recent call last):
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 694, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 359, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 763, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 476, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 442, in handle_one_request
+    self.raw_requestline = self.rfile.readline(65537)
+                           ~~~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socket.py", line 742, in readinto
+    return self._sock.recv_into(b)
+           ~~~~~~~~~~~~~~~~~~~~^^^
+ConnectionResetError: [Errno 54] Connection reset by peer
+----------------------------------------
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 51568)
+Traceback (most recent call last):
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 694, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 359, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 763, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 476, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 442, in handle_one_request
+    self.raw_requestline = self.rfile.readline(65537)
+                           ~~~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socket.py", line 742, in readinto
+    return self._sock.recv_into(b)
+           ~~~~~~~~~~~~~~~~~~~~^^^
+ConnectionResetError: [Errno 54] Connection reset by peer
+----------------------------------------
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 51813)
+Traceback (most recent call last):
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 694, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 359, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 763, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 476, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 442, in handle_one_request
+    self.raw_requestline = self.rfile.readline(65537)
+                           ~~~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socket.py", line 742, in readinto
+    return self._sock.recv_into(b)
+           ~~~~~~~~~~~~~~~~~~~~^^^
+ConnectionResetError: [Errno 54] Connection reset by peer
+----------------------------------------
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 52064)
+Traceback (most recent call last):
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 694, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 359, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 763, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 476, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 442, in handle_one_request
+    self.raw_requestline = self.rfile.readline(65537)
+                           ~~~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socket.py", line 742, in readinto
+    return self._sock.recv_into(b)
+           ~~~~~~~~~~~~~~~~~~~~^^^
+ConnectionResetError: [Errno 54] Connection reset by peer
+----------------------------------------
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 52534)
+Traceback (most recent call last):
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 694, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 359, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socketserver.py", line 763, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 476, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/http/server.py", line 442, in handle_one_request
+    self.raw_requestline = self.rfile.readline(65537)
+                           ~~~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socket.py", line 742, in readinto
+    return self._sock.recv_into(b)
+           ~~~~~~~~~~~~~~~~~~~~^^^
+ConnectionResetError: [Errno 54] Connection reset by peer
+----------------------------------------
++ xcrun simctl io ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A screenshot --type=jpeg ipad_wechsel.jpg
+Wrote screenshot to: ipad_wechsel.jpg
++ unset SIMCTL_CHILD_MYIPTV_DEMO
++ DEV=84495
++ python3 /Users/runner/work/MyIPTV/MyIPTV/ios/test/geraet.py
++ REG=84496
++ shot loeschen 40 A=1
++ xcrun simctl terminate ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
++ dns-sd -R MyIPTV-probe _myiptv._tcp local 8098
++ env A=1 SIMCTL_CHILD_MYIPTV_PAGE=loeschen xcrun simctl launch ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A de.myiptv.ios
+de.myiptv.ios: 84646
++ sleep 40
++ xcrun simctl io ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A screenshot --type=jpeg ipad_loeschen.jpg
+Wrote screenshot to: ipad_loeschen.jpg
++ kill 84495 84496
++ cp '/Users/runner/Library/Logs/DiagnosticReports/MyIPTV*.ips' .
+ios/test/probelauf.sh: line 13: 84495 Terminated: 15          python3 "$HERE/geraet.py"
+ios/test/probelauf.sh: line 13: 84496 Terminated: 15          dns-sd -R MyIPTV-probe _myiptv._tcp local 8098 > /dev/null
++ xcrun simctl shutdown ACDC0C34-EF2F-4C62-B4C6-CB3C10A3433A
+Child process terminated with signal 9: Killed
++ continue
++ kill 10043 10044
++ rm -f probe.ts film.mp4
+ios/test/probelauf.sh: line 96: 10043 Terminated: 15          python3 "$HERE/anbieter.py" 8099
+ios/test/probelauf.sh: line 96: 10044 Terminated: 15          FILME=60000 python3 "$HERE/anbieter.py" 8100
++ for f in '*.jpg'
++ sips -Z 1100 ipad_guide.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 ipad_home_wehrsdorf_12.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 ipad_home_wehrsdorf_18.6.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 ipad_home_wehrsdorf_23.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 ipad_home_wehrsdorf_spring.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 ipad_home_wehrsdorf_summer.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 ipad_home_wehrsdorf_winter.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 ipad_home_wehrsdorf_winternacht.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 ipad_home.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 ipad_live.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 ipad_loeschen.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 ipad_look.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 ipad_movies.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 ipad_ort.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 ipad_play.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 ipad_ruhe_-36.85,174.76.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 ipad_ruhe_51.05,13.74.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 ipad_ruhe_wehrsdorf_quer.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 ipad_wechsel.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 ipad_wetterort.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_detail.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_downloads.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_favorites.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_film_ende.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_film.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_filmkat.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_folgen_hoch.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_folgen.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_guide.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_guide2.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_guidealle.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_guideliste.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_help.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_home_gedreht.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_home_quer.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_home_wehrsdorf_12.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_home_wehrsdorf_18.6.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_home_wehrsdorf_23.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_home_wehrsdorf_spring.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_home_wehrsdorf_summer.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_home_wehrsdorf_winter.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_home_wehrsdorf_winternacht.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_home.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_kategorien.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_live_quer.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_live.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_loeschen.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_look.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_movies_quer.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_movies.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_ort.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_play_hoch.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_play.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_ruhe_-36.85,174.76.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_ruhe_51.05,13.74.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_ruhe_wehrsdorf_quer.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_senderinfo.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_sendung.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_series.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_settings.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_show.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_weather.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_wechsel.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ for f in '*.jpg'
++ sips -Z 1100 iphone_wetterort.jpg
+IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
++ ls -la
+total 30960
+drwxr-xr-x  73 runner  staff     2336 Dec 27 14:52 .
+drwxr-xr-x  11 runner  staff      352 Dec 27 14:11 ..
+-rw-r--r--   1 runner  staff    10084 Dec 27 14:51 abgleich.log
+-rw-r--r--   1 runner  staff    21119 Dec 27 14:51 anbieter8099.log
+-rw-r--r--   1 runner  staff    15134 Dec 27 14:51 anbieter8100.log
+-rw-r--r--   1 runner  staff    10321 Dec 27 14:12 geraete.txt
+-rw-r--r--   1 runner  staff    79701 Dec 27 14:52 ipad_guide.jpg
+-rw-r--r--   1 runner  staff   166680 Dec 27 14:52 ipad_home_wehrsdorf_12.jpg
+-rw-r--r--   1 runner  staff   160859 Dec 27 14:52 ipad_home_wehrsdorf_18.6.jpg
+-rw-r--r--   1 runner  staff   115636 Dec 27 14:52 ipad_home_wehrsdorf_23.jpg
+-rw-r--r--   1 runner  staff   172756 Dec 27 14:52 ipad_home_wehrsdorf_spring.jpg
+-rw-r--r--   1 runner  staff   171908 Dec 27 14:52 ipad_home_wehrsdorf_summer.jpg
+-rw-r--r--   1 runner  staff   184499 Dec 27 14:52 ipad_home_wehrsdorf_winter.jpg
+-rw-r--r--   1 runner  staff   129292 Dec 27 14:52 ipad_home_wehrsdorf_winternacht.jpg
+-rw-r--r--   1 runner  staff   149059 Dec 27 14:52 ipad_home.jpg
+-rw-r--r--   1 runner  staff   106619 Dec 27 14:52 ipad_live.jpg
+-rw-r--r--   1 runner  staff   126546 Dec 27 14:52 ipad_loeschen.jpg
+-rw-r--r--   1 runner  staff   132283 Dec 27 14:52 ipad_look.jpg
+-rw-r--r--   1 runner  staff    87945 Dec 27 14:52 ipad_movies.jpg
+-rw-r--r--   1 runner  staff   128785 Dec 27 14:52 ipad_ort.jpg
+-rw-r--r--   1 runner  staff    70173 Dec 27 14:52 ipad_play.jpg
+-rw-r--r--   1 runner  staff   111609 Dec 27 14:52 ipad_ruhe_-36.85,174.76.jpg
+-rw-r--r--   1 runner  staff   138571 Dec 27 14:52 ipad_ruhe_51.05,13.74.jpg
+-rw-r--r--   1 runner  staff   120663 Dec 27 14:52 ipad_ruhe_wehrsdorf_quer.jpg
+-rw-r--r--   1 runner  staff    68740 Dec 27 14:52 ipad_wechsel.jpg
+-rw-r--r--   1 runner  staff   116972 Dec 27 14:52 ipad_wetterort.jpg
+-rw-r--r--   1 runner  staff  2734913 Dec 27 14:52 ipad.log
+-rw-r--r--   1 runner  staff    64420 Dec 27 14:52 iphone_detail.jpg
+-rw-r--r--   1 runner  staff    43398 Dec 27 14:52 iphone_downloads.jpg
+-rw-r--r--   1 runner  staff    36705 Dec 27 14:52 iphone_favorites.jpg
+-rw-r--r--   1 runner  staff   101962 Dec 27 14:52 iphone_film_ende.jpg
+-rw-r--r--   1 runner  staff    47221 Dec 27 14:52 iphone_film.jpg
+-rw-r--r--   1 runner  staff    60613 Dec 27 14:52 iphone_filmkat.jpg
+-rw-r--r--   1 runner  staff    35955 Dec 27 14:52 iphone_folgen_hoch.jpg
+-rw-r--r--   1 runner  staff    61516 Dec 27 14:52 iphone_folgen.jpg
+-rw-r--r--   1 runner  staff    77440 Dec 27 14:52 iphone_guide.jpg
+-rw-r--r--   1 runner  staff    83670 Dec 27 14:52 iphone_guide2.jpg
+-rw-r--r--   1 runner  staff    81966 Dec 27 14:52 iphone_guidealle.jpg
+-rw-r--r--   1 runner  staff    27089 Dec 27 14:52 iphone_guideliste.jpg
+-rw-r--r--   1 runner  staff   138921 Dec 27 14:52 iphone_help.jpg
+-rw-r--r--   1 runner  staff   101862 Dec 27 14:52 iphone_home_gedreht.jpg
+-rw-r--r--   1 runner  staff   144342 Dec 27 14:52 iphone_home_quer.jpg
+-rw-r--r--   1 runner  staff   123553 Dec 27 14:52 iphone_home_wehrsdorf_12.jpg
+-rw-r--r--   1 runner  staff   116912 Dec 27 14:52 iphone_home_wehrsdorf_18.6.jpg
+-rw-r--r--   1 runner  staff    93119 Dec 27 14:52 iphone_home_wehrsdorf_23.jpg
+-rw-r--r--   1 runner  staff   127088 Dec 27 14:52 iphone_home_wehrsdorf_spring.jpg
+-rw-r--r--   1 runner  staff   126419 Dec 27 14:52 iphone_home_wehrsdorf_summer.jpg
+-rw-r--r--   1 runner  staff   133172 Dec 27 14:52 iphone_home_wehrsdorf_winter.jpg
+-rw-r--r--   1 runner  staff   100363 Dec 27 14:52 iphone_home_wehrsdorf_winternacht.jpg
+-rw-r--r--   1 runner  staff   105699 Dec 27 14:52 iphone_home.jpg
+-rw-r--r--   1 runner  staff    35640 Dec 27 14:52 iphone_kategorien.jpg
+-rw-r--r--   1 runner  staff    81120 Dec 27 14:52 iphone_live_quer.jpg
+-rw-r--r--   1 runner  staff    94698 Dec 27 14:52 iphone_live.jpg
+-rw-r--r--   1 runner  staff    85124 Dec 27 14:52 iphone_loeschen.jpg
+-rw-r--r--   1 runner  staff   106165 Dec 27 14:52 iphone_look.jpg
+-rw-r--r--   1 runner  staff    62152 Dec 27 14:52 iphone_movies_quer.jpg
+-rw-r--r--   1 runner  staff    57076 Dec 27 14:52 iphone_movies.jpg
+-rw-r--r--   1 runner  staff   106582 Dec 27 14:52 iphone_ort.jpg
+-rw-r--r--   1 runner  staff    39326 Dec 27 14:52 iphone_play_hoch.jpg
+-rw-r--r--   1 runner  staff    67062 Dec 27 14:52 iphone_play.jpg
+-rw-r--r--   1 runner  staff    76452 Dec 27 14:52 iphone_ruhe_-36.85,174.76.jpg
+-rw-r--r--   1 runner  staff    91844 Dec 27 14:52 iphone_ruhe_51.05,13.74.jpg
+-rw-r--r--   1 runner  staff   145498 Dec 27 14:52 iphone_ruhe_wehrsdorf_quer.jpg
+-rw-r--r--   1 runner  staff    66229 Dec 27 14:52 iphone_senderinfo.jpg
+-rw-r--r--   1 runner  staff    62613 Dec 27 14:52 iphone_sendung.jpg
+-rw-r--r--   1 runner  staff    49905 Dec 27 14:52 iphone_series.jpg
+-rw-r--r--   1 runner  staff    96714 Dec 27 14:52 iphone_settings.jpg
+-rw-r--r--   1 runner  staff    42891 Dec 27 14:52 iphone_show.jpg
+-rw-r--r--   1 runner  staff    99714 Dec 27 14:52 iphone_weather.jpg
+-rw-r--r--   1 runner  staff    65853 Dec 27 14:52 iphone_wechsel.jpg
+-rw-r--r--   1 runner  staff    98567 Dec 27 14:52 iphone_wetterort.jpg
+-rw-r--r--   1 runner  staff  5648126 Dec 27 14:36 iphone.log
+-rw-r--r--   1 runner  staff       30 Dec 27 14:06 xcode.txt
