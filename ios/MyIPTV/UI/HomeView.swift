@@ -93,7 +93,11 @@ struct HomeView: View {
     /// Auf dem iPhone bleibt es bei einer Spalte. Das Wetter steht immer oben rechts, YouTube und Prime immer links.
     private var rightTiles: (inner: [String], outer: [String]) {
         let all = ["weather", "netflix", "paramount", "music"].filter { !hidden($0) }
-        return Touch.phone ? ([], all) : (Array(all.dropFirst(2)), Array(all.prefix(2)))
+        if Touch.phone { return ([], all) }
+        // Netflix und Paramount+ beide an: zusammen in der inneren Spalte, Wetter und Musik außen
+        let pair = ["netflix", "paramount"], rest = all.filter { !pair.contains($0) }
+        if !rest.isEmpty, pair.allSatisfy(all.contains) { return (pair, rest) }
+        return (Array(all.dropFirst(2)), Array(all.prefix(2)))
     }
     private var tv: some View { TVHome(left: { small(["youtube", "prime"]) }, big: { bigTiles }, inner: { small(rightTiles.inner) }, right: { small(rightTiles.outer) }, footer: { footer.shade(snow) }, clock: { ClockBox().shade(snow) },
                                        showLeft: !(hidden("youtube") && hidden("prime")), showInner: !rightTiles.inner.isEmpty, showRight: !rightTiles.outer.isEmpty)
