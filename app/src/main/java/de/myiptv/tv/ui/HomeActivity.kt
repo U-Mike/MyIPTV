@@ -704,23 +704,21 @@ class HomeActivity : AppActivity() {
         val right = shown(
             R.id.weather to TILE_WEATHER, R.id.btnNetflix to TILE_NETFLIX, R.id.btnParamount to TILE_PARAMOUNT, R.id.btnMusic to TILE_MUSIC,
         )
-        val outer = right.take(2)
-        val inner = right.drop(2)
+        // Netflix und Paramount+ beide an: zusammen in der inneren Spalte, Wetter und Musik außen (Nutzerwunsch)
+        val pair = listOf(R.id.btnNetflix, R.id.btnParamount)
+        val rest = right - pair.toSet()
+        val together = right.containsAll(pair) && rest.isNotEmpty()
+        val outer = if (together) rest else right.take(2)
+        val inner = if (together) pair else right.drop(2)
         for ((box, tiles) in listOf(R.id.tilesRight to outer, R.id.tilesInner to inner)) {
             val column = findViewById<ViewGroup>(box)
-            tiles.forEachIndexed { i, id ->
+            // nur umhängen, wenn sich etwas ändert: dabei ginge der Fokus verloren (Rückkehr aus einer App)
+            if ((0 until column.childCount).map { column.getChildAt(it).id }.filter { it in right } == tiles) continue
+            for (id in tiles) {
                 val v = findViewById<View>(id)
-                // nur umhängen, was woanders steht: dabei ginge der Fokus verloren (Rückkehr aus einer App)
-                if (v.parent !== column) {
-                    (v.parent as ViewGroup).removeView(v)
-                    column.addView(v, minOf(i, column.childCount))
-                }
+                (v.parent as ViewGroup).removeView(v)
+                column.addView(v)
             }
-        }
-        // Reihenfolge in der äußeren Spalte: eingeblendete Kacheln in der Folge von [right]
-        findViewById<ViewGroup>(R.id.tilesRight).let { box ->
-            val now = (0 until box.childCount).map { box.getChildAt(it).id }.filter { it in outer }
-            if (now != outer) outer.forEach { id -> val v = findViewById<View>(id); box.removeView(v); box.addView(v) }
         }
         show(R.id.tilesLeft, R.id.spaceLeft, left.isNotEmpty())
         show(R.id.tilesRight, R.id.spaceRight, outer.isNotEmpty())
@@ -742,7 +740,7 @@ class HomeActivity : AppActivity() {
         outer.forEachIndexed { i, id -> findViewById<View>(id).nextFocusLeftId = inner.getOrNull(i) ?: inner.lastOrNull() ?: View.NO_ID }
         inner.forEachIndexed { i, id ->
             findViewById<View>(id).nextFocusLeftId = R.id.btnDownloads
-            findViewById<View>(id).nextFocusRightId = outer[i]
+            findViewById<View>(id).nextFocusRightId = outer.getOrNull(i) ?: outer.last()
         }
         for (id in outer) findViewById<View>(id).nextFocusRightId = View.NO_ID
         // ▲ von unten links: zur unteren Kachel darüber
