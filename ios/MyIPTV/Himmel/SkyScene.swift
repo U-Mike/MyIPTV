@@ -24,11 +24,16 @@ final class SkyScene: SKScene {
     private let fog = SKSpriteNode(), flash = SKSpriteNode(color: .white, size: .zero)
 
     // Zustand
-    private struct Season: Decodable { let horizon: Double; let skyline: [Double]; var focus: Double? }
+    private struct Season: Decodable { let horizon: Double; let skyline: [Double]; var focus: Double?; var rooms: [Room]? }
+    private struct Room: Decodable { let steady: Bool; let alpha: Double; let panes: [[Int]] }
     private static let seasons: [String: Season] = {
         guard let u = Bundle.main.url(forResource: "himmel", withExtension: "json"), let d = try? Data(contentsOf: u) else { return [:] }
         return (try? JSONDecoder().decode([String: Season].self, from: d)) ?? [:]
     }()
+    /// ein Raum in den Bildern anderer Orte: geht für sich in zufälligen Abständen an und aus (wie `WindowLights` in Android)
+    private struct RoomLight { let steady: Bool; let lamps: [SKSpriteNode], glows: [SKSpriteNode]; let rects: [CGRect]; var on: Bool, level: Double, wait: Double }
+    private var rooms: [RoomLight] = []
+    private let roomGlow = SKNode(), roomLamps = SKNode()
     private var season = ""
     private var landRect = CGRect.zero // Ursprung oben links
     private var landImage: CGImage?
@@ -46,7 +51,7 @@ final class SkyScene: SKScene {
         scaleMode = .resizeFill
         for (n, z) in [(backA, 0), (backB, 1), (sunBloom, 2), (sunDisc, 3), (moon, 4), (deck, 20), (land, 40), (landNew, 41), (glow, 42), (lamps, 43),
                        (water, 44), (bridge, 45), (fog, 60), (flash, 70)] as [(SKNode, CGFloat)] { n.zPosition = z; addChild(n) }
-        for (n, z) in [(night, 5), (lineLayer, 6), (labelLayer, 12), (cloudLayer, 21), (precip, 50)] as [(SKNode, CGFloat)] { n.zPosition = z; addChild(n) }
+        for (n, z) in [(roomGlow, 42), (roomLamps, 43), (night, 5), (lineLayer, 6), (labelLayer, 12), (cloudLayer, 21), (precip, 50)] as [(SKNode, CGFloat)] { n.zPosition = z; addChild(n) }
         glow.blendMode = .add
         for n in [backA, backB, deck, fog, flash] { n.anchorPoint = .zero }
         makeStars()
@@ -87,9 +92,76 @@ final class SkyScene: SKScene {
         season = s
         func image(_ n: String) -> UIImage? { Bundle.main.path(forResource: "\(s)_\(n)", ofType: "png").flatMap(UIImage.init(contentsOfFile:)) }
         landImage = image("land")?.cgImage
-        for (n, i) in [(glow, "glow"), (lamps, "lamps"), (water, "water"), (bridge, "bridge")] { n.texture = image(i).map { SKTexture(image: $0) } }
+        for (n, i) in [(glow, "glow"), (lamps, "lamps"), (water, "water"), (bridge, "bridge")] { n.texture = image(i).map { SKTexture(image: $0) }; n.isHidden = n.texture == nil }
+        makeRooms(image("lamps")?.cgImage)
         layout()
         dirty = true
+    }
+
+    // MARK: Fenster
+
+    private static let reach = 40.0 // so weit (Bildpunkte) reicht der Lichtschein um ein Fenster
+
+    /// wie lange (Sekunden) ein Raum hell bzw. dunkel bleibt – im Schnitt leuchten rund drei von fünf
+    private static func roomTime(_ on: Bool) -> Double { on ? .random(in: 90...480) : .random(in: 60...300) }
+
+    private func makeRooms(_ img: CGImage?) {
+        roomGlow.removeAllChildren(); roomLamps.removeAllChildren(); rooms = []
+        guard let list = Self.seasons[season]?.rooms, let img else { return }
+        lamps.isHidden = true
+        for r in list {
+            let rects = r.panes.map { CGRect(x: $0[0], y: $0[1], width: $0[2] - $0[0], height: $0[3] - $0[1]) }
+            let l = rects.map { SKSpriteNode(texture: img.cropping(to: $0).map { SKTexture(cgImage: $0) }) }
+            let g = rects.map { b in
+                let n = SKSpriteNode(texture: Self.windowGlow(b.size, bright: r.alpha)); n.blendMode = .add; return n
+            }
+            l.forEach(roomLamps.addChild); g.forEach(roomGlow.addChild)
+            let on = r.steady || Double.random(in: 0..<1) < 0.6
+            rooms.append(RoomLight(steady: r.steady, lamps: l, glows: g, rects: rects, on: on, level: on ? 1 : 0, wait: Self.roomTime(on) * .random(in: 0...1)))
+        }
+    }
+
+    /// weicher Lichtschein eines Fensters in halber Auflösung, am Rand der Fläche genau 0
+    private static func windowGlow(_ s: CGSize, bright: Double) -> SKTexture? {
+        let w = Int(s.width + 2 * reach) / 2, h = Int(s.height + 2 * reach) / 2, q = 13.9 * 2.0.squareRoot()
+        func profile(_ n: Int, _ size: Double) -> [Double] {
+            (0..<n).map { i in
+                let x = (Double(i) + 0.5) * (size + 2 * reach) / Double(n) - reach
+                return max(0, 0.5 * (erf(x / q) - erf((x - size) / q)) - 0.5 * (erf((reach + size) / q) - erf(reach / q)))
+            }
+        }
+        let fx = profile(w, s.width), fy = profile(h, s.height)
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        for y in 0..<h { for x in 0..<w {
+            let v = min(1, 2 * bright * fx[x] * fy[y]), i = (y * w + x) * 4
+            px[i] = UInt8(205 * v); px[i + 1] = UInt8(151 * v); px[i + 2] = UInt8(77 * v); px[i + 3] = UInt8(255 * v)
+        } }
+        return CGDataProvider(data: Data(px) as CFData).flatMap {
+            CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                    bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: $0, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        }.map { SKTexture(cgImage: $0) }
+    }
+
+    private func layoutRooms() {
+        let k = landRect.width / 1344
+        for r in rooms { for (i, b) in r.rects.enumerated() {
+            let p = at(landRect.minX + b.midX * k, landRect.minY + b.midY * k)
+            r.lamps[i].position = p; r.lamps[i].size = CGSize(width: b.width * k, height: b.height * k)
+            r.glows[i].position = p; r.glows[i].size = CGSize(width: (b.width + 2 * Self.reach) * k, height: (b.height + 2 * Self.reach) * k)
+        } }
+    }
+
+    private func roomsStep(_ dt: Double) {
+        for i in rooms.indices {
+            if !rooms[i].steady {
+                rooms[i].wait -= dt
+                if rooms[i].wait <= 0 { rooms[i].on.toggle(); rooms[i].wait = Self.roomTime(rooms[i].on) }
+                rooms[i].level = min(1, max(0, rooms[i].level + (rooms[i].on ? dt : -dt) / 0.5))
+            }
+            let a = lightAlpha * rooms[i].level
+            for n in rooms[i].lamps { n.alpha = a; n.isHidden = a <= 0 }
+            for n in rooms[i].glows { n.alpha = a * 0.9; n.isHidden = a <= 0 }
+        }
     }
 
     private func layout() {
@@ -105,6 +177,7 @@ final class SkyScene: SKScene {
         landRect = CGRect(x: x, y: y, width: lw, height: lh)
         horizonY = y + lh * s.horizon
         for n in [land, landNew, glow, lamps, water, bridge] { n.size = landRect.size; n.position = at(x + lw / 2, y + lh / 2) }
+        layoutRooms()
         for n in [backA, backB] { n.size = size; n.position = .zero }
         flash.size = size; flash.alpha = 0
         fog.size = CGSize(width: w, height: h * 0.6)
@@ -678,6 +751,7 @@ final class SkyScene: SKScene {
         // Lichter der Stadt
         for x in [lamps, bridge] { x.alpha = lightAlpha }
         glow.alpha = lightAlpha * 0.9
+        roomsStep(dt)
         water.alpha = lightAlpha * (0.78 + 0.22 * sin(t * 2.3) * sin(t * 0.9 + 1.3))
         water.position.x = land.position.x + sin(t * 1.7) * landRect.width / 1400
     }
