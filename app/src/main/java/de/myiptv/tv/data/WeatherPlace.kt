@@ -20,7 +20,7 @@ data class WeatherPlace(
     val isDresden: Boolean get() = this == DRESDEN
 
     /** Ort mit eigenem Bild auf der Startseite (`SkyView.SCENES`), sonst null = Dresden */
-    val scene: String? get() = if (abs(lat - 51.0548) < 0.03 && abs(lon - 14.3875) < 0.04) "wehrsdorf" else null
+    val scene: String? get() = PICTURED.firstOrNull { (p, _) -> abs(lat - p.lat) < 0.03 && abs(lon - p.lon) < 0.04 }?.second
 
     /** Ort und Zeitzone für die Abfragen bei Open-Meteo (Zeiten kommen in der Ortszeit) */
     val query: String get() = String.format(Locale.US, "latitude=%.4f&longitude=%.4f&timezone=auto", lat, lon)
@@ -32,6 +32,15 @@ data class WeatherPlace(
 
     companion object {
         val DRESDEN = WeatherPlace("Dresden", "Sachsen, Deutschland", 51.05, 13.74)
+
+        /**
+         * Orte mit eigenem Hintergrundbild und Schlüssel ihrer Bilder in `SkyView.SCENES` – stehen im Menü zur Auswahl
+         * (Nutzerwunsch 27.12.2026). Neuer Ort: hier und in SCENES eintragen, iOS `Place.pictured`.
+         */
+        val PICTURED: List<Pair<WeatherPlace, String?>> = listOf(
+            DRESDEN to null,
+            WeatherPlace("Wehrsdorf", "Sachsen, Deutschland", 51.0548, 14.3875) to "wehrsdorf",
+        )
         private const val SEARCH = "https://geocoding-api.open-meteo.com/v1/search?count=50&language=de&format=json&name="
         private const val MAX_HITS = 12
 

@@ -88,6 +88,11 @@ class HomeActivity : AppActivity() {
         private const val MENU_TILES = 16
         private const val MENU_FRAME = 17
         private const val MENU_PLACE = 18
+        private const val MENU_GUIDE = 19
+
+        // Ortsmenü: hinter den Orten mit eigenem Bild (0, 1 …)
+        private const val PLACE_FOUND = 100
+        private const val PLACE_SEARCH = 101
 
         // Bereiche des Einstellungsmenüs (erste Ebene)
         private const val GROUP_PROFILE = 100
@@ -103,7 +108,7 @@ class HomeActivity : AppActivity() {
             MENU_SHARE to GROUP_RECORD, MENU_STORAGE to GROUP_RECORD,
             MENU_SEASON to GROUP_LOOK, MENU_IDLE to GROUP_LOOK, MENU_3D to GROUP_LOOK,
             MENU_SELECTION to GROUP_LOOK, MENU_BACKGROUND to GROUP_LOOK, MENU_TILES to GROUP_LOOK, MENU_FRAME to GROUP_LOOK,
-            MENU_PLACE to GROUP_LOOK,
+            MENU_PLACE to GROUP_LOOK, MENU_GUIDE to GROUP_LOOK,
             MENU_UPDATE to GROUP_SYSTEM, MENU_ANDROID to GROUP_SYSTEM,
         )
 
@@ -183,16 +188,6 @@ class HomeActivity : AppActivity() {
         findViewById<View>(R.id.btnSettings).setOnClickListener { showSettings() }
         syncLabel = findViewById(R.id.syncLabel)
         styleFooter()
-        // Winterbild von Wehrsdorf: weiße Schrift vor hellem Schnee – dort mit dunklem Schatten dahinter (Nutzerwunsch)
-        findViewById<TextShade>(R.id.textShade).let { shade ->
-            shade.attach(
-                listOf(findViewById(R.id.clock), findViewById(R.id.date)),
-                listOf(findViewById(R.id.btnSettings), syncLabel, findViewById(R.id.profileName)),
-            )
-            findViewById<SkyView>(R.id.sky).onPicture = {
-                shade.visibility = if (it == "wehrsdorf_winter") View.VISIBLE else View.GONE
-            }
-        }
         btnSync = findViewById(R.id.btnSync)
         syncIcon = findViewById(R.id.syncIcon)
         btnSync.setOnClickListener { syncLibrary() }
@@ -1027,10 +1022,14 @@ class HomeActivity : AppActivity() {
                     value = { chosen(Look.Kind.FRAME) }, more = true) { colorMenu(Look.Kind.FRAME) }
                 list += MenuRow(MENU_TILES, R.drawable.ic_m_tiles, "Kacheln", "YouTube, Prime Video, Wetter, Netflix, Paramount+, Musik",
                     more = true) { tilesMenu() }
-                list += MenuRow(MENU_PLACE, R.drawable.ic_m_weather, "Ort für das Wetter", "Kachel, Wetterseite, Radar und Himmel",
+                list += MenuRow(MENU_PLACE, R.drawable.ic_m_weather, "Ort und Hintergrundbild", "Bild, Wetter, Radar und Himmel",
                     value = { Store.weatherPlace(this).name }, more = true) { placeMenu() }
                 list += MenuRow(MENU_SEASON, R.drawable.ic_m_season, "Jahreszeit", "Bild auf der Startseite",
                     value = { SEASONS.firstOrNull { it.first == Store.seasonOverride(this) }?.second }, more = true) { seasonMenu() }
+                list += MenuRow(MENU_GUIDE, R.drawable.ic_m_tv, "Programmübersicht", "Reiter NFL und Champions League",
+                    value = {
+                        GuideActivity.SPORT_KEYS.filter { Store.sportShown(this, it.first) }.joinToString(", ") { it.second }.ifEmpty { "aus" }
+                    }, more = true) { guideMenu() }
                 list += MenuRow(MENU_IDLE, R.drawable.ic_m_moon, "Ruheansicht", "Nur Himmel, Uhr und Temperatur",
                     value = { if (idleDelay <= 0) "aus" else "nach " + idleDelayLabel(idleDelay) }, more = true) { idleMenu() }
                 // 3D für die Videobrille nur am Pocket TV (Fire TV: keine Brille); das Menü baut sich danach neu auf
@@ -1202,6 +1201,16 @@ class HomeActivity : AppActivity() {
         openDialog = glassMenu("Kacheln", "Einstellungen › Darstellung", rows, selected) { showSettings(MENU_TILES) }
     }
 
+    /** Sport-Reiter der Programmübersicht ein-/ausblenden (Nutzerwunsch 27.12.2026) */
+    private fun guideMenu() {
+        val rows = GuideActivity.SPORT_KEYS.mapIndexed { i, (key, _, name) ->
+            MenuRow(i, R.drawable.ic_m_tv, name, "Reiter mit allen Live-Übertragungen", switch = { Store.sportShown(this, key) }) {
+                Store.setSportShown(this, key, !Store.sportShown(this, key))
+            }
+        }
+        openDialog = glassMenu("Programmübersicht", "Einstellungen › Darstellung", rows, 0) { showSettings(MENU_GUIDE) }
+    }
+
     private fun musicMenu() {
         val current = MUSIC.indexOf(musicService())
         val rows = MUSIC.mapIndexed { i, m ->
@@ -1274,16 +1283,21 @@ class HomeActivity : AppActivity() {
         openDialog = glassMenu("Jahreszeit", "Einstellungen › Darstellung", rows, current, current) { showSettings(MENU_SEASON) }
     }
 
-    /** Ort für das Wetter: Dresden (Vorgabe) oder ein gesuchter; die Wahl gilt sofort */
+    /** Ort: zuerst alle mit eigenem Hintergrundbild, darunter der gesuchte und die Suche; die Wahl gilt sofort */
     private fun placeMenu(selected: Int = 0) {
         val now = Store.weatherPlace(this)
         val rows = ArrayList<MenuRow>()
-        rows += MenuRow(0, 0, WeatherPlace.DRESDEN.name, "Vorgabe") { choosePlace(WeatherPlace.DRESDEN) }
-        if (!now.isDresden) rows += MenuRow(1, 0, now.name, now.region) { showSettings(MENU_PLACE) }
-        rows += MenuRow(2, 0, "Anderer Ort", "Nach dem Namen suchen", more = true) { placeForm("") }
-        val checked = if (now.isDresden) 0 else 1
+        var checked = PLACE_FOUND
+        WeatherPlace.PICTURED.forEachIndexed { i, (p, scene) ->
+            // derselbe Ort aus der Suche hat etwas andere Koordinaten
+            val on = if (scene == null) now == p else now.scene == scene
+            if (on) checked = i
+            rows += MenuRow(i, 0, p.name, "Mit eigenem Hintergrundbild") { if (on) showSettings(MENU_PLACE) else choosePlace(p) }
+        }
+        if (checked == PLACE_FOUND) rows += MenuRow(PLACE_FOUND, 0, now.name, now.region.ifEmpty { "Bild von Dresden" }) { showSettings(MENU_PLACE) }
+        rows += MenuRow(PLACE_SEARCH, 0, "Anderer Ort", "Nach dem Namen suchen, Bild von Dresden", more = true) { placeForm("") }
         openDialog = glassMenu(
-            "Ort für das Wetter", "Einstellungen › Darstellung", rows, if (selected == 2) 2 else checked, checked,
+            "Ort und Hintergrundbild", "Einstellungen › Darstellung", rows, if (selected == PLACE_SEARCH) selected else checked, checked,
         ) { showSettings(MENU_PLACE) }
     }
 
@@ -1297,7 +1311,7 @@ class HomeActivity : AppActivity() {
             .setTitle("Ort suchen")
             .setView(box)
             .setPositiveButton("Suchen", null)
-            .setOnCancelListener { placeMenu(2) }
+            .setOnCancelListener { placeMenu(PLACE_SEARCH) }
             .create()
         openDialog = dialog
         dialog.show3d()

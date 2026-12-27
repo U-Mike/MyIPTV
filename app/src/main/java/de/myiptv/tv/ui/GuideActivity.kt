@@ -132,6 +132,8 @@ class GuideActivity : AppActivity() {
         private const val ALT_VARIANTS = 2
 
         // ------------------------------------------------ Reiter „NFL“ (ganz links, nur auf Wunsch)
+        /** abschaltbare Sport-Reiter: Kennung für [Store.sportShown], kurz, Name im Menü */
+        val SPORT_KEYS = listOf(Triple("nfl", "NFL", "NFL"), Triple("cl", "CL", "Champions League"))
         private const val NFL_TAB = "🏈 NFL"
 
         /** höchstens so viele Sender werden nach NFL-Sendungen durchsucht */
@@ -241,6 +243,9 @@ class GuideActivity : AppActivity() {
             val app = context.applicationContext
             val profile = Store.activeProfile(app) ?: return
             if (preloadJob?.isActive == true) return
+            val nfl = Store.sportShown(app, "nfl")
+            val cl = Store.sportShown(app, "cl")
+            if (!nfl && !cl) return
             if (preloadedFor == profile.hash && System.currentTimeMillis() - preloadedAt < 15 * 60 * 1000L) return
             preloadJob = preloadScope.launch {
                 try {
@@ -261,9 +266,8 @@ class GuideActivity : AppActivity() {
                     }
                     fun sport(v: List<StreamItem>) = v.any { i ->
                         val c = catName[i.group] ?: ""
-                        NFL_NAME.containsMatchIn(i.name) || CL_NAME.containsMatchIn(i.name) ||
-                            NFL_BROADCASTER.containsMatchIn(i.name) || CL_BROADCASTER.containsMatchIn(i.name) ||
-                            NFL_CATEGORY.containsMatchIn(c) || CL_CATEGORY.containsMatchIn(c)
+                        nfl && (NFL_NAME.containsMatchIn(i.name) || NFL_BROADCASTER.containsMatchIn(i.name) || NFL_CATEGORY.containsMatchIn(c)) ||
+                            cl && (CL_NAME.containsMatchIn(i.name) || CL_BROADCASTER.containsMatchIn(i.name) || CL_CATEGORY.containsMatchIn(c))
                     }
                     fun order(v: List<StreamItem>) = when {
                         v.any { NFL_NAME.containsMatchIn(it.name) || CL_NAME.containsMatchIn(it.name) } -> 0
@@ -536,6 +540,8 @@ class GuideActivity : AppActivity() {
      * alle Fassungen), Treffer, Suchstand.
      */
     private class SportTab(
+        /** Kennung für [Store.sportShown] */
+        val key: String,
         val label: String,
         val noun: String,
         /** Sender, die schon dem Namen nach diesen Sport zeigen (NFL Network, „Champions League 1“, Event-Sender) */
@@ -572,17 +578,18 @@ class GuideActivity : AppActivity() {
         var done = false
     }
 
-    // Reihenfolge = Reiter von links; der erste wird beim Öffnen gezeigt und zuerst durchsucht (NFL, Nutzerwunsch)
-    private val sportTabs = listOf(
+    // Reihenfolge = Reiter von links; der erste wird beim Öffnen gezeigt und zuerst durchsucht (NFL, Nutzerwunsch).
+    // Abgeschaltete (Einstellungen › Darstellung › Programmübersicht) fehlen ganz und werden auch nicht durchsucht.
+    private val sportTabs by lazy { listOf(
         SportTab(
-            NFL_TAB, "NFL", { NFL_NAME.containsMatchIn(it) }, NFL_BROADCASTER, NFL_MAIN, NFL_CATEGORY,
+            "nfl", NFL_TAB, "NFL", { NFL_NAME.containsMatchIn(it) }, NFL_BROADCASTER, NFL_MAIN, NFL_CATEGORY,
             { isNfl(it) }, { isLiveShow(it) }, NFL_TEAMS, 4 * 60 * MIN_MS,
         ),
         SportTab(
-            CL_TAB, "CL", { clNamed(it) }, CL_BROADCASTER, CL_MAIN, CL_CATEGORY,
+            "cl", CL_TAB, "CL", { clNamed(it) }, CL_BROADCASTER, CL_MAIN, CL_CATEGORY,
             { isChampionsLeague(it) }, { isLiveMatch(it) }, null, 150 * MIN_MS,
         ),
-    )
+    ).filter { Store.sportShown(this, it.key) } }
 
     /** sichtbare (nicht versteckte) Kategorien */
     private var shownIds: Set<String> = emptySet()
@@ -1038,7 +1045,7 @@ class GuideActivity : AppActivity() {
                 showEmpty("Keine Sender gefunden")
                 return@launch
             }
-            // ganz links die Sport-Reiter – die Seite öffnet mit dem Fokus auf dem ersten (NFL)
+            // ganz links die Sport-Reiter – die Seite öffnet mit dem Fokus auf dem ersten (NFL; abgeschaltet: erste Kategorie)
             categories = sportTabs.map { it.label to emptyList<Row.Channel>() } + built
             buildTabs()
             updateTabDots()

@@ -513,6 +513,10 @@ object Store {
 
     fun setTileShown(c: Context, tile: String, on: Boolean) = prefs(c).edit { putBoolean("tile_$tile", on) }
 
+    /** Sport-Reiter der Programmübersicht zeigen („nfl“, „cl“); nur dieses Gerät, Vorgabe an */
+    fun sportShown(c: Context, key: String): Boolean = prefs(c).getBoolean("guide_$key", true)
+    fun setSportShown(c: Context, key: String, on: Boolean) = prefs(c).edit { putBoolean("guide_$key", on) }
+
     /** Musikdienst der Musik-Kachel, null = noch nicht gewählt */
     fun musicService(c: Context): String? = prefs(c).getString("music_service", null)
 
