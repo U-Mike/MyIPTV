@@ -112,6 +112,19 @@ class WeatherActivity : AppActivity() {
             else -> "☁️"
         }
 
+        /** weißes Symbol für die Wetterkachel der Startseite */
+        fun icon(code: Int, day: Boolean): Int = when (code) {
+            0 -> if (day) R.drawable.ic_wx_sun else R.drawable.ic_wx_moon
+            1 -> if (day) R.drawable.ic_wx_partly else R.drawable.ic_wx_moon
+            2 -> if (day) R.drawable.ic_wx_partly else R.drawable.ic_wx_partly_night
+            45, 48 -> R.drawable.ic_wx_fog
+            51, 53, 55, 56, 57 -> R.drawable.ic_wx_drizzle
+            61, 63, 65, 66, 67, 80, 81, 82 -> R.drawable.ic_wx_rain
+            71, 73, 75, 77, 85, 86 -> R.drawable.ic_wx_snow
+            95, 96, 99 -> R.drawable.ic_wx_storm
+            else -> R.drawable.ic_wx_cloud
+        }
+
         fun describe(code: Int, day: Boolean): String =
             de.myiptv.tv.data.Weather(code, 0, 0.0, isDay = day).describe().replaceFirstChar { it.uppercase() }
 
