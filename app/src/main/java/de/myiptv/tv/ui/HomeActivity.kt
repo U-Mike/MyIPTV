@@ -9,6 +9,7 @@ import android.text.format.Formatter
 import java.io.File
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
 import de.myiptv.tv.ui.GlassToast as Toast
 import androidx.activity.OnBackPressedCallback
@@ -685,41 +686,74 @@ class HomeActivity : AppActivity() {
         findViewById<TextView>(tile).setCompoundDrawables(null, icon, null, null)
     }
 
-    /** gewählte Kacheln zeigen; eine leere Spalte verschwindet samt Abstand, die übrigen Kacheln verteilen sich */
+    /**
+     * Gewählte Kacheln zeigen. YouTube und Prime stehen links, alle anderen rechts – höchstens zwei übereinander, damit
+     * keine tiefer reicht als die großen. Sind es rechts mehr, kommt innen eine zweite Spalte dazu, und die großen
+     * Kacheln werden schmaler. Das Wetter ist immer die Kachel oben rechts.
+     */
     private fun applyTiles() {
-        fun column(box: Int, space: Int, tiles: List<Pair<Int, String>>): Int {
-            var first = View.NO_ID
-            for ((id, key) in tiles) {
-                val on = Store.tileShown(this, key)
-                findViewById<View>(id).visibility = if (on) View.VISIBLE else View.GONE
-                if (on && first == View.NO_ID) first = id
-            }
-            val vis = if (first == View.NO_ID) View.GONE else View.VISIBLE
-            findViewById<View>(box).visibility = vis
-            findViewById<View>(space).visibility = vis
-            return first
+        fun shown(vararg tiles: Pair<Int, String>): List<Int> = tiles.mapNotNull { (id, key) ->
+            val on = Store.tileShown(this, key)
+            findViewById<View>(id).visibility = if (on) View.VISIBLE else View.GONE
+            id.takeIf { on }
         }
-        val right = listOf(
+        fun show(box: Int, space: Int, on: Boolean) {
+            for (id in listOf(box, space)) findViewById<View>(id).visibility = if (on) View.VISIBLE else View.GONE
+        }
+        val left = shown(R.id.btnYoutube to TILE_YOUTUBE, R.id.btnPrime to TILE_PRIME)
+        val right = shown(
             R.id.weather to TILE_WEATHER, R.id.btnNetflix to TILE_NETFLIX, R.id.btnParamount to TILE_PARAMOUNT, R.id.btnMusic to TILE_MUSIC,
         )
-        // ◄ von Live-TV und ► von Downloads: immer auf die obere der beiden kleinen Kacheln
-        findViewById<View>(R.id.btnLive).nextFocusLeftId =
-            column(R.id.tilesLeft, R.id.spaceLeft, listOf(R.id.btnYoutube to TILE_YOUTUBE, R.id.btnPrime to TILE_PRIME))
-        findViewById<View>(R.id.btnDownloads).nextFocusRightId =
-            column(R.id.tilesRight, R.id.spaceRight, right)
-        findViewById<TextView>(R.id.btnMusic).text = musicService().label
-        if (Store.tileShown(this, TILE_NETFLIX)) showAppIcon(R.id.btnNetflix, PKG_NETFLIX, R.drawable.ic_tile_netflix)
-        if (Store.tileShown(this, TILE_PARAMOUNT)) showAppIcon(R.id.btnParamount, paramountPkgs(), R.drawable.ic_tile_paramount)
-        // ab der dritten Kachel rechts hängen sie unter der Reihe – ▼ von den großen führt trotzdem nach unten links,
-        // ◄ von den hängenden zu Downloads
-        val shown = right.filter { Store.tileShown(this, it.second) }.map { it.first }
-        for (id in listOf(R.id.btnLive, R.id.btnMovies, R.id.btnSeries, R.id.btnFav, R.id.btnDownloads)) {
-            findViewById<View>(id).nextFocusDownId = if (shown.size > 2) R.id.btnSync else View.NO_ID
+        val outer = right.take(2)
+        val inner = right.drop(2)
+        for ((box, tiles) in listOf(R.id.tilesRight to outer, R.id.tilesInner to inner)) {
+            val column = findViewById<ViewGroup>(box)
+            tiles.forEachIndexed { i, id ->
+                val v = findViewById<View>(id)
+                // nur umhängen, was woanders steht: dabei ginge der Fokus verloren (Rückkehr aus einer App)
+                if (v.parent !== column) {
+                    (v.parent as ViewGroup).removeView(v)
+                    column.addView(v, minOf(i, column.childCount))
+                }
+            }
         }
-        shown.forEachIndexed { i, id -> findViewById<View>(id).nextFocusLeftId = if (i > 1) R.id.btnDownloads else View.NO_ID }
-        // ▲ von unten links: zur unteren Kachel darüber, nicht quer hinüber zu den hängenden rechts
-        val up = listOf(R.id.btnPrime to TILE_PRIME, R.id.btnYoutube to TILE_YOUTUBE).firstOrNull { Store.tileShown(this, it.second) }?.first ?: R.id.btnLive
-        for (id in listOf(R.id.btnSettings, R.id.btnSync)) findViewById<View>(id).nextFocusUpId = up
+        // Reihenfolge in der äußeren Spalte: eingeblendete Kacheln in der Folge von [right]
+        findViewById<ViewGroup>(R.id.tilesRight).let { box ->
+            val now = (0 until box.childCount).map { box.getChildAt(it).id }.filter { it in outer }
+            if (now != outer) outer.forEach { id -> val v = findViewById<View>(id); box.removeView(v); box.addView(v) }
+        }
+        show(R.id.tilesLeft, R.id.spaceLeft, left.isNotEmpty())
+        show(R.id.tilesRight, R.id.spaceRight, outer.isNotEmpty())
+        show(R.id.tilesInner, R.id.spaceInner, inner.isNotEmpty())
+        val big = listOf(R.id.btnLive, R.id.btnMovies, R.id.btnSeries, R.id.btnFav, R.id.btnDownloads)
+        val width = bigTileWidth(listOf(left, inner, outer).count { it.isNotEmpty() })
+        for (id in big) findViewById<View>(id).let { v ->
+            if (v.layoutParams.width != width) v.layoutParams = v.layoutParams.apply { this.width = width }
+        }
+
+        findViewById<TextView>(R.id.btnMusic).text = musicService().label
+        if (R.id.btnNetflix in right) showAppIcon(R.id.btnNetflix, PKG_NETFLIX, R.drawable.ic_tile_netflix)
+        if (R.id.btnParamount in right) showAppIcon(R.id.btnParamount, paramountPkgs(), R.drawable.ic_tile_paramount)
+
+        // ◄ von Live-TV und ► von Downloads: immer auf die obere kleine Kachel daneben
+        findViewById<View>(R.id.btnLive).nextFocusLeftId = left.firstOrNull() ?: View.NO_ID
+        findViewById<View>(R.id.btnDownloads).nextFocusRightId = (inner.ifEmpty { outer }).firstOrNull() ?: View.NO_ID
+        // zwischen den beiden Spalten rechts in derselben Zeile bleiben; fehlt dort eine Kachel, die darüber
+        outer.forEachIndexed { i, id -> findViewById<View>(id).nextFocusLeftId = inner.getOrNull(i) ?: inner.lastOrNull() ?: View.NO_ID }
+        inner.forEachIndexed { i, id ->
+            findViewById<View>(id).nextFocusLeftId = R.id.btnDownloads
+            findViewById<View>(id).nextFocusRightId = outer[i]
+        }
+        for (id in outer) findViewById<View>(id).nextFocusRightId = View.NO_ID
+        // ▲ von unten links: zur unteren Kachel darüber
+        for (id in listOf(R.id.btnSettings, R.id.btnSync)) findViewById<View>(id).nextFocusUpId = left.lastOrNull() ?: R.id.btnLive
+    }
+
+    /** Breite der großen Kacheln in Pixeln: 138 dp, schmaler nur, wenn [columns] Spalten kleiner Kacheln (je 71 dp) es verlangen */
+    private fun bigTileWidth(columns: Int): Int {
+        val dm = resources.displayMetrics
+        val room = dm.widthPixels / dm.density - 31 - columns * 71 - (columns + 4) * 6 // Ränder, kleine Spalten, Lücken
+        return (minOf(138f, room / 5 - 10) * dm.density).toInt()
     }
 
     /** Menü-/Einstellungstaste der Fernbedienung (Fire TV): öffnet die Einstellungen von MyIPTV. */

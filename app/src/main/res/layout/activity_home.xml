@@ -106,6 +106,17 @@
         <Button android:id="@+id/btnDownloads" style="@style/Tile" android:drawableTop="@drawable/ic_tile_download" android:drawablePadding="8dp" android:paddingTop="36dp" android:paddingBottom="26dp" android:text="Downloads" />
         <Space android:id="@+id/spaceRight" android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
 
+        <!-- zweite Spalte rechts, sobald dort mehr als zwei kleine Kacheln stehen; HomeActivity.applyTiles hängt die
+             überzähligen hier hinein und macht die großen Kacheln schmaler -->
+        <LinearLayout
+            android:id="@+id/tilesInner"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone" />
+
+        <Space android:id="@+id/spaceInner" android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" />
+
         <!-- Temperatur in Dresden als kleine Kachel (wie YouTube/Prime), oben bündig mit den anderen; Farbe je
              nach Temperatur (kalt blau … warm rot); OK öffnet die Wetterseite -->
         <LinearLayout
