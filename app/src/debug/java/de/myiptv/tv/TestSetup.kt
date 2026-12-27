@@ -19,14 +19,17 @@ class TestSetup : Activity() {
         super.onCreate(b)
         getSharedPreferences("idle", 0).edit().putLong("delay", 0).commit()
         if (Store.profiles(this).isEmpty()) try { setup() } catch (e: Throwable) { Log.e("PROFILTEST", "FEHLER Absturz", e) }
-        val p = if (intent.getStringExtra("profil") == "frank") frank else mike
+        val p = when (intent.getStringExtra("profil")) { "frank" -> frank; "probe" -> Profile("Probe", ProfileType.XTREAM, "http://127.0.0.1:8099", "test", "test").also { Store.saveProfile(this, it) }; else -> mike }
         Store.setActive(this, p); Session.reset()
         if (intent.getBooleanExtra("netflix", false)) Store.setTileShown(this, "netflix", true)
         if (intent.getBooleanExtra("paramount", false)) Store.setTileShown(this, "paramount", true)
         intent.getStringExtra("aus")?.split(",")?.forEach { Store.setTileShown(this, it, false) }
         intent.getStringExtra("an")?.split(",")?.forEach { Store.setTileShown(this, it, true) }
+        intent.getStringExtra("sportaus")?.split(",")?.forEach { Store.setSportShown(this, it, false) }
+        intent.getStringExtra("season")?.let { Store.setSeasonOverride(this, it) }
+        if (intent.getBooleanExtra("wehrsdorf", false)) Store.setWeatherPlace(this, WeatherPlace.PICTURED[1].first)
         val c = Class.forName("de.myiptv.tv.ui." + (intent.getStringExtra("page") ?: "HomeActivity"))
-        startActivity(Intent(this, c).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        startActivity(Intent(this, c).also { if (intent.hasExtra("menu")) it.putExtra("open_settings", intent.getIntExtra("menu", 0)) }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         finish()
     }
 

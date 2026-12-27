@@ -332,14 +332,6 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     /** Jahreszeit wurde in den Einstellungen umgestellt: Bild neu laden */
     fun reloadSeason() = startLandscape()
 
-    /** meldet das Bild, das ab jetzt zu sehen ist (Schlüssel wie bei [picture]); beim Setzen auch das jetzige */
-    var onPicture: ((String) -> Unit)? = null
-        set(v) {
-            field = v
-            visiblePicture?.let { v?.invoke(it) }
-        }
-    @Volatile private var visiblePicture: String? = null
-
     private fun prepareLandscape(season: String, gen: Int) {
         if (loadCache(season, gen)) return
         val opts = BitmapFactory.Options().apply {
@@ -702,8 +694,6 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         land = bmp
         backDirty = true
         postInvalidateOnAnimation()
-        visiblePicture = key
-        post { if (gen == landGen) onPicture?.invoke(key) }
     }
 
     /**
