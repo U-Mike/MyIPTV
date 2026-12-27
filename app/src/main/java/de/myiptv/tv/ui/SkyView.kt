@@ -66,7 +66,7 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         }
 
     /** Zum Testen: feste Uhrzeit in Stunden statt der echten. */
-    var fixedHour: Float? = context.getSharedPreferences("probe", 0).getFloat("hour", -1f).takeIf { it >= 0 }
+    var fixedHour: Float? = null
         set(value) {
             field = value
             backDirty = true
