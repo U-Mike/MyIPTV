@@ -412,7 +412,7 @@ private struct WeatherTile: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 2 * u) {
-                if let w = weather { Text(Weather.emoji(w.code, w.isDay)).sp(high == nil ? 17 : 15); Text("\(Int(w.temperature.rounded()))°").sp(high == nil ? 17 : 15, .medium).foregroundStyle(Weather.color(w.temperature)).shadow(color: .black.opacity(0.6), radius: 1.5, y: 1) }
+                if let w = weather { Icon(Weather.icon(w.code, w.isDay), high == nil ? 24 : 20); Text("\(Int(w.temperature.rounded()))°").sp(high == nil ? 17 : 15, .medium) }
                 else { Text("–°").sp(17, .medium) }
             }
             .frame(width: side ?? 61 * u, height: high ?? 61 * u).tile(on: on, r: 14, shine: 30)

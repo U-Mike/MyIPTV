@@ -63,6 +63,20 @@ struct Weather: Equatable, Sendable {
         default: "☁️"
         }
     }
+    /// weißes Symbol für die Wetterkachel der Startseite
+    static func icon(_ code: Int, _ day: Bool) -> String {
+        switch code {
+        case 0: day ? "ic_wx_sun" : "ic_wx_moon"
+        case 1: day ? "ic_wx_partly" : "ic_wx_moon"
+        case 2: day ? "ic_wx_partly" : "ic_wx_partly_night"
+        case 45, 48: "ic_wx_fog"
+        case 51, 53, 55, 56, 57: "ic_wx_drizzle"
+        case 61, 63, 65, 66, 67, 80, 81, 82: "ic_wx_rain"
+        case 71, 73, 75, 77, 85, 86: "ic_wx_snow"
+        case 95, 96, 99: "ic_wx_storm"
+        default: "ic_wx_cloud"
+        }
+    }
     static func color(_ t: Double) -> Color {
         let s: [(Double, UInt32)] = [(-10, 0x4F8DFF), (0, 0x8FD0FF), (10, 0xF2F6FA), (18, 0xFFE27A), (25, 0xFFA043), (32, 0xFF4B33)]
         if t <= s[0].0 { return Color(hex: s[0].1) }
