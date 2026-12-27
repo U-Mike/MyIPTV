@@ -8,12 +8,11 @@ k(){ for x in "$@"; do adb shell input keyevent $x; sleep 0.7; done; }
 p(){ sleep 1; adb exec-out screencap -p > $O/$1.png; }
 (cd tools && python3 anbieter.py 8099) & SRV=$!; sleep 2; adb reverse tcp:8099 tcp:8099
 P="--es profil probe"
-st $P; sleep 60; st $P --es page GuideActivity; sleep 20; p 01_epg_beide
-st $P --ei menu 18; sleep 10; k 20 19; p 02_menue; k 23; sleep 1; p 03_orte; k 20 23; sleep 2; p 04_gewaehlt; k 23; sleep 1; p 05_orte2; k 4 4 4; sleep 8; p 06_wehrsdorf
-st $P --es season winter; sleep 15; p 07_winter
-st $P --ei menu 19; sleep 8; k 20 19 23; sleep 1; p 08_epgmenue; k 23; p 09_nfl_aus; k 4; p 10_wert
-st $P --es page GuideActivity; sleep 12; p 11_epg_cl
-st $P --es page GuideActivity --es sportaus nfl,cl; sleep 12; p 12_epg_ohne; k 22; sleep 1; k 20; p 13_epg_ohne2
+st $P --ez wehrsdorf true --es season autumn --ef hour 13; sleep 60; p 01_tag
+st $P --ef hour 18.9; sleep 15; p 02_abend
+st $P --ef hour 23; sleep 15; p 03_nacht; sleep 12; p 04_nacht; sleep 12; p 05_nacht
+adb shell dumpsys gfxinfo de.myiptv.tv | head -40 > $O/gfx.txt
+st $P --es season winter --ef hour 23; sleep 20; p 06_winternacht
 kill $SRV; cp tools/anbieter8099.log $O/ 2>/dev/null
 adb logcat -d | grep -E "FEHLER|FATAL" | tail -50 > $O/log.txt
 adb logcat -d -b crash > $O/crash.txt

@@ -66,7 +66,7 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         }
 
     /** Zum Testen: feste Uhrzeit in Stunden statt der echten. */
-    var fixedHour: Float? = null
+    var fixedHour: Float? = context.getSharedPreferences("probe", 0).getFloat("hour", -1f).takeIf { it >= 0 }
         set(value) {
             field = value
             backDirty = true
@@ -297,6 +297,9 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
     /** weicher Lichtschein um die Laternen (nachts) */
     @Volatile private var glow: Bitmap? = null
+
+    /** Fenster in den Bildern anderer Orte: gehen einzeln an und aus; null in den Dresden-Bildern */
+    @Volatile private var windows: WindowLights? = null
 
     private val waterPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val glowPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
@@ -626,7 +629,7 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         }
         // Fenster in Bildern anderer Orte: Scheiben hell, Sprossen (im Bild heller als das Glas) dunkler; hohe
         // Kirchenfenster oben rund
-        for (f in WINDOWS[season.substringBefore('_')].orEmpty()) {
+        for (room in WindowLights.rooms(context, season)) for (f in room.panes) {
             var lo = 255
             var hi = 0
             for (y in f[1] until f[3]) for (x in f[0] until f[2]) {
@@ -635,8 +638,8 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             }
             for (y in f[1] until f[3]) for (x in f[0] until f[2]) {
                 if (f[3] - f[1] > 20 && y == f[1] && (x == f[0] || x == f[2] - 1)) continue
-                val k = 1f - 0.5f * (lum[y * w + x] - lo) / max(1, hi - lo)
-                lightPx[y * w + x] = Color.argb(f[4], (255 * k).toInt(), (188 * k).toInt(), (96 * k).toInt())
+                val k = if (room.steady) 1f else 1f - 0.5f * (lum[y * w + x] - lo) / max(1, hi - lo)
+                lightPx[y * w + x] = Color.argb(room.alpha, (255 * k).toInt(), (188 * k).toInt(), (96 * k).toInt())
             }
         }
         // in ein NEUES Bild mit Durchsichtigkeit schreiben: das JPEG-Bild ist „undurchsichtig“ – schreibt man
@@ -687,7 +690,9 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private fun publishLandscape(key: String, gen: Int, bmp: Bitmap, lb: Bitmap, wb: Bitmap, bb: Bitmap) {
         if (gen != landGen) return
         skyline = makeSkyline(bmp)
-        glow = makeGlow(lb, if ('_' in key) 2f else 6f)
+        val own = '_' in key
+        windows = if (own) WindowLights(WindowLights.rooms(context, key), lb) else null
+        glow = if (own) null else makeGlow(lb, 6f)
         bridgeLights = bb
         waterLights = wb
         lights = lb
@@ -880,24 +885,6 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                 "wehrsdorf_winter" to R.drawable.wehrsdorf_winter,
                 "wehrsdorf_spring" to R.drawable.wehrsdorf_spring,
                 "wehrsdorf_summer" to R.drawable.wehrsdorf_summer,
-            ),
-        )
-
-        /**
-         * Nachts warm beleuchtete Fenster (Nutzerwunsch 26.12.2026), einzeln aus dem Bild abgelesen: x0, y0, x1, y1 (ohne
-         * Endpunkt) in Bildpunkten, Deckkraft. Gilt für alle Jahreszeiten des Orts (gleicher Ausschnitt), gleich wie
-         * in `ios/tools/bilder.py`.
-         */
-        private fun window(x0: Int, y0: Int, x1: Int, y1: Int, alpha: Int) = intArrayOf(x0, y0, x1, y1, alpha)
-        val WINDOWS = mapOf(
-            "wehrsdorf" to listOf(
-                window(321, 525, 327, 532, 235), window(371, 525, 377, 532, 235), window(371, 549, 377, 557, 235),
-                window(640, 523, 644, 530, 235), window(655, 522, 660, 529, 235), window(693, 520, 697, 526, 235),
-                window(714, 518, 719, 524, 235), window(636, 550, 642, 558, 235), window(654, 548, 660, 556, 235),
-                window(609, 546, 613, 556, 200), window(761, 482, 765, 490, 235), window(788, 481, 792, 488, 235),
-                window(810, 510, 814, 517, 235), window(839, 510, 842, 516, 235), window(861, 509, 864, 515, 235),
-                window(820, 530, 824, 537, 235), window(962, 483, 965, 488, 220), window(271, 454, 275, 461, 220),
-                window(277, 469, 282, 477, 220), window(1235, 494, 1240, 499, 200), window(482, 462, 489, 483, 150), window(512, 462, 519, 473, 150), window(541, 461, 548, 482, 150),
             ),
         )
 
@@ -2068,7 +2055,8 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         paint.colorFilter = null
         paint.alpha = 255
 
-        // Dresden: Landschaft nach Tageszeit gefärbt, nachts leuchten Laternen und Fenster
+        // Landschaft nach Tageszeit gefärbt, nachts leuchten Laternen und Fenster
+        windows?.step(dt)
         land?.let { bmp ->
             layoutLand(w, h, bmp)
             canvas.drawBitmap(bmp, null, landDst, landPaint)
@@ -2080,7 +2068,9 @@ class SkyView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                     glowPaint.alpha = (lightPaint.alpha * 0.9f).toInt()
                     canvas.drawBitmap(gl, null, landDst, glowPaint)
                 }
-                canvas.drawBitmap(lb, null, landDst, lightPaint)
+                val rooms = windows
+                if (rooms == null) canvas.drawBitmap(lb, null, landDst, lightPaint)
+                else rooms.draw(canvas, lb, landDst, lightPaint.alpha)
                 // Spiegelungen im Wasser: flimmern sanft und zittern ein wenig seitlich
                 val wl = waterLights
                 if (wl != null) {
