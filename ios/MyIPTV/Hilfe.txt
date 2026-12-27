@@ -25,7 +25,7 @@ Nach unten wischen = Zurück
 Nach längerem Anhalten geht es mit dem laufenden Programm weiter. Zurückspulen im Live-TV gibt es auf iPhone und iPad noch nicht.
 
 # Programmübersicht | clock
-Zeigt das Programm aller Sender als Raster. Die Reiter NFL und CL (Champions League) sammeln alle Live-Übertragungen nach Tagen, dahinter folgen die eigenen Kategorien.
+Zeigt das Programm aller Sender als Raster. Die Reiter NFL und CL (Champions League) sammeln alle Live-Übertragungen nach Tagen, dahinter folgen die eigenen Kategorien. NFL und CL lassen sich unter Einstellungen → Darstellung → Programmübersicht abschalten.
 Auf dem iPhone im Hochformat steht statt des Rasters eine Liste: was läuft und was danach kommt. Oben lässt sich eine andere Zeit wählen, zum Beispiel heute 20:15 Uhr. Das Feld „Alle“ neben NFL und CL öffnet die Auswahl der übrigen Sender.
 Seitlich wischen = Durch die Zeit gehen, bis zu sieben Tage
 Tippen auf eine Sendung = Beschreibung oben anzeigen. Noch einmal tippen sieht den Sender an
@@ -74,8 +74,9 @@ Vorrat bei Live-TV = So viele Sekunden hält der Player bereit, um kurze Aussetz
 ## Darstellung
 Farben = Farbe der Auswahl, Hintergrund und Rahmen. In die Skala tippen, dann „Übernehmen“. „Standard“ stellt die Vorgabe wieder her
 Kacheln = YouTube, Prime Video, Wetter, Netflix, Paramount+ und Musik ein- und ausblenden (Netflix und Paramount+ sind anfangs aus), Musikdienst wählen. Auf dem iPad stehen YouTube und Prime Video links, alle anderen rechts, das Wetter ganz oben rechts; bei mehr als zwei rechts werden die großen Kacheln schmaler. Netflix und Paramount+ stehen dann innen untereinander, wenn beide an sind
-Ort für das Wetter = Gilt für die Wetterkachel, die Wetterseite mit Radar und den Himmel der Startseite (Wetter, Sonne, Mond und Sterne stehen wie dort), nur auf diesem Gerät. Namen eintippen und den Treffer wählen, Vorgabe ist Dresden. Das Bild bleibt Dresden, nur Wehrsdorf in Sachsen hat eigene Bilder für alle Jahreszeiten (das Winterbild, wenn dort Schnee liegt), nachts leuchten dort die Fenster. Die Uhr zeigt weiter die Zeit des Geräts
+Ort und Hintergrundbild = Oben stehen alle Orte mit eigenem Bild: Dresden (Vorgabe) und Wehrsdorf in Sachsen. Für andere Orte den Namen eintippen und den Treffer wählen, das Bild bleibt dann Dresden. Der Ort gilt auch für die Wetterkachel, die Wetterseite mit Radar und den Himmel der Startseite (Wetter, Sonne, Mond und Sterne stehen wie dort), nur auf diesem Gerät. Das Winterbild von Wehrsdorf erscheint, wenn dort Schnee liegt, nachts leuchten dort die Fenster. Die Uhr zeigt weiter die Zeit des Geräts
 Jahreszeit = Das Bild von Dresden nach Datum und Schnee oder fest gewählt
+Programmübersicht = Reiter NFL und Champions League (CL) ein- und ausblenden, nur auf diesem Gerät
 Ruheansicht = Nach welcher Zeit ohne Berührung sie beginnt
 
 # Probleme lösen | repair

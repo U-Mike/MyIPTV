@@ -6,6 +6,8 @@ struct Place: Codable, Hashable, Sendable {
     var name: String, region: String, lat: Double, lon: Double
 
     static let dresden = Place(name: "Dresden", region: "Sachsen, Deutschland", lat: 51.05, lon: 13.74)
+    /// Orte mit eigenem Hintergrundbild und Schlüssel ihrer Bilder, stehen im Menü oben – wie `WeatherPlace.PICTURED`
+    static let pictured: [(place: Place, scene: String?)] = [(dresden, nil), (Place(name: "Wehrsdorf", region: "Sachsen, Deutschland", lat: 51.0548, lon: 14.3875), "wehrsdorf")]
     private static let store = "weather_place"
 
     static var current: Place {
@@ -26,7 +28,7 @@ struct Place: Codable, Hashable, Sendable {
     }
 
     /// Ort mit eigenem Bild auf der Startseite („<ort>_<jahreszeit>“ aus `ios/tools/bilder.py`), sonst nil = Dresden
-    var scene: String? { abs(lat - 51.0548) < 0.03 && abs(lon - 14.3875) < 0.04 ? "wehrsdorf" : nil }
+    var scene: String? { Self.pictured.first { abs(lat - $0.place.lat) < 0.03 && abs(lon - $0.place.lon) < 0.04 }?.scene }
 
     /// Zeiten kommen in der Ortszeit
     var query: String { "latitude=\(lat)&longitude=\(lon)&timezone=auto" }

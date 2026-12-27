@@ -27,7 +27,6 @@ struct HomeView: View {
     @AppStorage("idle_level") private var level = 10
     @AppStorage("idle_lines") private var lines = true
     @AppStorage("season") private var season = "auto"
-    @AppStorage("snow_text") private var snow = false
     @AppStorage("tiles_off") private var tilesOff = ""
     @AppStorage("music") private var music = "amazon"
     @Environment(\.scenePhase) private var phase
@@ -99,7 +98,7 @@ struct HomeView: View {
         if !rest.isEmpty, pair.allSatisfy(all.contains) { return (pair, rest) }
         return (Array(all.dropFirst(2)), Array(all.prefix(2)))
     }
-    private var tv: some View { TVHome(left: { small(["youtube", "prime"]) }, big: { bigTiles }, inner: { small(rightTiles.inner) }, right: { small(rightTiles.outer) }, footer: { footer.shade(snow) }, clock: { ClockBox().shade(snow) },
+    private var tv: some View { TVHome(left: { small(["youtube", "prime"]) }, big: { bigTiles }, inner: { small(rightTiles.inner) }, right: { small(rightTiles.outer) }, footer: { footer }, clock: { ClockBox() },
                                        showLeft: !(hidden("youtube") && hidden("prime")), showInner: !rightTiles.inner.isEmpty, showRight: !rightTiles.outer.isEmpty)
         .opacity(idle ? 0 : 1).animation(.easeInOut(duration: idle ? 1.8 : 1.2), value: idle).allowsHitTesting(!idle) }
 
@@ -250,7 +249,7 @@ enum Demo {
         ""
         #endif
     }
-    static var tab: String { ["guide2", "order", "sendung"].contains(page) ? "1" : page == "guidealle" ? categoryAll : "sport0" }
+    static var tab: String { ["guide2", "order", "sendung"].contains(page) ? "1" : page == "guidealle" ? categoryAll : Programme.firstTab }
     static var idle: Bool { page == "ruhe" }
     #if DEBUG
     /// Probelauf: alter Ablauf beim Schließen, zum Vergleich
@@ -273,7 +272,7 @@ enum Demo {
         default: []
         }
     }
-    static var menu: MenuPage? { page == "settings" ? .root : page == "look" ? .look : page == "ort" ? .place : page == "color" ? .color(.selection) : nil }
+    static var menu: MenuPage? { page == "settings" ? .root : page == "look" ? .look : ["ort", "orte"].contains(page) ? .place : page == "epg" ? .guide : page == "color" ? .color(.selection) : nil }
     static func start() async {
         if page == "play", let l = try? await Store.shared.source?.items(.live, categoryAll) { Launcher.shared.play(l, 0) }
         if page == "order", let s = Store.shared.source, let i = try? await s.items(.live, "1").first {
@@ -426,16 +425,6 @@ private struct PressTile: ButtonStyle {
         c.label.scaleEffect(c.isPressed ? 1.03 : on ? 1.08 : 1).animation(.easeOut(duration: 0.14), value: c.isPressed).animation(.easeOut(duration: 0.14), value: on).zIndex(on ? 1 : 0)
     }
 }
-
-/// Weicher, dunkler Schatten hinter Text vor hellem Schnee (Winterbild von Wehrsdorf)
-private struct Shade: ViewModifier {
-    let on: Bool
-    @Environment(\.u) private var u
-    func body(content: Content) -> some View {
-        content.background { if on { RoundedRectangle(cornerRadius: 14 * u).fill(.black.opacity(0.6)).padding(-6 * u).blur(radius: 9 * u).allowsHitTesting(false) } }
-    }
-}
-private extension View { func shade(_ on: Bool) -> some View { modifier(Shade(on: on)) } }
 
 private struct Footer: View {
     let sync: Bool

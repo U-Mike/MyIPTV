@@ -275,7 +275,7 @@ private struct GuideBody: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 2) {
                 BackButton()
-                ForEach(Programme.sports.indices, id: \.self) { n in tab("sport\(n)", Programme.sports[n].label) }
+                ForEach(Programme.sportsOn, id: \.self) { n in tab("sport\(n)", Programme.sports[n].label) }
                 // bei NFL und CL steht hier „Alle“, in der Liste ist dann nichts angehakt (Nutzerwunsch)
                 CategoryBar(entries: [SideEntry(id: categoryAll, title: "Alle")] + m.categories.map { SideEntry(id: $0.id, title: $0.display(.live)) },
                             selected: m.sport == nil ? m.tab : "", choose: { m.tab = $0 }, always: true, none: "Alle", title: "Sender", bare: m.sport != nil).padding(.leading, 4)
@@ -375,9 +375,9 @@ private struct GuideBody: View {
     private var tabs: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(spacing: 6 * u) {
-                ForEach(Programme.sports.indices, id: \.self) { tab("sport\($0)", Programme.sports[$0].label) }
+                ForEach(Programme.sportsOn, id: \.self) { tab("sport\($0)", Programme.sports[$0].label) }
                 // hochkant gewählt, dann gedreht
-                if m.tab == categoryAll { tab(categoryAll, "Alle") }
+                if m.tab == categoryAll || Programme.sportsOn.isEmpty { tab(categoryAll, "Alle") }
                 ForEach(m.categories) { tab($0.id, $0.display(.live)) }
             }
         }.frame(height: max(38, 38 * u))

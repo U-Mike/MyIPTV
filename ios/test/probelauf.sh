@@ -63,6 +63,10 @@ for T in "iphone:iPhone 1[67] Pro \(" "ipad:iPad Pro 1[13]"; do
   shot aufnahmen 8 SIMCTL_CHILD_MYIPTV_LAND=1 _quer; shot live 7 SIMCTL_CHILD_MYIPTV_LAND=1 _aufnahmen
   shot aufnahmen 8 SIMCTL_CHILD_MYIPTV_ZWEI=1 _frank; shot aufnahmen 8 A=1 _probe
   xcrun simctl spawn "$ID" defaults write de.myiptv.ios tiles_off netflix_on,paramount_on; shot home 9 A=1 _netflix; shot home 9 SIMCTL_CHILD_MYIPTV_LAND=1 _netflix_quer; xcrun simctl spawn "$ID" defaults delete de.myiptv.ios tiles_off
+  shot orte 5 A=1; shot epg 5 A=1; shot guide 7 A=1 _an
+  xcrun simctl spawn "$ID" defaults write de.myiptv.ios guide_off nfl; shot guide 7 A=1 _nurcl
+  xcrun simctl spawn "$ID" defaults write de.myiptv.ios guide_off cl,nfl; shot guide 7 A=1 _aus; xcrun simctl spawn "$ID" defaults delete de.myiptv.ios guide_off
+  xcrun simctl spawn "$ID" defaults write de.myiptv.ios season winter; shot home 9 "SIMCTL_CHILD_MYIPTV_ORT=51.05483,14.38745 SIMCTL_CHILD_MYIPTV_HOUR=12 SIMCTL_CHILD_MYIPTV_LAND=1" _schnee; xcrun simctl spawn "$ID" defaults delete de.myiptv.ios season
   kill $GH
   python3 "$HERE/github.py" 8097 laeuft >> github.log 2>&1 & GH=$!; sleep 5
   shot stop 8 A=1 _frage; sleep 25; xcrun simctl io "$ID" screenshot --type=jpeg "${N}_stop_frei.jpg"

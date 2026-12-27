@@ -1,6 +1,6 @@
 import SwiftUI
 
-indirect enum MenuPage: Hashable { case root, profile, code, play, reserve, audio, record, look, color(Theme.Kind), tiles, music, season, idle, place, system }
+indirect enum MenuPage: Hashable { case root, profile, code, play, reserve, audio, record, look, color(Theme.Kind), tiles, music, season, idle, place, guide, system }
 
 private struct Row: Identifiable {
     let id: String
@@ -114,7 +114,8 @@ struct MenuPanel: View {
         case .music: "Musikdienst"
         case .season: "Jahreszeit"
         case .idle: "Ruheansicht"
-        case .place: "Ort für das Wetter"
+        case .place: "Ort und Hintergrundbild"
+        case .guide: "Programmübersicht"
         case .system: "System"
         }
     }
@@ -190,8 +191,10 @@ struct MenuPanel: View {
             l.append(Row(id: "h", icon: "ic_m_color", title: "Hintergrundfarbe", desc: "Seiten, Menüs und Infofelder", value: colorName(.background), more: true) { push(.color(.background)) })
             l.append(Row(id: "r", icon: "ic_m_frame", title: "Rahmenfarbe", desc: "Linien um Kacheln, Fenster und Felder", value: colorName(.frame), more: true) { push(.color(.frame)) })
             l.append(Row(id: "k", icon: "ic_m_tiles", title: "Kacheln", desc: "YouTube, Prime Video, Wetter, Netflix, Paramount+, Musik", more: true) { push(.tiles) })
-            l.append(Row(id: "o", icon: "ic_m_weather", title: "Ort für das Wetter", desc: "Kachel, Wetterseite, Radar und Himmel", value: Place.current.name, more: true) { push(.place) })
+            l.append(Row(id: "o", icon: "ic_m_weather", title: "Ort und Hintergrundbild", desc: "Bild, Wetter, Radar und Himmel", value: Place.current.name, more: true) { push(.place) })
             l.append(Row(id: "j", icon: "ic_m_season", title: "Jahreszeit", desc: "Bild auf der Startseite", value: SkyView.seasons.first { $0.0 == season }?.1 ?? "", more: true) { push(.season) })
+            let on = Programme.sportsOn.map { Programme.sportKeys[$0].1 }.joined(separator: ", ")
+            l.append(Row(id: "g", icon: "ic_m_tv", title: "Programmübersicht", desc: "Reiter NFL und Champions League", value: on.isEmpty ? "aus" : on, more: true) { push(.guide) })
             l.append(Row(id: "i", icon: "ic_m_moon", title: "Ruheansicht", desc: "Nur Himmel, Uhr und Temperatur", value: delay <= 0 ? "aus" : "nach " + idleText(delay), more: true) { push(.idle) })
             return l
         case .tiles:
@@ -203,6 +206,13 @@ struct MenuPanel: View {
             }
             let music = d.string(forKey: "music") == "spotify" ? "Spotify" : "Amazon Music"
             l.append(Row(id: "m", icon: "ic_m_play", title: "Musikdienst", desc: "Öffnet sich über die Kachel „Musik“", value: music, more: true) { push(.music) })
+            return l
+        case .guide:
+            let off = Programme.sportsOff
+            var l: [Row] = []
+            for k in Programme.sportKeys {
+                l.append(Row(id: k.0, icon: "ic_m_tv", title: k.2, desc: "Reiter mit allen Live-Übertragungen", toggle: !off.contains(k.0)) { d.set(off.symmetricDifference([k.0]).sorted().joined(separator: ","), forKey: "guide_off") })
+            }
             return l
         case .music:
             let now = d.string(forKey: "music") ?? "amazon"
@@ -227,7 +237,7 @@ struct MenuPanel: View {
     }
 }
 
-/// Ort für das Wetter: suchen und antippen; ohne Eingabe stehen die Vorgabe und der eingestellte Ort da
+/// Ort: suchen und antippen; ohne Eingabe stehen alle Orte mit eigenem Bild und der eingestellte da
 private struct PlaceChoice: View {
     let done: (Place) -> Void
     @State private var text = Demo.page == "ort" ? "Neustadt" : ""
@@ -235,8 +245,10 @@ private struct PlaceChoice: View {
     @State private var note = ""
     @Environment(\.u) private var u
     private let now = Place.current
+    /// der eingestellte Ort; aus der Suche hat derselbe Ort etwas andere Koordinaten
+    private func same(_ p: Place) -> Bool { p == now || (p.scene != nil && p.scene == now.scene) }
     private var typed: String { text.trimmingCharacters(in: .whitespaces) }
-    private var shown: [Place] { typed.count < 2 ? (now == .dresden ? [.dresden] : [now, .dresden]) : hits }
+    private var shown: [Place] { typed.count < 2 ? (Place.pictured.map { $0.place } + (Place.pictured.contains { same($0.place) } ? [] : [now])) : hits }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8 * u) {
@@ -264,10 +276,10 @@ private struct PlaceChoice: View {
             HStack(spacing: 8 * u) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(p.name).sp(16)
-                    Text(p == .dresden ? "Vorgabe" : p.region).sp(12).foregroundStyle(Color(hex: 0xB4BFD0))
+                    Text(p == .dresden || p.scene != nil ? "Mit eigenem Hintergrundbild" : p.region).sp(12).foregroundStyle(Color(hex: 0xB4BFD0))
                 }.lineLimit(2).multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
-                if p == now { Icon("ic_m_check", 20) }
+                if same(p) { Icon("ic_m_check", 20) }
             }
             .padding(.horizontal, 16 * u).padding(.vertical, 7 * u).frame(minHeight: max(44, 46 * u))
         }.buttonStyle(ItemStyle())

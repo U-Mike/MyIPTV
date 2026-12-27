@@ -33,6 +33,12 @@ enum Programme {
         let teams: NSRegularExpression?
         let length: TimeInterval
     }
+    /// Kennungen der Sport-Reiter für die Einstellung „Programmübersicht“, Reihenfolge wie `sports`
+    static let sportKeys = [("nfl", "NFL", "NFL"), ("cl", "CL", "Champions League")]
+    static var sportsOff: Set<String> { Set((UserDefaults.standard.string(forKey: "guide_off") ?? "").split(separator: ",").map(String.init)) }
+    /// eingeschaltete Sport-Reiter (Stellen in `sports`)
+    static var sportsOn: [Int] { let off = sportsOff; return sportKeys.indices.filter { !off.contains(sportKeys[$0].0) } }
+    static var firstTab: String { sportsOn.first.map { "sport\($0)" } ?? categoryAll }
     static let gamePass = rx("GAME[\\s-]?PASS")
     private static let nflName = rx("\\bNFL\\b|RED\\s?ZONE")
     private static let nflContent = rx("\\bNFL\\b|SUPER\\s?BOWL|AMERICAN\\s?FOOTBALL|RED\\s?ZONE|NIGHT\\s?FOOTBALL|TOUCHDOWN|\\bRAN\\s?FOOTBALL")
